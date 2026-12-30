@@ -1,3 +1,4 @@
+import { base64ToBytes as fromB64, bytesToBase64 as toB64 } from './base64'
 // ── The trained model's readings, remembered ─────────────────────────────────
 // The model needs a fraction of a second per thousand notes, too slow to read
 // a long song every time it opens. Each reading is kept under a fingerprint of
@@ -61,8 +62,6 @@ function remember(key: string, p: Uint8Array): void {
 }
 
 // ── Moving readings between the background reader, the app and the disk ───
-const toB64 = (p: Uint8Array) => { let s = ''; for (let i = 0; i < p.length; i++) s += String.fromCharCode(p[i]); return btoa(s) }
-const fromB64 = (s: string) => { const bin = atob(s); const p = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) p[i] = bin.charCodeAt(i); return p }
 
 export type StoredReadings = [string, string][]
 

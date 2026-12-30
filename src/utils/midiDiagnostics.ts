@@ -36,11 +36,20 @@ function samplesInOrder(): NoteSample[] {
 export const counters = { duplicatesDropped: 0, softIgnored: 0, stuckReleases: 0, disconnects: 0, messages: 0 }
 
 let _bumpTimer: ReturnType<typeof setTimeout> | null = null
+let readers = 0
+export function observeDiagnostics() {
+  readers++
+  return () => { readers-- }
+}
+export function measuringInput() {
+  return readers > 0 || useStore.getState().showFrameStats
+}
 function bump() {
+  if (!readers) return
   if (_bumpTimer) return
   _bumpTimer = setTimeout(() => {
     _bumpTimer = null
-    useMidiSettings.setState(s => ({ diagVersion: s.diagVersion + 1 }))
+    if (readers) useMidiSettings.setState(s => ({ diagVersion: s.diagVersion + 1 }))
   }, 250)
 }
 

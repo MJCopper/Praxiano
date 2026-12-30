@@ -197,15 +197,21 @@ export function stateOf(p: Progress, r: Rules, now = Date.now()) {
   return p.passes >= r.passes ? (p.due <= now ? 'review' : 'mastered') : p.count ? 'learning' : 'new'
 }
 export type Item = Piece & { progress: Progress }
-function eligibleSkills(items: Item[]) {
-  return items.filter((i) => !i.edit?.exclude && i.progress.weak).map((i) => skill(i))
-}
 // Read legacy catalogue stars without copying library preferences into saved edits.
 export function isFavourite(item: Item, favourites?: ReadonlySet<string>) {
   return !!item.edit?.favorite || !!favourites?.has(item.path)
 }
 
-export function recommend(
+type Recommendation = { i: Item; score: number; method: boolean; reason: string }
+
+function compareRank(a: Recommendation, b: Recommendation) {
+  return Number(b.method) - Number(a.method) ||
+    (a.method ? a.i.order - b.i.order : 0) ||
+    b.score - a.score ||
+    a.i.path.localeCompare(b.i.path)
+}
+
+function* candidates(
   items: Item[],
   range: Reach,
   r: Rules,
@@ -214,31 +220,27 @@ export function recommend(
 ) {
   const done = new Map<string, number>()
   let ability = r.ability
-  for (const i of items)
+  const itemsWithTrouble = new Set<ReturnType<typeof skill>>()
+  for (const i of items) {
+    if (!i.edit?.exclude && i.progress.weak) itemsWithTrouble.add(skill(i))
     if (i.progress.passes >= r.passes) {
       done.set(i.group, Math.max(done.get(i.group) ?? -1, i.level))
       ability = Math.max(ability, i.level)
     }
-  const list = items.filter(
-    (i) =>
-      !i.edit?.exclude &&
-      !i.error &&
-      i.analysis &&
-      fits(i.analysis, range) &&
-      !/^finger exercises$/i.test(i.category) &&
-      (!i.edit?.later || i.edit.later <= now),
-  )
+  }
   const next = new Map<string, Item>()
-  for (const i of list) {
-    if (i.level <= (done.get(i.group) ?? -1)) continue
+  for (const i of items) {
+    if (i.edit?.exclude || i.error || !i.analysis || !fits(i.analysis, range) ||
+        /^finger exercises$/i.test(i.category) || (i.edit?.later ?? 0) > now ||
+        i.level <= (done.get(i.group) ?? -1)) continue
     const old = next.get(i.group)
     const target = done.has(i.group) ? 0 : ability
     const preference = (n: Item) =>
       Math.abs(n.level - target) + (n.level > target ? 2 : 0) - (n.progress.count ? 5 : 0)
     if (!old || preference(i) < preference(old)) next.set(i.group, i)
   }
-  const itemsWithTrouble = new Set(eligibleSkills(items))
-  const ranked = [...next.values()].map((i) => {
+  for (const i of next.values()) {
+    const favourite = isFavourite(i, favourites)
     const preferred = r.categories.includes(i.category),
       continued = i.progress.count > 0,
       step = done.has(i.group)
@@ -249,11 +251,11 @@ export function recommend(
       (continued ? 50 : 0) +
       (step ? 18 : 0) +
       (preferred ? 14 : 0) +
-      (isFavourite(i, favourites) ? 20 : 0) -
+      (favourite ? 20 : 0) -
       Math.abs(i.level - ability) * 9 -
       (i.level > ability + 1 ? 24 : 0) -
       (i.progress.last && now - i.progress.last < 86400000 ? 6 : 0)
-    return {
+    yield {
       i,
       score,
       method,
@@ -263,7 +265,7 @@ export function recommend(
           ? 'continue'
           : step
             ? 'next'
-            : isFavourite(i, favourites)
+            : favourite
               ? 'favorite'
               : preferred
                 ? 'category'
@@ -271,15 +273,28 @@ export function recommend(
                   ? 'skill'
                   : 'level',
     }
-  })
-  return ranked.sort(
-    (a, b) =>
-      Number(b.method) - Number(a.method) ||
-      (a.method ? a.i.order - b.i.order : 0) ||
-      b.score - a.score ||
-      a.i.path.localeCompare(b.i.path),
-  )
+  }
 }
+
+export function recommend(items: Item[], range: Reach, r: Rules, now: number,
+  favourites?: ReadonlySet<string>, limit = Infinity) {
+  const choices = candidates(items, range, r, now, favourites)
+  if (limit > 32) {
+    const ranked = [...choices].sort(compareRank)
+    return limit >= ranked.length ? ranked : ranked.slice(0, limit)
+  }
+  // Home displays six results. Keep only that prefix, preserving stable ties.
+  const best: Recommendation[] = []
+  for (const candidate of choices) {
+    let at = best.length
+    while (at && compareRank(candidate, best[at - 1]) < 0) at--
+    if (at >= limit) continue
+    best.splice(at, 0, candidate)
+    if (best.length > limit) best.pop()
+  }
+  return best
+}
+
 export function minutesFor(total: number) {
   const raw = [0.1, 0.15, 0.25, 0.35, 0.15].map((n) => Math.round(n * total * 100) / 100)
   const times = raw.map(Math.floor)
@@ -309,22 +324,30 @@ export function daily(
   const eligible = items.filter(
     (i) => !i.edit?.exclude && !i.error && fits(i.analysis, range) && (i.edit?.later ?? 0) <= now,
   )
-  const choices = recommend(eligible, range, rules, now, favourites)
-  const learn = choices.find((c) => !c.i.progress.weak)?.i ?? choices[0]?.i
-  const exercise = eligible
-    .filter((i) => /^finger exercises$/i.test(i.category))
-    .sort((a, b) => a.progress.last - b.progress.last)[0]
-  const repair = eligible
-    .filter((i) => i.progress.weak && i.group !== exercise?.group)
-    .sort((a, b) => b.progress.weak!.count - a.progress.weak!.count || b.progress.last - a.progress.last)[0]
-  const review = eligible
-    .filter(
-      (i) =>
-        i.progress.passes >= rules.passes &&
-        i.progress.due <= now &&
-        ![learn, exercise, repair].some((j) => j?.group === i.group),
-    )
-    .sort((a, b) => a.progress.due - b.progress.due)[0]
+  // Each block needs just one winner. A tie keeps the first library entry.
+  let choice: Recommendation | undefined
+  for (const candidate of candidates(eligible, range, rules, now, favourites)) {
+    if (!choice || (choice.i.progress.weak && !candidate.i.progress.weak) ||
+        (!!choice.i.progress.weak === !!candidate.i.progress.weak && compareRank(candidate, choice) < 0))
+      choice = candidate
+  }
+  const learn = choice?.i
+  let exercise: Item | undefined, repair: Item | undefined, review: Item | undefined
+  for (const i of eligible)
+    if (/^finger exercises$/i.test(i.category) && (!exercise || i.progress.last < exercise.progress.last))
+      exercise = i
+  for (const i of eligible) {
+    const issue = i.progress.weak
+    if (!issue || i.group === exercise?.group) continue
+    const best = repair?.progress.weak
+    if (!best || issue.count > best.count || (issue.count === best.count && i.progress.last > repair!.progress.last))
+      repair = i
+  }
+  for (const i of eligible)
+    if (i.progress.passes >= rules.passes && i.progress.due <= now &&
+        i.group !== learn?.group && i.group !== exercise?.group && i.group !== repair?.group &&
+        (!review || i.progress.due < review.progress.due))
+      review = i
   const technique = skill(learn)
   const fallback = technique === 'rhythm' ? 'interval' : 'rhythm'
   const song = (i: Item, n: number) => ({
@@ -336,7 +359,7 @@ export function daily(
   return [
     exercise ? song(exercise, 0) : { exercise: 'major' as const, minutes: mins[0] },
     {
-      exercise: skill(learn) === 'major' && !exercise ? ('independence' as const) : skill(learn),
+      exercise: technique === 'major' && !exercise ? ('independence' as const) : technique,
       minutes: mins[1],
     },
     repair
@@ -353,24 +376,19 @@ export function compareRepair(take: TakeRecord, earlier: TakeRecord[], bar: numb
   const target = take.bars.find((b) => b[0] === bar)
   if (!target || take.at < after || !take.coverage?.complete || take.trial || take.input || take.unstable)
     return
-  const previous = earlier
-    .filter(
-      (k) =>
-        k.at < after &&
-        k.coverage?.complete &&
-        !k.unstable &&
-        !k.trial &&
-        !k.input &&
-        k.hand === take.hand &&
-        k.wait === take.wait &&
-        k.speed === take.speed &&
-        !!k.assisted === !!take.assisted &&
-        k.keyboard?.low === take.keyboard?.low &&
-        k.keyboard?.high === take.keyboard?.high,
-    )
-    .sort((a, b) => b.at - a.at)
-    .map((k) => k.bars.find((b) => b[0] === bar))
-    .find((b) => b && b[1] + b[2] === target[1] + target[2])
+  let previous: typeof target | undefined
+  let latest = -Infinity
+  for (const k of earlier) {
+    if (k.at <= latest || k.at >= after || !k.coverage?.complete || k.unstable || k.trial || k.input ||
+        k.hand !== take.hand || k.wait !== take.wait || k.speed !== take.speed ||
+        !!k.assisted !== !!take.assisted || k.keyboard?.low !== take.keyboard?.low ||
+        k.keyboard?.high !== take.keyboard?.high) continue
+    const match = k.bars.find(b => b[0] === bar)
+    if (match && match[1] + match[2] === target[1] + target[2]) {
+      latest = k.at
+      previous = match
+    }
+  }
   if (!previous) return
   return {
     before: previous[2] + previous[3],

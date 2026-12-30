@@ -404,8 +404,36 @@
   display: flex;
   flex-direction: column;
 }
+.library-transfer-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: var(--text-xs);
+}
+.library-transfer-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.library-transfer-actions svg {
+  flex-shrink: 0;
+}
+.library-transfer-actions button:enabled:is(:hover, :active) {
+  background: var(--accent-amber-medium);
+  border-color: var(--accent-amber-strong);
+}
+.library-transfer-actions button:disabled {
+  color: var(--text-inactive);
+  cursor: default;
+}
 .library-lesson-filters .library-catalogue-link {
   grid-column: 1/-1;
+}
+.library-transfer-actions button,
+.library-lesson-filters .library-catalogue-link {
   font: inherit;
   cursor: pointer;
   padding: 5px 8px;
@@ -416,6 +444,7 @@
   min-height: 36px;
 }
 @media (pointer: coarse) {
+  .library-transfer-actions button,
   .library-lesson-filters .library-catalogue-link {
     min-height: 48px;
   }
@@ -432,7 +461,7 @@
 .library-lesson-filters :is(select, .ws-toggle) {
   min-height: 36px;
 }
-:is(.library-lesson-filters, .lesson-filters) :focus-visible {
+:is(.library-transfer-actions, .library-lesson-filters, .lesson-filters) :focus-visible {
   outline: 2px solid var(--text-amber);
   outline-offset: 1px;
 }

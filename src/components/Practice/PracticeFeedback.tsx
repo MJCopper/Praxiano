@@ -1,3 +1,4 @@
+import { useLiveFeedback, useLiveValue } from '../../practice/useLiveFeedback'
 import LoopBars from './LoopBars'
 import { ToolbarMetronome } from '../Transport/TopBar'
 import { Stepper } from '../Workspace/Controls'
@@ -50,7 +51,7 @@ function judgementText(kind: Verdict) {
 }
 
 function Live() {
-  const live = useFeedback((s) => s.live)
+  const live = useLiveFeedback()
   const mic = useMic((s) => s.enabled)
   const [expired, expire] = useState(0)
   useEffect(() => {
@@ -195,7 +196,7 @@ function returnToTraining() {
 function PracticeTransport() {
   const speed = useStore(s => s.originalBpm ? Math.round(100*s.bpm/s.originalBpm) : 100)
   const title = useStore(s => s.midi?.fileName)
-  const accuracy = useFeedback(s => noteAccuracy(s.live))
+  const accuracy = useLiveValue(noteAccuracy)
   return <section className="pf-practice-controls">
     <strong>{title}</strong>
     <span>{t`Accuracy`} {accuracy === null ? '—' : accuracy+'%'}</span>

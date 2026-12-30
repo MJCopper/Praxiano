@@ -63,6 +63,12 @@ export function localSync(query: Query, batch: Batch): SyncCall {
           statement('DELETE FROM sync_remote'),
           statement('DELETE FROM sync_base'),
         ])
+      case 'counts':
+        return (await query(statement(`SELECT
+          (SELECT count(*) FROM midi_files) AS song,
+          (SELECT count(*) FROM takes) AS take,
+          (SELECT count(*) FROM lesson_checkpoints) AS checkpoint,
+          (SELECT count(*) FROM training_attempts) AS attempt`)))[0]
       case 'inventory':
         return (
           await query(
@@ -77,8 +83,8 @@ export function localSync(query: Query, batch: Batch): SyncCall {
         }))
       case 'attempts':
         return (await query(statement('SELECT data FROM training_attempts'))).map((r) => JSON.parse(String(r.data)))
-      case 'attempt':
-        return batch([trainingWrite(p)])
+      case 'saveAttempts':
+        return batch(p.map(trainingWrite))
       case 'meta':
         return (await query(statement('SELECT data FROM sync_meta WHERE key=?', p.key)))[0]?.data
       case 'set':
@@ -106,11 +112,12 @@ export function localSync(query: Query, batch: Batch): SyncCall {
         const row = (await query(statement('SELECT path,path_key,digest FROM midi_files WHERE path=?', p.path)))[0]
         if (!row || row.digest !== p.digest) throw Error('Song changed during sync. Retry.')
         const key = String(row.path_key)
-        const rows = await query(readSongHistory(p.path, key))
-        const h = (unpackHistory(rows) ?? { v: 1, sessions: [] }) as SongHistory
-        if (action === 'history') return h
         const commands: SqlStatement[] = []
-        if (p.sessions?.length) {
+        if (action === 'history' || p.sessions?.length) {
+          // Replays stay local. Only read them for a merge that rewrites history.
+          const rows = await query(readSongHistory(p.path, key, action === 'apply'))
+          const h = (unpackHistory(rows) ?? { v: 1, sessions: [] }) as SongHistory
+          if (action === 'history') return h
           const sessions = new Map(h.sessions.map((s) => [s.id, s]))
           for (const session of p.sessions as SessionRecord[]) {
             const local = sessions.get(session.id)

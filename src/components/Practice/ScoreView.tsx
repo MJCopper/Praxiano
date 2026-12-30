@@ -1,3 +1,4 @@
+import { scoreHighlight } from '../../notation/scoreHighlight'
 import { ScoreZoom } from './ScoreControls'
 import { ScoreFingers } from './ScoreFingers'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
@@ -153,7 +154,6 @@ export default function ScoreView({ playback = false }: { playback?: boolean } =
   const { seekFromControl } = usePlayback()
   const drag = useRef<{ id: number; x: number; y: number; bar: number; time: number } | null>(null)
   const [selection, setSelection] = useState<number[]>([])
-  const currentTime = useStore(s => s.currentTime)
   const holdAt = useWaiting(s => (s.holding ? s.at : null))
   const box = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
@@ -184,9 +184,10 @@ export default function ScoreView({ playback = false }: { playback?: boolean } =
   const scale = fit?.scale ?? 1
 
   // where the song is: the bar, and the line it's on
-  const now = holdAt ?? currentTime
-  const barIdx = useMemo(() => {
-    const bars = score?.bars ?? []
+  const barIdx = useStore(s => {
+    if (!score) return 0
+    const now = holdAt ?? s.currentTime
+    const bars = score.bars
     let low = 0, high = bars.length - 1
     while (low < high) {
       const mid = low + Math.ceil((high - low) / 2)
@@ -194,7 +195,7 @@ export default function ScoreView({ playback = false }: { playback?: boolean } =
       else high = mid - 1
     }
     return low
-  }, [score, now])
+  })
   const cur = Math.floor(barIdx / perLine)
   const pedalStarts = useMemo(() => score && options.pedal ? pedalAtBarStart(score) : [], [score, options.pedal])
   // the page: the line before, this one and the next, each in its own place
@@ -210,24 +211,19 @@ export default function ScoreView({ playback = false }: { playback?: boolean } =
   // where each drawn line's notes sit (a fresh set for each new score or page)
   const layouts = useMemo(() => ({ current: new Map<number, SystemLayout>() }), [score, fit])
   const [, bump] = useState(0)
-  // Only change the elements whose highlight changed, in this score.
-  const highlighted = useRef(new Set<SVGElement>())
+  // The page follows bar changes. Within the bar only the SVG notes
+  // need to change, so keep playback ticks out of React's render path.
+  const line = layouts.current.get(cur)
+  const highlight = useMemo(() => line && scoreHighlight(line.notes), [line])
   useLayoutEffect(() => {
-    const line = layouts.current.get(cur)
-    const next = new Set<SVGElement>()
-    if (line) {
-      const latest = { R: -Infinity, L: -Infinity }
-      for (const note of line.notes) {
-        if (note.time <= now + 0.02 && note.time > latest[note.hand]) latest[note.hand] = note.time
-      }
-      for (const note of line.notes) {
-        if (note.el && Math.abs(note.time - latest[note.hand]) < 1e-6) next.add(note.el)
-      }
-    }
-    for (const element of highlighted.current) if (!next.has(element)) element.classList.remove('score-now')
-    for (const element of next) if (!highlighted.current.has(element)) element.classList.add('score-now')
-    highlighted.current = next
-  })
+    if (!highlight) return
+    highlight((holdAt ?? useStore.getState().currentTime) + 0.02)
+    if (holdAt !== null) return
+    return useStore.subscribe((s, prev) => {
+      if (s.currentTime !== prev.currentTime) highlight(s.currentTime + 0.02)
+    })
+  }, [highlight, holdAt])
+  useLayoutEffect(() => () => highlight?.(-Infinity), [highlight])
 
   if (!score) return null
   const bars = score.bars
@@ -260,7 +256,7 @@ export default function ScoreView({ playback = false }: { playback?: boolean } =
       <div className="score-controls">
         <button aria-label={t`Score tools`} title={t`Score tools`} aria-expanded={tools} onClick={()=>setTools(!tools)}><Settings2 size={17}/></button>
         {practicing && <button aria-label={t`Edit fingers`} title={t`Edit fingers`} aria-pressed={!tools && fingerAt!==undefined}
-          onClick={() => { setTools(false); setFingerAt(fingerAt ?? now) }}><Hand size={17}/></button>}
+          onClick={() => { setTools(false); setFingerAt(fingerAt ?? holdAt ?? useStore.getState().currentTime) }}><Hand size={17}/></button>}
         <ScoreZoom value={zoom} change={setZoom}/>
         <select aria-label={t`Score labels`} value={options.labels ?? 'off'}
           onChange={e => {useStore.getState().setScoreOptions({ labels: e.target.value as ScoreOptions['labels'] }); e.target.blur()}}>

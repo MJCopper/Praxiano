@@ -1,9 +1,20 @@
 import { parseMidi, writeMidi, type MidiEvent } from 'midi-file'
-import { filterPlaybackTracks } from './playbackTrackFilter'
+import { filterPlaybackTracks, playbackTrackChange } from './playbackTrackFilter'
 import assert from 'node:assert/strict'
 import { ExternalMidiNotes, externalMidiMessage } from './externalMidi'
 
 export function runExternalMidiTest() {
+  const piano = { index: 0, muted: false, solo: false, visible: true, showOnKeyboard: true, color: 'blue', volume: 1 }
+  const quiet = { ...piano, volume: 0.25 }
+  const hidden = { ...piano, visible: false }
+  const bass = { ...piano, index: 1 }
+  assert.equal(playbackTrackChange([piano], [quiet]), 'none')
+  assert.equal(playbackTrackChange([piano], [hidden]), 'lights')
+  assert.equal(playbackTrackChange([piano], [{ ...piano, color: 'orange' }]), 'lights')
+  assert.equal(playbackTrackChange([piano], [{ ...piano, showOnKeyboard: false }]), 'lights')
+  assert.equal(playbackTrackChange([piano, bass], [hidden, { ...bass, solo: true }]), 'player')
+  assert.equal(playbackTrackChange([piano, bass], [piano]), 'player')
+
   assert.deepEqual(externalMidiMessage([0x9f, 60, 90], 0), [0x90, 60, 90])
   assert.deepEqual(externalMidiMessage([0x97, 60, 90], null), [0x97, 60, 90])
   for (const bytes of [[0xcf, 8], [0xbf, 0, 8], [0xbf, 32, 8], [0xf0, 0x7e, 0xf7]]) {

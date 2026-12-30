@@ -91,10 +91,11 @@ export async function catalogue(
       ...keys,
     ),
   )
+  if (!entries.length) return []
   const byId = new Map<number, TakeRecord[]>()
   const takes = await query(
     statement(
-      `SELECT t.song_id,t.data FROM songs s JOIN takes t ON t.song_id=s.id LEFT JOIN curriculum_versions v ON v.song_id=s.id WHERE s.path_key IN (${marks}) AND t.ended_at>=coalesce(v.since,0) ORDER BY t.song_id,t.ended_at,t.session_position,t.position`,
+      `SELECT t.song_id,t.data FROM songs s JOIN takes t ON t.song_id=s.id JOIN curriculum_versions v ON v.song_id=s.id WHERE s.path_key IN (${marks}) AND t.ended_at>=coalesce(v.since,0) ORDER BY t.song_id,t.ended_at,t.session_position,t.position`,
       ...keys,
     ),
   )
@@ -153,14 +154,19 @@ export async function courseYear(
     }
     takes = []
   }
-  for (let page = 0; ; page++) {
-    const rows = await query(
+  // Seek past the full sort key. Multiple takes can finish at the same
+  // millisecond, and a song can span several pages.
+  let lastTake: SqlRow | undefined
+  for (;;) {
+    const rows: SqlRow[] = await query(
       statement(
-        `SELECT t.song_id,t.ended_at,t.data,v.group_key,v.data AS info,v.since FROM takes t LEFT JOIN curriculum_versions v ON v.song_id=t.song_id
-    WHERE t.ended_at>=? AND t.ended_at<? ORDER BY t.song_id,t.ended_at,t.session_position,t.position LIMIT 250 OFFSET ?`,
-        start,
-        end,
-        page * 250,
+        `SELECT t.song_id,t.ended_at,t.session_position,t.position,t.data,v.group_key,v.data AS info,v.since
+         FROM takes t INDEXED BY curriculum_history LEFT JOIN curriculum_versions v ON v.song_id=t.song_id
+         WHERE t.ended_at>=? AND t.ended_at<?
+         ${lastTake ? 'AND (t.song_id,t.ended_at,t.session_position,t.position) > (?,?,?,?)' : ''}
+         ORDER BY t.song_id,t.ended_at,t.session_position,t.position LIMIT 250`,
+        start, end,
+        ...(lastTake ? [lastTake.song_id, lastTake.ended_at, lastTake.session_position, lastTake.position] : []),
       ),
     )
     for (const row of rows) {
@@ -182,15 +188,18 @@ export async function courseYear(
       } catch {}
     }
     if (rows.length < 250) break
+    lastTake = rows[rows.length - 1]
   }
   flush()
-  for (let page = 0; ; page++) {
-    const rows = await query(
+  let lastAttempt: SqlRow | undefined
+  for (;;) {
+    const rows: SqlRow[] = await query(
       statement(
-        'SELECT data FROM training_attempts WHERE at>=? AND at<? ORDER BY at,id LIMIT 500 OFFSET ?',
-        start,
-        end,
-        page * 500,
+        `SELECT at,id,data FROM training_attempts WHERE at>=? AND at<?
+         ${lastAttempt ? 'AND (at,id) > (?,?)' : ''}
+         ORDER BY at,id LIMIT 500`,
+        lastAttempt?.at ?? start, end,
+        ...(lastAttempt ? [lastAttempt.at, lastAttempt.id] : []),
       ),
     )
     for (const row of rows) {
@@ -206,6 +215,7 @@ export async function courseYear(
       } catch {}
     }
     if (rows.length < 500) break
+    lastAttempt = rows[rows.length - 1]
   }
   const improving = [...skills]
     .filter(([, a]) => a.length === 10 && a.slice(5).filter(Boolean).length > a.slice(0, 5).filter(Boolean).length)

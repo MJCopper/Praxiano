@@ -50,6 +50,15 @@ export function runPracticeLightsTest(): number {
   check(at(1.5, { playing: false, holdAt: 1.0, done: i => i === 1 }) === '48', 'a key you played goes dark; the rest stay lit')
   check(at(1.5, { playing: false, holdAt: 1.5 }) === '64', 'the next step on its own')
 
+  {
+    const overlapping = prepareLights([e(60, 1, 1), e(64, 1.02, 1), e(67, 1.04, 1)])
+    const step = (holdAt: number) => [...practiceLights(overlapping, holdAt, {
+      playing: false, holdAt, ahead: 0, gap: 0, done: none,
+    }).keys()].join()
+    check(step(1) === '60,64', 'preparing a chord does not chain nearby attacks')
+    check(step(1.02) === '64,67', 'seeking inside a chord uses the new grace window')
+  }
+
   // ── stopped or paused ──
   check(at(0, { playing: false }) === '48,60', 'stopped before the song: the first notes you play')
   check(at(1.2, { playing: false }) === '64', 'paused between notes: the next ones')

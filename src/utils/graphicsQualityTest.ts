@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict'
+import { GraphicsBudget, graphicsModes } from './graphicsQuality'
+import { sampleRender, resetFrameStats, meterStats } from './frameDiagnostics'
+
+export function runGraphicsQualityTest() {
+  const budget = new GraphicsBudget('Automatic')
+  const frames = (n: number, ms: number, effects = true) => {
+    for (let i = 0; i < n; i++) budget.sample(ms, effects)
+  }
+  const profile = () => budget.profile
+  const resolution = () => budget.resolution(900, 400, 3)
+  assert.equal(budget.resolution(812, 310, 3, true), 1.25)
+  assert.equal(budget.resolution(1024, 768, 3, true), 1.25)
+  assert.equal(budget.resolution(375, 812, 3, true), 1.25)
+  assert.equal(new GraphicsBudget('Balanced').resolution(812, 310, 3, true), 1.5)
+  assert.equal(budget.resolution(812, 310, 1, true), 1)
+  assert.equal(new GraphicsBudget('High').resolution(812, 310, 3, true), 2)
+  assert.equal(new GraphicsBudget('Ultra').resolution(812, 310, 3, true), 3)
+  assert.equal(resolution(), 2)
+  assert.equal(budget.resolution(900, 400, 1.25), 1.25)
+  frames(200, 500)
+  assert.equal(budget.level, 0)
+  frames(9, 33)
+  assert.equal(profile().mistStep, 2)
+  frames(9, 33)
+  assert.equal(profile().particles, 48)
+  frames(9, 33)
+  assert.equal(profile().bloom, false)
+  frames(9, 33)
+  assert.equal(profile().glow, 1)
+  assert.equal(resolution(), 2)
+  frames(9, 33)
+  assert.equal(resolution(), 1.5)
+  frames(9, 33)
+  assert.equal(budget.level, 6)
+  frames(239, 16)
+  assert.equal(budget.level, 6)
+  frames(1, 16)
+  assert.equal(budget.level, 5)
+  frames(1200, 16)
+  assert.equal(budget.level, 0)
+  frames(9, 33, false)
+  assert.equal(resolution(), 1.5)
+  for (const mode of graphicsModes.slice(1)) {
+    budget.select(mode)
+    const expected = resolution()
+    frames(1000, 33)
+    frames(1000, 16)
+    assert.equal(resolution(), expected)
+    assert.equal(budget.label, mode)
+  }
+  assert.equal(resolution(), 3)
+  resetFrameStats()
+  for (let i = 1; i <= 30; i++) sampleRender(i * 17, 17, 2, 'Auto', 900, 400, 5, 4)
+  assert.equal(meterStats().fps, 59)
+  assert.equal(meterStats().reductions, 1)
+  assert.equal(meterStats().worstMs, 17)
+  // Arrival after an idle period must not report 100 FPS from one frame.
+  sampleRender(4000, 10, 2, 'Auto', 900, 400, 5, 4)
+  assert.equal(meterStats().fps, 0)
+  sampleRender(4125, 125, 2, 'Auto', 900, 400, 5, 4, 57, 7, 3)
+  assert.equal(meterStats().fps, 0)
+  for (let i = 1; i <= 20; i++) sampleRender(4125 + i*17, 17, 2, 'Auto', 900, 400, 5, 4)
+  assert.equal(meterStats().worstMs, 125)
+  assert.equal(meterStats().lateMs, 57)
+  assert.equal(meterStats().prepareMs, 7)
+  assert.equal(meterStats().submitMs, 3)
+  for (let i = 1; i <= 100; i++) sampleRender(4465 + i*17, 17, 2, 'Auto', 900, 400, 5, 4)
+  assert.equal(meterStats().worstMs, 17)
+  assert.equal(meterStats().fps, 59)
+  resetFrameStats()
+  return 0
+}

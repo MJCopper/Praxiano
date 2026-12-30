@@ -770,11 +770,27 @@ textarea:focus-visible,
 .praxiano-folder-out { animation: praxiano-folder-out 0.18s ease-in forwards }
 @media (prefers-reduced-motion: reduce) { .praxiano-folder-in, .praxiano-folder-out { animation: none } }
 
+/* Only the overlapping black row needs a separate compositor hint. */
+[data-black-key-row] {
+  transform: translateZ(0);
+}
 [data-android-note] {
   --key-finish: linear-gradient(90deg, #03112640, transparent 9%, #ffffff1a 24%, transparent 78%, #03112652), linear-gradient(180deg, #10264240, transparent 16%, #ffffff29 90%, #ffffff44 94%, #07132538 96%);
 }
 [data-android-note][data-black-key] {
   --key-finish: linear-gradient(90deg, #03112640, transparent 9%, #ffffff1a 24%, transparent 78%, #03112652), linear-gradient(180deg, #0b162944, transparent 10%, #10162833 79%, #ffffff38 89%, #09132466 93%);
+}
+[data-black-lit]::after {
+  content: '';
+  position: absolute;
+  inset: 0 -1px -1px;
+  z-index: -2;
+  pointer-events: none;
+  border-radius: inherit;
+  background: var(--key-finish) var(--pressed-key);
+  border: 1px solid var(--key-black-active-border);
+  border-top: none;
+  box-shadow: var(--black-lit-shadow, none);
 }
 /* Lift played keys within their own layer so light reaches both neighbours.
    The black-key layer stays above the white keys and handles its own touches. */
@@ -797,10 +813,23 @@ textarea:focus-visible,
     radial-gradient(ellipse 50% 72% at 50% 38%, var(--key-light) 0%, transparent 100%);
   opacity: .48;
 }
-[data-android-note][data-touch-pressed] {
-  background-color: var(--pressed-key, var(--text-amber)) !important;
-  background-image: var(--key-finish) !important;
+/* The shared renderer draws the halo and face light in the key batch.
+   Avoid a new rasterized gradient layer and blurred shadows per press. */
+[data-keyboard-keys]:has(> [data-shared-keys]) [data-android-note][data-key-glow] {
+  --played-key-shadow: inset 0 0 0 1px #ffffff70, inset 1px 0 var(--key-light), inset -1px 0 var(--key-light);
 }
+[data-keyboard-keys]:has(> [data-shared-keys]) [data-key-glow]::before {
+  content: none;
+}
+/* Independent light surfaces retain the CSS rim. */
+[data-keyboard-keys]:has(> [data-key-lighting]) [data-key-glow] {
+  --played-key-shadow: inset 0 0 0 1px #ffffff70, inset 0 0 4px var(--key-light),
+    0 0 2px var(--key-light), 0 0 3px var(--key-light);
+}
+[data-keyboard-keys]:has(> [data-key-lighting]) [data-key-glow]::before {
+  opacity: .15;
+}
+
 
 /* Keep device status and Practice at the right edge when secondary tools fold away. */
 .desktop-player-tools {
@@ -975,3 +1004,19 @@ textarea:focus-visible,
 [data-idle-player] > :is(.ws-player-nav,.pf-bar,.android-transport) { display:none !important }
 .pf-info .pf-staff { width: 94px; height: clamp(44px, 9vh, 78px); flex: none; }
 .pf-info:has(.pf-staff) { height:auto; max-height:none; }
+
+/* Only the shared transparent WebGL surface extends past the roll. The
+   key layer remains below it and receives every pointer event. */
+[data-shared-surface] { overflow: visible !important; }
+[data-shared-surface] > canvas[data-waterfall] {
+  position: absolute;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+  z-index: 1;
+}
+[data-shared-surface] > canvas:not([data-waterfall]) { z-index: 1; }
+[data-keyboard-keys]:has(> [data-shared-keys]) { isolation: isolate; }
+[data-keyboard-keys]:has(> [data-shared-keys]) [data-key-glow] {
+  --played-key-shadow: inset 0 0 0 1px #ffffff70, inset 0 0 3px var(--key-light);
+}
+[data-keyboard-keys]:has(> [data-shared-keys]) [data-key-glow]::before { content: none; }

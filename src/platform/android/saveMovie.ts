@@ -1,5 +1,5 @@
 import { Directory, Filesystem } from '@capacitor/filesystem'
-import { bytesToBase64 } from '../../utils/foreignFormatImport'
+import { bytesToBase64 } from '../../utils/base64'
 
 // Keep bridge messages bounded. Publish the completed file only after all
 // chunks are on disk, and clean up a partial write if the device runs out of space.

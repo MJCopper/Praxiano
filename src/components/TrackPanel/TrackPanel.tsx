@@ -1,3 +1,5 @@
+import { selectTracks } from '../../store/selectTracks'
+import { subscribeChannelMeter } from '../Mixer/mixerSelectors'
 import { useMemo, useState, useRef, useEffect } from 'react'
 import { ChevronRight, Eye, Volume2, VolumeX, ChevronDown, AudioLines, ListTree, SlidersVertical, GripVertical, Piano } from 'lucide-react'
 import { useStore } from '../../store'
@@ -69,6 +71,10 @@ export function useSongEditor() {
   }
 }
 
+const selectSignature = selectTracks(tracks => tracks.map((t) =>
+    `${t.index}:${t.group ?? ''}:${t.trackName ?? ''}:${t.name}:${t.practiceHand ?? ''}:${t.practicePart}:${t.practiceOnRoll}:${t.gmName}:${t.color}:${t.muted}:${t.solo}:${t.visible}:${t.showOnKeyboard}:${(t as any).channel}:${t.program}:${t.isDrum}`
+  ).join('|'))
+
 export default function TrackPanel() {
   // ── Lightweight track display-signature — NOT the live `tracks` array. Same
   // root cause as MixerConsole.tsx/ChannelStrip.tsx/MasterStrip.tsx: every
@@ -79,12 +85,21 @@ export default function TrackPanel() {
   // same fader-drag stutter already fixed in the Mixer's own components; a
   // joined string is value-equal across renders whenever none of these
   // display-relevant fields changed. ──────────────────────────────────────
-  const trackSignature = useStore((s) => s.tracks.map((t) =>
-    `${t.index}:${t.group ?? ''}:${t.trackName ?? ''}:${t.name}:${t.practiceHand ?? ''}:${t.gmName}:${t.color}:${t.muted}:${t.solo}:${t.visible}:${t.showOnKeyboard}:${(t as any).channel}:${t.program}:${t.isDrum}`
-  ).join('|'))
+  const trackSignature = useStore(selectSignature)
   const tracks = useMemo(() => useStore.getState().tracks, [trackSignature])
   const midi = useStore((s) => s.midi)
   const trackPanelOpen = useStore((s) => s.trackPanelOpen)
+  const handRev = useStore(s => s.handCheckRev)
+  const display = useMemo(() => {
+    const rows = new Map<number, { color: string; count: number }>()
+    if (!trackPanelOpen || !midi) return rows
+    const notes = new Map(midi.tracks.map(track => [track.index, track.notes]))
+    for (const track of tracks) {
+      const list = notes.get(track.index)
+      rows.set(track.index, { color: trackColorAsDrawn(track.color, list), count: list?.length ?? 0 })
+    }
+    return rows
+  }, [midi, tracks, trackPanelOpen, handRev])
   const setTrackPanelOpen = useStore((s) => s.setTrackPanelOpen)
   const updateTrack = useStore((s) => s.updateTrack)
   const muteGroup = useStore((s) => s.muteGroup)
@@ -443,7 +458,7 @@ on the Piano Roll again`}
                       <div style={{ display: 'flex', gap: 2 }}>
                         {groupTracks.map(track => (
                           <Tooltip key={track.index} title={trackLabel(track) ?? ''} description={t`Track's color in the piano roll`}>
-                            <div style={{ width: 7, height: 7, borderRadius: 2, background: trackColorAsDrawn(track.color, midi?.tracks.find(t => t.index === track.index)?.notes), flexShrink: 0 }} />
+                            <div style={{ width: 7, height: 7, borderRadius: 2, background: display.get(track.index)?.color ?? track.color, flexShrink: 0 }} />
                           </Tooltip>
                         ))}
                       </div>
@@ -476,6 +491,8 @@ on the Piano Roll again`}
                       <TrackRow
                         key={track.index}
                         track={track}
+                        drawnColor={display.get(track.index)?.color ?? track.color}
+                        noteCount={display.get(track.index)?.count ?? 0}
                         dimmed={effectivelyMuted}
                         hiddenByOthers={track.visible && !isOnRoll(track, hasSolo)}
                         onMute={() => useStore.getState().setTrackMuted(track.index, !track.muted)}
@@ -507,7 +524,7 @@ on the Piano Roll again`}
               )
             })}
           </div>
-          <UnsavedTracksLine />
+          <UnsavedTracksLine tracks={tracks} />
           </div>
         </div>
     </div>
@@ -516,10 +533,10 @@ on the Piano Roll again`}
 
 // ── Track row — three-line layout: name (top, full width) / track# + controls (mid) / ch+prog (bottom)
 function TrackRow({
-  track, dimmed, hiddenByOthers, onMute, onSolo, onVisible, onKeyboard, onSoloForEdit, isSoloedForEdit,
+  track, drawnColor, noteCount, dimmed, hiddenByOthers, onMute, onSolo, onVisible, onKeyboard, onSoloForEdit, isSoloedForEdit,
   isDragging, isHandleHovered, onHandleHover, onDragStart, onDragEnd, onDragOverRow, onDropRow,
 }: {
-  track: TrackState; dimmed: boolean; hiddenByOthers: boolean
+  track: TrackState; drawnColor: string; noteCount: number; dimmed: boolean; hiddenByOthers: boolean
   onMute: () => void; onSolo: () => void; onVisible: () => void; onKeyboard: () => void
   onSoloForEdit?: () => void; isSoloedForEdit?: boolean
   isDragging?: boolean; isHandleHovered?: boolean; onHandleHover?: (hovered: boolean) => void
@@ -529,8 +546,6 @@ function TrackRow({
   // Friendly channel/program label
   const ch = (track as any).channel != null ? (track as any).channel + 1 : track.index + 1
   const prog = track.isDrum ? t`drums` : t`prog ${track.program + 1}`
-  const drawnColor = useStore(s => trackColorAsDrawn(track.color, s.midi?.tracks.find(t => t.index === track.index)?.notes))
-  const noteCount = useStore(s => (s.midi as any)?.tracks?.find((t: any) => t.index === track.index)?.notes?.length ?? 0)
   // Amber dot on a button whose state differs from the song file's own (saved
   // with the save badge or the Playback Editor; otherwise gone next time).
   // Focus mode and the Note Editor's hand view change them only for the moment.
@@ -551,33 +566,11 @@ function TrackRow({
   // since here it's the only thing telling tracks apart without opening it. ──
   const trackVuColorEnabled = useStore(s => s.trackVuColorEnabled)
   const vuFillRef = useRef<HTMLDivElement>(null)
-  const vuLevel   = useRef(0)
   useEffect(() => {
     if (!trackVuColorEnabled) return
-    const unsub = useStore.subscribe(state => {
-      const { currentTime, playbackState, midi: md, tracks: tks } = state
-      if (playbackState !== 'playing' || !md) return
-      const tr = tks.find(t => t.index === track.index)
-      if (!tr || tr.muted) return
-      const pt = (md as any).tracks?.find((t: any) => t.index === track.index)
-      if (!pt) return
-      let maxVel = 0
-      for (const note of pt.notes) {
-        // Notes are sorted by time — skip once past current window
-        if (note.time > currentTime + 0.02) break
-        if (currentTime >= note.time + note.duration) continue
-        if (note.velocity > maxVel) maxVel = note.velocity
-      }
-      if (maxVel > 0) vuLevel.current = maxVel * tr.volume
+    return subscribeChannelMeter(track.index, 'trackPanelOpen', level => {
+      if (vuFillRef.current) vuFillRef.current.style.transform = `scaleY(${Math.min(1, level)})`
     })
-    let raf = 0
-    const loop = () => {
-      vuLevel.current = Math.max(0, vuLevel.current - 0.013)
-      if (vuFillRef.current) vuFillRef.current.style.transform = `scaleY(${Math.min(1, vuLevel.current)})`
-      raf = requestAnimationFrame(loop)
-    }
-    raf = requestAnimationFrame(loop)
-    return () => { unsub(); cancelAnimationFrame(raf) }
   }, [trackVuColorEnabled, track.index])
 
   // The colour pill beside the name: a VU meter, or a plain bar with the meters off
@@ -725,21 +718,23 @@ function IBtn({ children, onClick, active, changed, faded, title, description, a
 
 // ── Under the track list, while shown / lights / mute differ from the file ───
 // They're kept only until the song closes; one click saves them as a new version.
-function UnsavedTracksLine() {
-  const count = useStore(s => {
-    if (!s.midi || !s.saveTrackChangesEnabled) return 0
-    const handView = s.noteEditorSoloTrackIndex !== null
+function UnsavedTracksLine({ tracks }: { tracks: TrackState[] }) {
+  const enabled = useStore(s => !!s.midi && s.saveTrackChangesEnabled)
+  const handView = useStore(s => s.noteEditorSoloTrackIndex !== null)
+  const temporary = useStore(s => s.focusActive || s.practiceActive)
+  const baseline = useStore(s => s.mixerBaseline)
+  const count = useMemo(() => {
+    if (!enabled) return 0
     let n = 0
-    for (const tr of s.tracks) {
-      const b = s.mixerBaseline[tr.index]
+    for (const tr of tracks) {
+      const b = baseline[tr.index]
       if (!b) continue
-      // one change per button that differs (mute, eye, keyboard lights)
       if (tr.showOnKeyboard !== b.showOnKeyboard) n++
-      if (!s.focusActive && !s.practiceActive && tr.muted !== b.muted) n++
-      if (!s.focusActive && !s.practiceActive && !handView && tr.visible !== b.visible) n++
+      if (!temporary && tr.muted !== b.muted) n++
+      if (!temporary && !handView && tr.visible !== b.visible) n++
     }
     return n
-  })
+  }, [tracks, baseline, enabled, temporary, handView])
   const [saving, setSaving] = useState(false)
   if (!count) return null
   return (

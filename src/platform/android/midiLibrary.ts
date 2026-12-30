@@ -1,5 +1,6 @@
+import { base64ToBytes } from '../../utils/base64'
 import { statement, insertIndexedSong, moveIndexedSong, type SqlStatement, type SqlRow } from '../../practice/historySql'
-import { fileInfo, insertBlob, listMidi, moveFile, pruneBlob, putFile, supportedSong } from '../../practice/midiLibrarySql'
+import { fileInfo, insertBlob, listMidi, midiStats, moveFile, pruneBlob, putFile, supportedSong } from '../../practice/midiLibrarySql'
 import { songKey } from '../../utils/songIdentity'
 import { basename, extname } from './path'
 
@@ -13,10 +14,16 @@ const chunkSize = 384 * 1024
 export function mobileMidiLibrary(query: Query, batch: Batch) {
   const info = async (path: string) => (await query(fileInfo(path)))[0]
   async function read(path: string) {
-    const row = await info(path)
+    // Most files fit in one bridge response. Pin subsequent chunks to
+    // the same digest so a concurrent rename cannot splice two revisions.
+    const [row] = await query(statement(
+      'SELECT digest,size,substr(content,1,?) AS bytes FROM midi_files JOIN midi_blobs USING(digest) WHERE path_key=?',
+      chunkSize, path))
     if (!row) return null
-    const parts: string[] = []
-    for (let offset = 0; offset < Number(row.size); offset += chunkSize) {
+    if (typeof row.bytes !== 'string' || !row.bytes) throw Error('Incomplete MIDI data')
+    if (Number(row.size) <= chunkSize) return row.bytes
+    const parts = [row.bytes]
+    for (let offset = chunkSize; offset < Number(row.size); offset += chunkSize) {
       const [chunk] = await query(statement(
         'SELECT substr(content, ?, ?) AS bytes FROM midi_blobs WHERE digest=?',
         offset + 1, chunkSize, row.digest))
@@ -27,9 +34,7 @@ export function mobileMidiLibrary(query: Query, batch: Batch) {
   }
   async function save(path: string, data: string, mtime = Date.now()) {
     if (!supportedSong.test(path) || !data) throw Error('Invalid library file')
-    const raw = atob(data)
-    const bytes = new Uint8Array(raw.length)
-    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
+    const bytes = base64ToBytes(data)
     const hash = await crypto.subtle.digest('SHA-256', bytes)
     const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('')
     const ext = extname(path), stem = path.slice(0, -ext.length)
@@ -48,6 +53,7 @@ export function mobileMidiLibrary(query: Query, batch: Batch) {
   }
   return {
     info, read, save,
+    stats: (paths: string[]) => midiStats(paths, path => path, query),
     async files() {
       return (await query(listMidi())).map(row => {
         const path = String(row.path)

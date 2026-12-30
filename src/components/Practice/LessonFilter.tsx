@@ -56,30 +56,44 @@ export function LessonFilterFields({ change = filterDrawer }: { change?: typeof 
   )
 }
 
-export function useLessonFilter() {
-  const level = useCourse((s) => s.level)
-  const hands = useCourse((s) => s.hands)
-  const fit = useCourse((s) => s.fit)
-  const songs = useLessonIndex((s) => s.songs)
-  const catalogue = useCourse((s) => s.items)
-  const entries = useMemo(() => new Map(catalogue.map((i) => [i.path, i])), [catalogue])
-  const path = useStore((s) => s.midi?._filePath)
-  const range = useControllerRange()
-  const { low, high } = range
-  const current = path ? (entries.get(path)?.analysis ?? songs[path]) : undefined
-  const matches = useMemo(
-    () => (file: { path: string }) => {
-      const entry = entries.get(file.path)
-      return matchesLesson(
-        file.path,
-        entry?.level,
-        entry?.analysis ?? songs[file.path],
-        { level, hands, fit },
-        range,
-      )
-    },
-    [songs, level, hands, fit, range, entries],
-  )
+const matchAll = () => true
+
+export function useLessonFilter(enabled = true) {
+  const level = useCourse(s => enabled ? s.level : '')
+  const hands = useCourse(s => enabled ? s.hands : '')
+  const fit = useCourse(s => enabled && s.fit)
+  const active = !!(level || hands || fit)
+  const path = useStore(s => enabled ? s.midi?._filePath : undefined)
+  // Library indexing publishes batches. An unfiltered list only needs the
+  // current song's reach, so don't rebuild a path map for each batch.
+  const songs = useLessonIndex(s => active ? s.songs : null)
+  const catalogue = useCourse(s => active ? s.items : null)
+  const entries = useMemo(() => catalogue && new Map(catalogue.map(i => [i.path, i])), [catalogue])
+  const currentSong = useLessonIndex(s => path ? s.songs[path] : undefined)
+  const reachForPath = useMemo(() => {
+    let source: typeof catalogue = null
+    let found: NonNullable<typeof catalogue>[number] | undefined
+    return (s: ReturnType<typeof useCourse.getState>) => {
+      if (!path || active) return undefined
+      if (s.items !== source) {
+        source = s.items
+        found = source.find(i => i.path === path)
+      }
+      return found?.analysis
+    }
+  }, [active, path])
+  const courseReach = useCourse(reachForPath)
+  const { low, high } = useControllerRange()
+  const current = path ? entries?.get(path)?.analysis ?? courseReach ?? currentSong : undefined
+  const matches = useMemo(() => {
+    if (!active) return matchAll
+    const filters = { level, hands, fit }
+    const range = { low, high }
+    return (file: { path: string }) => {
+      const entry = entries?.get(file.path)
+      return matchesLesson(file.path, entry?.level, entry?.analysis ?? songs?.[file.path], filters, range)
+    }
+  }, [active, songs, level, hands, fit, low, high, entries])
   const controls = (
     <div className="library-lesson-filters">
       <LessonFilterFields />
@@ -99,5 +113,5 @@ export function useLessonFilter() {
       )}
     </div>
   )
-  return { controls, matches, active: !!(level || hands || fit) }
+  return { controls, matches, active }
 }

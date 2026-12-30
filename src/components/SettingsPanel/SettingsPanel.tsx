@@ -1,12 +1,12 @@
 import { useLessonFilter } from '../Practice/LessonFilter'
 import LessonVersions from '../Practice/LessonVersions'
 import ResumeLesson from '../Practice/ResumeLesson'
-import { useState, useDeferredValue, useMemo, useRef, useEffect, useLayoutEffect, useCallback, type ReactNode } from 'react'
+import { memo, useState, useDeferredValue, useMemo, useRef, useEffect, useLayoutEffect, useCallback, type ReactNode } from 'react'
 import Fuse from 'fuse.js'
 import { confirmDialog } from '../../utils/confirmController'
 import {
   ChevronLeft, ChevronDown, ChevronRight,
-  FolderOpen, Folders, RefreshCw, FileMusic, FileCode2, Guitar, BookOpen, Library,
+  FolderOpen, FolderOutput, Folders, RefreshCw, FileMusic, FileCode2, Guitar, BookOpen, Library,
   Search, X, Undo2, ChevronsDownUp, ArrowLeftRight,
 } from 'lucide-react'
 import { useStore } from '../../store'
@@ -289,7 +289,7 @@ const FOLDER_HEADER_HEIGHT = 30
 // drawer closing (which unmounts the panel), not just a switch to Setup ────
 let _libraryScrollTop = 0
 
-function LibraryPanel({ hidden = false }: { hidden?: boolean }) {
+const LibraryPanel = memo(function LibraryPanel({ hidden = false }: { hidden?: boolean }) {
   useTempoTrustScan()
   useLyricsScan()
   const libraryFolder = useStore((s) => s.libraryFolder)
@@ -309,8 +309,7 @@ function LibraryPanel({ hidden = false }: { hidden?: boolean }) {
   const accidentals               = useStore((s) => s.accidentals)
   const addTranscriptEntry        = useStore((s) => s.addTranscriptEntry)
   // ── Active-file highlight — reads _filePath private field on parsed midi ──
-  const midi              = useStore((s) => s.midi)
-  const loadedFilePath    = (midi as any)?._filePath as string | undefined
+  const loadedFilePath = useStore(s => s.midi?._filePath)
   // ── Hidden files — client-side exclusion list, no disk change ────────────
   const hiddenLibraryFiles = useStore((s) => s.hiddenLibraryFiles)
   const hideLibraryFile    = useStore((s) => s.hideLibraryFile)
@@ -738,16 +737,15 @@ function LibraryPanel({ hidden = false }: { hidden?: boolean }) {
 
   // ── Fuzzy search — same Fuse.js convention as ChordExplorer (threshold 0.2,
   // ignoreLocation so a match anywhere in the name counts, not just a prefix).
-  // Searches by filename only — that's what "artist/song name" resolves to,
-  // since library entries don't carry separate metadata.
-  const libraryFuse = useMemo(() => new Fuse(libraryFiles.map(f => ({ ...f, tags: songTags[f.path] ?? [] })), {
+  // Build the name and tag index only when a search is actually requested.
+  const searching = !!deferredSearch
+  const libraryFuse = useMemo(() => searching ? new Fuse(libraryFiles.map(f => ({ ...f, tags: songTags[f.path] ?? [] })), {
     keys: ['name', 'tags'],
     threshold: 0.2,
-    includeScore: true,
     minMatchCharLength: 1,
     ignoreLocation: true,
     useExtendedSearch: false,
-  }), [libraryFiles, songTags])
+  }) : null, [searching, libraryFiles, songTags])
 
   const filesByPath = useMemo(() => new Map(libraryFiles.map(file => [file.path, file])), [libraryFiles])
   const hiddenPaths = useMemo(() => new Set(hiddenLibraryFiles), [hiddenLibraryFiles])
@@ -801,27 +799,27 @@ function LibraryPanel({ hidden = false }: { hidden?: boolean }) {
   }, [visibleFiles, libraryFolder, libraryFolderNames, inOrder])
 
   const {controls,matches,active:lessonFilter} = useLessonFilter()
+  // Changing a filter should not repeat the fuzzy search over the entire collection.
+  const searchResults = useMemo(() => libraryFuse?.search(deferredSearch).map(({ item }) => item),
+    [libraryFuse, deferredSearch])
   const listFiles = useMemo(() => {
-    const tagged = (file: LibraryFile) => matches(file) && songHasAllTags(songTags, file.path, activeTags)
-    const query = deferredSearch
-    if (query) {
-      return libraryFuse.search(query)
-        .filter(({ item }) => (showHiddenLibraryFiles || !hiddenPaths.has(item.path)) && tagged(item))
-        .map(({ item }) => ({ name: item.name, path: item.path }))
-    }
-    if (lessonFilter || filter === 'starred' || activeTags.length) {
-      return inOrder(visibleFiles.filter(file => (filter !== 'starred' || libraryFavourites.has(file.path)) && tagged(file)))
-    }
+    const accepts = (file: LibraryFile) =>
+      (filter !== 'starred' || libraryFavourites.has(file.path)) &&
+      matches(file) && (!activeTags.length || songHasAllTags(songTags, file.path, activeTags))
+    if (searchResults)
+      return searchResults.filter(file => (showHiddenLibraryFiles || !hiddenPaths.has(file.path)) && accepts(file))
+    if (lessonFilter || filter === 'starred' || activeTags.length)
+      return inOrder(visibleFiles.filter(accepts))
     return rootFiles
-  }, [matches, lessonFilter, deferredSearch, libraryFuse, showHiddenLibraryFiles, hiddenPaths, visibleFiles, filter, libraryFavourites, songTags, activeTags, inOrder, rootFiles])
+  }, [matches, lessonFilter, searchResults, showHiddenLibraryFiles, hiddenPaths, visibleFiles, filter, libraryFavourites, songTags, activeTags, inOrder, rootFiles])
 
   // In display order: what a Shift+click range runs over, in the list and in the box
   const listPaths = useMemo(() => listFiles.map(f => f.path), [listFiles])
-  const shownFolders = folders.filter(g => !(hideDemoFolder && g.folder.toLowerCase() === 'demo'))
+  const shownFolders = useMemo(() => hideDemoFolder ? folders.filter(g => g.folder.toLowerCase() !== 'demo') : folders, [folders, hideDemoFolder])
   const openGroup = shownFolders.find(g => g.folder === openFolder)
   const openGroupPaths = useMemo(() => openGroup?.files.map(file => file.path) ?? [], [openGroup])
 
-  const realFolders = libraryFolderNames.filter(f => !isProtectedFolder(f)).sort((a, b) => a.localeCompare(b))
+  const realFolders = useMemo(() => libraryFolderNames.filter(f => !isProtectedFolder(f)).sort((a, b) => a.localeCompare(b)), [libraryFolderNames])
   const folderIsEmpty = (folder: string) => (folders.find(g => g.folder === folder)?.files.length ?? 0) === 0
 
   // ── The loaded file, pinned in its own bar above the list (see render below)
@@ -831,9 +829,9 @@ function LibraryPanel({ hidden = false }: { hidden?: boolean }) {
   // It also keeps its place in the list or its folder. ──
   const normalizedLoadedPath = loadedFilePath?.replace(/\\/g, '/')
   const loadedFile = useMemo(() => normalizedLoadedPath
-    ? libraryFiles.find(file => file.path.replace(/\\/g, '/') === normalizedLoadedPath)
+    ? filesByPath.get(loadedFilePath!) ?? libraryFiles.find(file => file.path.replace(/\\/g, '/') === normalizedLoadedPath)
     : undefined,
-  [libraryFiles, normalizedLoadedPath])
+  [filesByPath, loadedFilePath, libraryFiles, normalizedLoadedPath])
   const loadedFileFolder = loadedFile ? currentFolderOf(loadedFile.path) : null
 
   const toggleFolder = (folder: string) => { if (openFolder === folder && !folderClosing) closeFolder(); else showFolder(folder) }
@@ -1115,15 +1113,13 @@ function LibraryPanel({ hidden = false }: { hidden?: boolean }) {
               </Tooltip>
             </div>
 
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
-              <button type="button" data-tour="library-folder" onClick={handlePickFolder} disabled={loading}
-                style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 'var(--text-xs)', color: 'var(--text-amber)' }}>
-                <FolderOpen size={13} />{t`Import folder`}
+            <div className="library-transfer-actions">
+              <button type="button" data-tour="library-folder" onClick={handlePickFolder} disabled={loading}>
+                <FolderOpen size={14} aria-hidden="true" />{t`Import folder`}
               </button>
               <button type="button" disabled={loading || !libraryFiles.length}
-                onClick={() => window.electronAPI.openFolderInExplorer(libraryFolder)}
-                style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
-                {t`Export library…`}
+                onClick={() => window.electronAPI.openFolderInExplorer(libraryFolder)}>
+                <FolderOutput size={14} aria-hidden="true" />{t`Export library…`}
               </button>
             </div>
 
@@ -1658,13 +1654,13 @@ Star a file with ★`
       )}
     </div>
   )
-}
+})
 
 // ─── Settings Panel ──────────────────────────────────────────────────────────
 
 
 
-export default function SettingsPanel() {
+function SettingsPanel() {
   // ── Update check, app zoom, sound sets: shared with the Settings window ──
   const settingsPanelOpen = useStore((s) => s.settingsPanelOpen)
   const setSettingsPanelOpen = useStore((s) => s.setSettingsPanelOpen)
@@ -1769,3 +1765,5 @@ export default function SettingsPanel() {
     </div>
   )
 }
+
+export default memo(SettingsPanel)

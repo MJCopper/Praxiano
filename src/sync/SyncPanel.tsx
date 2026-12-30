@@ -1,3 +1,4 @@
+import { useWaiting } from '../practice/listen'
 import { usePlayerNavBottom } from '../components/Workspace/playerNavBottom'
 import { pendingSyncWrites } from './changes'
 import { Cloud, CloudAlert, CloudOff, CloudUpload, RefreshCw, CirclePause } from 'lucide-react'
@@ -8,14 +9,14 @@ import { libraryRestored, useStore } from '../store'
 import { editEntry, blank as blankItem } from '../store/curriculum'
 import { linkLessons, useLessonIndex } from '../store/lessonIndex'
 import { invalidateSyncedHistory, pendingHistoryWrites } from '../practice/history'
-import { sanitizeCorrections } from '../utils/tempoCorrection'
-import { serverUrl, synchronize, SyncAuthError, type Options } from './client'
+import { marksPatch } from './marks'
+import { serverUrl, synchronize, SyncAuthError, type Options, type SyncCounts, type Snapshot } from './client'
 import { isAndroidApp } from '../platform/android/runtime'
 import { t } from '../utils/i18n'
 
 type Config = Omit<Options, 'token'> & { paused: boolean; wifi: boolean; last?: number }
 const blank: Config = { url: '', folder: '', progressOnly: false, paused: false, wifi: isAndroidApp }
-const useSync = create<{ config: Config; running: boolean; message: string; pending: boolean; error: boolean; review: boolean; offline: boolean }>(() => ({
+const useSync = create<{ config: Config; running: boolean; message: string; pending: boolean; error: boolean; review: boolean; offline: boolean; preview?: Snapshot & { url: string } }>(() => ({
   config: blank, pending: false, error: false, review: false, offline: false,
   running: false,
   message: '',
@@ -25,6 +26,9 @@ const status = (message: string) => useSync.setState({ message })
 let controller: AbortController | undefined
 let scheduler: ReturnType<typeof syncScheduler> | undefined
 let active: Promise<void> | undefined
+// Keep invalidation across interruptions so a partially imported library
+// is refreshed on the next successful pass.
+let libraryChanged = false
 let refreshing = false
 let waitingForWifi = false
 async function save(config: Config) {
@@ -43,7 +47,7 @@ async function execute(config: Config, provided: string, preview: boolean, autom
   owner?.start()
   let outcome: Outcome = preview ? 'preview' : 'interrupted'
   let review = false
-  useSync.setState({ running: true, error: false })
+  useSync.setState({ running: true, error: false, preview: undefined })
   if (!poll) status('Checking library…')
   try {
     await libraryRestored
@@ -63,6 +67,8 @@ async function execute(config: Config, provided: string, preview: boolean, autom
       {
         local,
         status,
+        libraryChanged: () => { libraryChanged = true },
+        previewCounts: value => useSync.setState({ preview: { ...value, url: config.url } }),
         poll: poll && !waitingForWifi && !useSync.getState().review,
         followUp: () => owner?.schedule(true),
         review: () => { review = true },
@@ -92,7 +98,7 @@ async function execute(config: Config, provided: string, preview: boolean, autom
                 ? 'local'
                 : 'later'
             },
-        marks: async (song, value) => {
+        marks: async (song, value, hasPath) => {
           const s = useStore.getState(),
             path = song.absolute
           const pair = useLessonIndex.getState().links[path]
@@ -108,21 +114,11 @@ async function execute(config: Config, provided: string, preview: boolean, autom
             const [item] = await window.electronAPI.catalogue({ paths: [path] })
             await editEntry(item ?? blankItem(path), { level: value.grade ?? undefined })
           }
-          const favourites = new Set(s.libraryFavourites)
-          if (value.favourite) favourites.add(path)
-          else favourites.delete(path)
-          const tags: string[] = value.tags
-          const corrections = { ...s.tempoCorrections }
-          if (value.tempo) Object.assign(corrections, sanitizeCorrections({ [song.fingerprint]: value.tempo }))
-          else delete corrections[song.fingerprint]
-          useStore.setState({
-            libraryFavourites: favourites,
-            libraryTags: [...new Set([...s.libraryTags, ...tags])],
-            songTags: { ...s.songTags, [path]: tags },
-            tempoCorrections: corrections,
-          })
-          const target = value.pair && prefix + value.pair.split('/').join(prefix.at(-1))
-          if (pair !== target && (pair || target) && (!target || s.libraryFiles.some((f) => f.path === target)))
+          // The catalogue lookup can yield while the user edits another song.
+          const patch = marksPatch(useStore.getState(), path, song.fingerprint, value)
+          if (Object.keys(patch).length) useStore.setState(patch)
+          const target = value.pair ? prefix + value.pair.split('/').join(prefix.at(-1)) : undefined
+          if (useLessonIndex.getState().links[path] !== target && (!target || hasPath?.(target)))
             await linkLessons(path, target || undefined)
         },
       },
@@ -132,11 +128,14 @@ async function execute(config: Config, provided: string, preview: boolean, autom
     if (!preview) {
       abort.signal.throwIfAborted()
       waitingForWifi = mobileData && !config.progressOnly
-      if (result) {
+      if (libraryChanged) {
         const files = await window.electronAPI.scanMidiFolder(root)
         abort.signal.throwIfAborted()
         refreshing = true
-        try { useStore.getState().setLibraryFiles(files) } finally { refreshing = false }
+        try {
+          useStore.getState().setLibraryFiles(files)
+          libraryChanged = false
+        } finally { refreshing = false }
       }
       await save({ ...config, url, paused: false, last: Date.now() })
       outcome = 'success'
@@ -166,7 +165,7 @@ export function installSync() {
       const { config } = useSync.getState()
       return ready && !!config.url && !config.paused
     },
-    available: () => !document.hidden && navigator.onLine !== false && useStore.getState().playbackState !== 'playing',
+    available: () => !useWaiting.getState().holding && !document.hidden && navigator.onLine !== false && useStore.getState().playbackState !== 'playing',
     run: poll => { void run(useSync.getState().config, '', false, true, poll) },
     pending: pending => {
       if (useSync.getState().pending !== pending) useSync.setState({ pending })
@@ -192,6 +191,11 @@ export function installSync() {
         s.songTags !== old.songTags || s.tempoCorrections !== old.tempoCorrections) changed()
     else if (s.playbackState !== old.playbackState || s.midi !== old.midi || s.noteEditorActive !== old.noteEditorActive) wake()
   })
+  const wait = useWaiting.subscribe((s, old) => {
+    if (s.holding === old.holding) return
+    if (s.holding) controller?.abort()
+    else wake()
+  })
   const lessons = useLessonIndex.subscribe((s, old) => {
     if (s.links !== old.links && old.ready) changed()
   })
@@ -204,6 +208,7 @@ export function installSync() {
     queue.dispose()
     if (scheduler === queue) scheduler = undefined
     unsubscribe()
+    wait()
     lessons()
     window.removeEventListener('online', network)
     window.removeEventListener('offline', network)
@@ -251,6 +256,52 @@ export function SyncIndicator({ compact = false }: { compact?: boolean }) {
   </button>
 }
 
+function StorageCounts({ url }: { url: string }) {
+  const { config, running, preview } = useSync()
+  const files = useStore(s => s.libraryFiles)
+  const [device, setDevice] = useState<SyncCounts>()
+  const [saved, setSaved] = useState<Snapshot>()
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (running) return
+    let cancelled = false
+    async function read() {
+      await libraryRestored
+      const [counts, cursor] = await Promise.all([
+        local('counts'), config.url ? local('meta', { key: 'cursor' }) : null,
+      ])
+      if (cancelled) return
+      setDevice(counts)
+      setSaved(cursor ? JSON.parse(cursor).snapshot : undefined)
+      setFailed(false)
+    }
+    void read().catch(() => { if (!cancelled) setFailed(true) })
+    return () => { cancelled = true }
+  }, [running, config.url, files])
+  const server = preview && preview.url === url ? preview : config.url && config.url === url ? saved : undefined
+  const labels: Record<keyof SyncCounts, string> = {
+    song: t`MIDI files`, take: t`Practice takes`, checkpoint: t`Lesson checkpoints`, attempt: t`Exercise attempts`,
+  }
+  return (
+    <div className="sync-storage">
+      <table>
+        <thead><tr><th scope="col">{t`Stored items`}</th><th scope="col">{t`This device`}</th><th scope="col">{t`Server`}</th></tr></thead>
+        <tbody>
+          {(Object.keys(labels) as (keyof SyncCounts)[]).map(key => (
+            <tr key={key}>
+              <th scope="row">{labels[key]}</th>
+              <td>{device?.[key]?.toLocaleString() ?? '—'}</td>
+              <td>{server?.counts[key].toLocaleString() ?? '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div>{t`Totals include all folders.`} {failed ? t`Could not refresh counts.`
+        : server ? t`Server checked ${new Date(server.at).toLocaleString()}.` : t`Use Preview to check the server.`}</div>
+    </div>
+  )
+}
+
 export function SyncPanel() {
   const { config, running, message, error, pending, offline } = useSync()
   const [form, edit] = useState(config)
@@ -268,7 +319,7 @@ export function SyncPanel() {
     await local('disconnect')
     scheduler?.reset()
     waitingForWifi = false
-    useSync.setState({ config: blank, error: false, review: false, message: 'Disconnected. Local songs and progress kept.' })
+    useSync.setState({ config: blank, preview: undefined, error: false, review: false, message: 'Disconnected. Local songs and progress kept.' })
     secret('')
   }
   return (
@@ -376,6 +427,7 @@ export function SyncPanel() {
       <span role="status" style={{ overflowWrap: 'anywhere' }}>
         {message}
       </span>
+      <StorageCounts url={form.url} />
     </div>
   )
 }

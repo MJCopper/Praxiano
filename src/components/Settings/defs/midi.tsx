@@ -9,7 +9,7 @@ import { OptionBtn, Switch, SettingsDropdown, HelpText, GlanceLine, ZoomStepBtn,
 import Tooltip from '../../Tooltip'
 import { MarqueeText } from '../../MarqueeText'
 import { useMidiSettings, MIDI_DEFAULTS, type ControlKind, type LiveResponse, type VelocityCurve } from '../../../store/midiSettings'
-import { rescanMidiDevices, clearStuckNotes, resetMidiInput, rangeOf, measureKeyboardRange, forgetKeyboard, showRangePromptForTest, pressRangeKeyForTest } from '../../../hooks/useMidiInput'
+import { observeMidiActivity, rescanMidiDevices, clearStuckNotes, resetMidiInput, rangeOf, measureKeyboardRange, forgetKeyboard, showRangePromptForTest, pressRangeKeyForTest } from '../../../hooks/useMidiInput'
 import { keyCount, rangeLabel } from '../../../utils/keyboardRange'
 import { lightSetupFor, setLightSetup, tryKeyLights, lightChordForTest, litKeysOn } from '../../../hooks/keyLightsOutput'
 import { buildKeyLayoutRatios } from '../../../utils/keyLayout'
@@ -17,7 +17,7 @@ import { isBlackKey } from '../../../utils/midiParser'
 import { choiceOf, setupForChoice, type KeyLightChoice } from '../../../utils/keyLights'
 import { reopenGmOutput } from '../../../hooks/useAudioEngine'
 import { getStartedStable } from '../../../hooks/useSamplesEngine'
-import { getDelayBreakdown, getStats, counters, exportPerformanceLog, clearDiagnostics } from '../../../utils/midiDiagnostics'
+import { observeDiagnostics, getDelayBreakdown, getStats, counters, exportPerformanceLog, clearDiagnostics } from '../../../utils/midiDiagnostics'
 import { sim, simAvailable, autoPlugModel, setAutoPlugModel } from '../../../utils/midiSimulator'
 import { confirmDialog } from '../../../utils/confirmController'
 import { useNativeAudio } from '../../../audio/nativeClient'
@@ -88,10 +88,14 @@ function ActivityLight({ at, connected }: { at?: number; connected: boolean }) {
 }
 
 // Re-render on new timing samples (throttled in midiDiagnostics)
-const useDiag = () => useMidiSettings(s => s.diagVersion)
+function useDiag() {
+  useEffect(observeDiagnostics, [])
+  return useMidiSettings(s => s.diagVersion)
+}
 
 // ── Keyboards ────────────────────────────────────────────────────────────────
 function KeyboardsControl() {
+  useEffect(observeMidiActivity, [])
   const { enabled, octave } = useComputerPiano()
   const devices = useMidiSettings(s => s.devices)
   const activity = useMidiSettings(s => s.activity)

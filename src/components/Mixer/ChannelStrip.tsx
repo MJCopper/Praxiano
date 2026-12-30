@@ -1,4 +1,6 @@
-import { useState, useRef, useLayoutEffect, useEffect, useCallback } from 'react'
+import { selectTracks } from '../../store/selectTracks'
+import { subscribeChannelMeter } from './mixerSelectors'
+import { useState, useRef, useLayoutEffect, useEffect, useCallback, useMemo } from 'react'
 import { Eye, GripVertical } from 'lucide-react'
 import { useStore } from '../../store'
 import { trackColorAsDrawn } from '../../utils/handColors'
@@ -144,7 +146,8 @@ export default function ChannelStrip({ trackIndex, locked, isDragging, onDragSta
   // per pixel of one drag, which is what was making playback stutter while
   // dragging. Narrowing the selector to just this track lets zustand bail
   // out (reference-equal) for every strip except the one actually moving. ──
-  const track        = useStore(s => s.tracks.find(t => t.index === trackIndex))
+  const selectTrack = useMemo(() => selectTracks(tracks => tracks.find(t => t.index === trackIndex)), [trackIndex])
+  const track = useStore(selectTrack)
   const updateTrack  = useStore(s => s.updateTrack)
   const midi         = useStore(s => s.midi)
   // Console stays mounted (display:none) after first open so internal state
@@ -172,9 +175,10 @@ export default function ChannelStrip({ trackIndex, locked, isDragging, onDragSta
   // '#808080' here only covers the sliver of first render before that effect runs.
   const ownColor    = (track as any)?.color   ?? (parsedTrack as any)?.color   ?? fallbackColorRef.current
   // a hand's own track in its hand's colour, as on the piano roll (the meter's canvas needs the plain hex)
-  const trackColor  = trackColorAsDrawn(ownColor, parsedTrack?.notes)
+  const handRev = useStore(s => s.handCheckRev)
+  const trackColor  = useMemo(() => trackColorAsDrawn(ownColor, parsedTrack?.notes), [ownColor, parsedTrack?.notes, handRev])
   const { lh, rh }  = handHex()
-  const meterColor  = trackColorAsDrawn(ownColor, parsedTrack?.notes, { lh, rh })
+  const meterColor  = useMemo(() => trackColorAsDrawn(ownColor, parsedTrack?.notes, { lh, rh }), [ownColor, parsedTrack?.notes, lh, rh, handRev])
   // MIDI channel from the file (0-based) — NOT the same as trackIndex
   const midiChannel = (parsedTrack as any)?.channel ?? 0
 
@@ -199,12 +203,7 @@ export default function ChannelStrip({ trackIndex, locked, isDragging, onDragSta
 
   // ── VU meter — refs avoid re-renders in the rAF loop ─────────────────────
   const vuRef    = useRef<HTMLCanvasElement>(null)
-  const vuLevel  = useRef(0)
-  const colorRef = useRef(meterColor)
-  const rafRef   = useRef(0)
 
-  // ── Keep colorRef current so rAF closure always sees the latest track color ─
-  useEffect(() => { colorRef.current = meterColor }, [meterColor])
 
   // ── VU+Fader section height — measured via ResizeObserver ─────────────────
   const sectionRef = useRef<HTMLDivElement>(null)
@@ -239,49 +238,18 @@ export default function ChannelStrip({ trackIndex, locked, isDragging, onDragSta
     canvas.style.height = vuCanvasH + 'px'
   }, [vuCanvasH, dpr])
 
-  // ── VU subscription — watches currentTime to scan active notes by velocity ─
-  // Uses useStore.subscribe (not useStore hook) so velocity updates don't cause
-  // re-renders; the rAF loop picks up the ref values each frame instead.
-  useEffect(() => {
-    const unsub = useStore.subscribe(state => {
-      const { currentTime, playbackState, midi: md, tracks: tks } = state
-      if (playbackState !== 'playing' || !md) return
-      const tr = tks.find(t => t.index === trackIndex)
-      if (!tr || tr.muted) return
-      const pt = md.tracks.find((t: any) => t.index === trackIndex)
-      if (!pt) return
-
-      let maxVel = 0
-      for (const note of pt.notes) {
-        // Notes are sorted by time — skip once past current window
-        if (note.time > currentTime + 0.02) break
-        if (currentTime < note.time + note.duration && note.velocity > maxVel)
-          maxVel = note.velocity
-      }
-      // Scale by the channel's fader volume so dragging it visibly moves the
-      // meter — previously this showed raw note velocity only, so the meter
-      // never reacted to the fader at all.
-      if (maxVel > 0) vuLevel.current = maxVel * tr.volume
-    })
-    return unsub
-  }, [trackIndex])
-
-  // ── rAF decay loop — decays level each frame, redraws segmented bars ────────
-  // Gated on mixerOpen: this component stays mounted (display:none) after
-  // first open, and rAF keeps firing regardless of CSS visibility — without
-  // this guard the canvas fill-rect loop runs forever after the Mixer closes.
+  // Draw once on resize/open, then only while a note or its decay is visible.
   useEffect(() => {
     if (!mixerOpen) return
-    const loop = () => {
-      vuLevel.current = Math.max(0, vuLevel.current - 0.013)
-      if (vuRef.current) {
-        drawVU(vuRef.current, vuLevel.current, colorRef.current, vuSegs, vuCanvasH)
+    let drawn = -1
+    return subscribeChannelMeter(trackIndex, 'mixerOpen', level => {
+      const segments = Math.floor(level * vuSegs)
+      if (vuRef.current && segments !== drawn) {
+        drawVU(vuRef.current, level, meterColor, vuSegs, vuCanvasH)
+        drawn = segments
       }
-      rafRef.current = requestAnimationFrame(loop)
-    }
-    rafRef.current = requestAnimationFrame(loop)
-    return () => { if (rafRef.current) cancelAnimationFrame(rafRef.current) }
-  }, [vuSegs, vuCanvasH, mixerOpen])
+    })
+  }, [trackIndex, meterColor, vuSegs, vuCanvasH, mixerOpen, dpr])
 
   // ── Fader drag ────────────────────────────────────────────────────────────
   const handleFaderMouseDown = useCallback((e: React.MouseEvent) => {

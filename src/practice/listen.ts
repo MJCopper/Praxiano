@@ -1,3 +1,7 @@
+import { useWaiting } from './waitState'
+export { useWaiting }
+import { recordMatch } from '../utils/frameDiagnostics'
+import { useLiveKeys } from '../store/liveKeys'
 import { acoustic } from './acoustic'
 import { useTrills } from './trills'
 import { pushHitEffect } from '../utils/hitEffectQueue'
@@ -70,12 +74,11 @@ interface ListenState {
 }
 export const useListen = create<ListenState>(() => ({ listening: false, recent: [], reach: null }))
 
-// The song waiting for your notes (practice/waiting.ts): stopped, but still
-// "playing" as far as you're concerned, so keys still count
-export const useWaiting = create<{ holding: boolean; at: number | null; step: readonly number[] }>(() => ({ holding: false, at: null, step: [] }))
 const takingKeys = () => !reviewing() && (useStore.getState().playbackState === 'playing' || useWaiting.getState().holding)
 
 export function movePracticePlayhead(time: number) {
+  const state = useStore.getState()
+  if (state.currentTime === time && state.playbackState === 'paused') return
   duringPracticeStepMove(() => useStore.setState({ currentTime: time, playbackState: 'paused' }))
 }
 
@@ -98,11 +101,31 @@ const emit = (e: TakeEvent) => { for (const fn of _takeListeners) fn(e) }
 export function finishPracticeSteps(why: 'end' | 'loop' = 'end'): void { emit({ type: 'end', why }) }
 let win = MATCH_WINDOW_SEC
 
+// A completed chord can synchronously advance Wait while its outcome is
+// being published. Refresh each guide once, using the final step.
+const guides = new Set<() => void>()
+let publishing = 0
+export function refreshGuide(fn: () => void) {
+  if (publishing) guides.add(fn)
+  else fn()
+}
 function publish(outs: Outcome[]) {
+  publishing++
+  try { publishOutcomes(outs) }
+  finally {
+    if (!--publishing) {
+      for (const fn of guides) fn()
+      guides.clear()
+    }
+  }
+}
+function publishOutcomes(outs: Outcome[]) {
   if (!matcher || !outs.length) return
   for (const o of outs) emit({ type: 'outcome', o })
-  const recent = outs.slice(-RECENT).reverse()
-  if (recent.length < RECENT) recent.push(...useListen.getState().recent.slice(0, RECENT - recent.length))
+  const recent: Outcome[] = []
+  for (let i = outs.length - 1; i >= 0 && recent.length < RECENT; i--) recent.push(outs[i])
+  const previous = useListen.getState().recent
+  for (let i = 0; i < previous.length && recent.length < RECENT; i++) recent.push(previous[i])
   useListen.setState({ recent })
 }
 
@@ -160,39 +183,53 @@ export function microphoneStrike(note:number) {
       !wait.step.some(i=>!matcher!.isDone(i)&&matcher!.expected[i].midi===note))return
   matchKey({note,on:true,vel:80,at:performance.now()})
 }
+// Outcomes escape into the session log, but the temporary array does not.
+// Borrow a separate array for nested input from a synchronous listener.
+const outcomePool: Outcome[][] = []
 function matchKey(k:{on:boolean;note:number;vel:number;at:number}) {
   if (!k.on || !matcher || !takingKeys()) return
   if (!acoustic() && useStore.getState().audioEngine === 'external' && !useMidiSettings.getState().externalConnected) return
   const wait = useWaiting.getState()
   const played = { midi: k.note, time: wait.at ?? heardSongTime(k.at), vel: k.vel }
-  const outcomes = wait.holding ? matcher.playStepNotes(played, wait.step) : [matcher.play(played)]
-  const trills=useTrills.getState()
-  if (matcher.tolerateTrill(outcomes[0],k.at,trills.song===useStore.getState().songKey ? trills.bars : [])) return
-  const hit = outcomes.find(outcome => outcome.kind === 'hit')
-  if (hit?.kind === 'hit') {
-    const color = practiceNoteColor(hit.exp)
-    const { midiHeldKeys, midiHeldColors } = useStore.getState()
-    if (midiHeldKeys.has(k.note)) useStore.setState({ midiHeldColors: new Map(midiHeldColors).set(k.note, color) })
-    pushHitEffect(k.note, color, true, hit.exp.time)
-  }
-  if (wait.holding) {
-    for (const outcome of outcomes) {
-      if (outcome.kind === 'hit') for (const listener of waitHitListeners) listener(outcome.exp.time)
+  const measure = useStore.getState().showFrameStats
+  const start = measure ? performance.now() : 0
+  const outcomes = outcomePool.pop() ?? []
+  try {
+    if (wait.holding) matcher.playStepNotes(played, wait.step, outcomes)
+    else outcomes.push(matcher.play(played))
+    if (measure) recordMatch(performance.now() - start)
+    const trills=useTrills.getState()
+    if (matcher.tolerateTrill(outcomes[0],k.at,trills.song===useStore.getState().songKey ? trills.bars : [])) return
+    const hit = outcomes[0]
+    if (hit?.kind === 'hit') {
+      const color = practiceNoteColor(hit.exp)
+      const { midiHeldKeys, midiHeldColors } = useLiveKeys.getState()
+      if (midiHeldKeys.has(k.note)) useLiveKeys.setState({ midiHeldColors: new Map(midiHeldColors).set(k.note, color) })
+      pushHitEffect(k.note, color, true, hit.exp.time, k.vel)
     }
+    if (wait.holding) {
+      for (const outcome of outcomes) {
+        if (outcome.kind === 'hit') for (const listener of waitHitListeners) listener(outcome.exp.time)
+      }
+    }
+    publish(outcomes)
+  } finally {
+    outcomes.length = 0
+    outcomePool.push(outcomes)
   }
-  publish(outcomes)
 }
 
 useStore.subscribe((s, prev) => {
   if (s.currentTime !== prev.currentTime || s.playbackState !== prev.playbackState) {
     const t = s.currentTime
-    const expectedNow = lastTime + (performance.now() - anchorPerf) / 1000 * ratio()
+    const now = performance.now()
+    const expectedNow = lastTime + (now - anchorPerf) / 1000 * ratio()
     // a jump: a seek, or the loop going round
     const jumped = !isPracticeStepMove() && (s.playbackState === 'playing' && prev.playbackState === 'playing'
       ? t < lastTime - 0.05 || t > expectedNow + 0.5
       : t !== lastTime)  // paused or stopped: a user move is a seek
     const before = lastTime
-    anchorTime = lastTime = t; anchorPerf = performance.now()
+    anchorTime = lastTime = t; anchorPerf = now
     if (jumped) jumpTo(t)
     if (matcher && jumped) {
       // why the take ends: the song's end, the loop going round, or a jump
@@ -257,9 +294,12 @@ useComputerPiano.subscribe(() => {
 // While the song plays (two keyboards, the other one played) it waits for the
 // next stop, so a run isn't cut short; the song waiting on you counts as stopped.
 let rangeChanged = false
-useMidiSettings.subscribe(() => {
-  if (rangeKey() === lastRange) return
-  if (!usePractice.getState().active) { lastRange = rangeKey(); return }
+useMidiSettings.subscribe((s, prev) => {
+  if (s.activeDevice === prev.activeDevice && s.devices === prev.devices &&
+      s.keyRanges === prev.keyRanges && s.simRanges === prev.simRanges) return
+  const range = rangeKey()
+  if (range === lastRange) return
+  if (!usePractice.getState().active) { lastRange = range; return }
   if (useStore.getState().playbackState === 'playing') { rangeChanged = true; return }
   rebuildListening(true)
 })

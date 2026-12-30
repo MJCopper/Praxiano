@@ -1,3 +1,4 @@
+import { measureKeys, onKeyboardMove } from '../../components/Keyboard/keyboardGeometry'
 import { playTouchNote, releaseAndroidMidi } from '../../hooks/useMidiInput'
 
 const notesByPointer = new Map<number, HTMLElement>()
@@ -7,18 +8,17 @@ function keyAt(element: Element | null): HTMLElement | undefined {
   return element?.closest<HTMLElement>('[data-android-note]') ?? undefined
 }
 
-function changeNote(pointer: number, next?: HTMLElement) {
+function changeNote(pointer: number, next?: HTMLElement, stamp?: number) {
   const previous = notesByPointer.get(pointer)
   if (next === previous) return
 
   notesByPointer.delete(pointer)
   if (previous) {
-    if (![...notesByPointer.values()].includes(previous)) previous.removeAttribute('data-touch-pressed')
     const note = Number(previous.dataset.androidNote)
     const remaining = (fingersByNote.get(note) ?? 1) - 1
     if (remaining === 0) {
       fingersByNote.delete(note)
-      playTouchNote(note, false)
+      playTouchNote(note, false, false, undefined, stamp)
     } else {
       fingersByNote.set(note, remaining)
     }
@@ -29,28 +29,50 @@ function changeNote(pointer: number, next?: HTMLElement) {
   const fingers = fingersByNote.get(note) ?? 0
   fingersByNote.set(note, fingers + 1)
   notesByPointer.set(pointer, next)
-  next.setAttribute('data-touch-pressed', '')
-  if (fingers === 0) playTouchNote(note, true)
+  if (fingers === 0) playTouchNote(note, true, false, undefined, stamp)
 }
 
 export function installTouchKeyboard(enabled: (event: PointerEvent) => boolean = () => true) {
   const controller = new AbortController()
   const options = { signal: controller.signal }
   const tracked = new Set<number>()
+  let root: HTMLElement | null = null
+  let checkPosition = false
+  let locate: ReturnType<typeof measureKeys> | undefined
+  const invalidate = () => { locate = undefined }
+  const resize = new ResizeObserver(invalidate)
+  const offMove = onKeyboardMove(invalidate)
+  window.addEventListener('scroll', invalidate, { ...options, capture: true })
+  window.addEventListener('resize', invalidate, options)
   document.addEventListener('pointerdown', event => {
     const target = event.target as Element
     const key = keyAt(target)
     if (!key || event.button !== 0 || (event.pointerType !== 'touch' && !enabled(event))) return
     event.preventDefault()
+    const keyboard = key.closest<HTMLElement>('[data-keyboard-keys]')
+    // An ancestor can move without resizing the keys. Validate the root
+    // once per gesture, keeping all per-key bounds across repeated slides.
+    if (!tracked.size) checkPosition = true
+    if (root !== keyboard) {
+      resize.disconnect()
+      root = keyboard
+      if (root) resize.observe(root)
+      invalidate()
+    }
     tracked.add(event.pointerId)
     key.setPointerCapture(event.pointerId)
-    changeNote(event.pointerId, key)
+    changeNote(event.pointerId, key, event.timeStamp)
   }, options)
   document.addEventListener('pointermove', event => {
-    if (tracked.has(event.pointerId)) changeNote(event.pointerId, keyAt(document.elementFromPoint(event.clientX, event.clientY)))
+    if (!tracked.has(event.pointerId)) return
+    if (!root?.isConnected) return changeNote(event.pointerId)
+    if (checkPosition && locate && !locate.current()) invalidate()
+    checkPosition = false
+    locate ??= measureKeys(root)
+    changeNote(event.pointerId, locate(event.clientX, event.clientY), event.timeStamp)
   }, options)
   const stop = (event: PointerEvent) => {
-    if (tracked.delete(event.pointerId)) changeNote(event.pointerId, undefined)
+    if (tracked.delete(event.pointerId)) changeNote(event.pointerId, undefined, event.timeStamp)
   }
   document.addEventListener('pointerup', stop, options)
   document.addEventListener('pointercancel', stop, options)
@@ -58,6 +80,7 @@ export function installTouchKeyboard(enabled: (event: PointerEvent) => boolean =
   const release = () => {
     for (const pointer of tracked) changeNote(pointer, undefined)
     tracked.clear()
+    invalidate()
   }
   window.addEventListener('blur', release, options)
   window.addEventListener('praxiano-release-touch', release, options)
@@ -66,5 +89,5 @@ export function installTouchKeyboard(enabled: (event: PointerEvent) => boolean =
     release()
     releaseAndroidMidi()
   }, options)
-  return () => { release(); controller.abort() }
+  return () => { release(); offMove(); resize.disconnect(); controller.abort() }
 }

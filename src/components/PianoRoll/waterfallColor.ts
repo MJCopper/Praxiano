@@ -17,9 +17,11 @@ export function waterfallColor(rgb: number): number {
 // Draw outside-in with very low opacity at the boundary. The same padding
 // expands the corner radii so short bars get the same falloff at their ends.
 export const barHalo = [
-  { pad: 3, alpha: 0.008 },
-  { pad: 2, alpha: 0.12 },
-  { pad: 1, alpha: 0.44 },
+  { pad: 5, alpha: 0.006 },
+  { pad: 4, alpha: 0.031 },
+  { pad: 3, alpha: 0.067 },
+  { pad: 2, alpha: 0.095 },
+  { pad: 1, alpha: 0.105 },
 ] as const
 export const heldHalo = [
   { pad: 21, alpha: 0.008 },
@@ -32,8 +34,33 @@ export const heldHalo = [
 ] as const
 
 
+// Keep the outer feathering even when we reduce the number of inner layers.
+const lightHeldHalo = [heldHalo[0], heldHalo[2], heldHalo[4], heldHalo[6]] as const
+export function glowLayers(sounding: boolean, quality: number) {
+  return sounding ? (quality < 2 ? lightHeldHalo : heldHalo) : barHalo
+}
+
 export const barWidth = (keyWidth: number) => Math.max(2, keyWidth * 0.87)
 export const barRadius = (width: number, height: number) => Math.min(width * 0.24, height / 2, 5)
+
+export function haloPadding(sounding: boolean, quality: number) {
+  return !quality ? 0 : sounding ? (quality === 2 ? heldHalo[0].pad : 12) : barHalo[0].pad
+}
+
+// Trace the existing rounded path from the inside. Limit the inset on
+// very narrow keys so the side-to-side gradient stays visible.
+export function edgeWaterfallBar(ctx: CanvasRenderingContext2D, width: number, height: number, sounding: boolean) {
+  const rim = Math.min(1, width * .14, height * .14)
+  ctx.save()
+  ctx.clip()
+  ctx.lineWidth = 3.4 * rim
+  ctx.strokeStyle = sounding ? 'rgba(255,255,255,.23)' : 'rgba(255,255,255,.40)'
+  ctx.stroke()
+  ctx.lineWidth = 2 * rim
+  ctx.strokeStyle = sounding ? 'rgba(0,0,0,.48)' : 'rgba(0,0,0,.74)'
+  ctx.stroke()
+  ctx.restore()
+}
 
 // Shared by Canvas Free Play trails and Pixi song bars. Keep the sides bright
 // while the centre lifts on a played note. Neutral tracks stay neutral.

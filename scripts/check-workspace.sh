@@ -9,6 +9,8 @@ export XDG_CACHE_HOME="$PRAXIANO_TEST_STAGE/cache" XDG_CONFIG_HOME="$PRAXIANO_TE
 npm install --prefix "$PRAXIANO_TEST_STAGE" --prefer-offline --ignore-scripts --no-save --no-audit --no-fund playwright-core@1.66.1
 if [[ "${1:-}" == --shell ]]; then
   node scripts/check-workspace-shell.mjs
+elif [[ "${1:-}" == --waterfall ]]; then
+  node scripts/check-waterfall.mjs
 else
   node scripts/check-workspace.mjs
 fi

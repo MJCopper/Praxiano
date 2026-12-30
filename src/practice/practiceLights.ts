@@ -1,3 +1,4 @@
+import { GuideWindow } from './guideWindow'
 import { create } from 'zustand'
 import { useStore } from '../store'
 import { CHORD_GRACE_SEC } from '../utils/midiParser'
@@ -5,7 +6,7 @@ import { practiceNoteColor } from '../utils/handColors'
 
 import { setLightSource } from '../hooks/keyLightsOutput'
 import { usePractice } from './practiceMode'
-import { currentMatcher, useListen, useWaiting } from './listen'
+import { refreshGuide, currentMatcher, useListen, useWaiting } from './listen'
 import { useReview, reviewing } from './reviewState'
 import type { Expected } from './matcher'
 import { useFingerHints } from './fingerHints'
@@ -31,7 +32,7 @@ export const LIGHT_GAP_SEC = 0.08
 
 export interface LitKey { suggested?:boolean; hand: 'L' | 'R'; finger?: number; track?: number; noteHand?: 'L' | 'R' }
 
-interface Prepared { exp: readonly Expected[]; nextSame: number[]; latestEnd: number[] }
+interface Prepared { exp: readonly Expected[]; nextSame: number[]; latestEnd: number[]; keys: LitKey[]; stepEnds: number[]; chords: Map<number, number[]> }
 
 /** For one set of notes: the next strike of each key and the latest release so far. */
 export function prepareLights(exp: readonly Expected[]): Prepared {
@@ -44,7 +45,31 @@ export function prepareLights(exp: readonly Expected[]): Prepared {
   }
   let end = -Infinity
   const latestEnd = exp.map(e => end = Math.max(end, e.time + Math.max(e.dur ?? 0, 0.05)))
-  return { exp, nextSame, latestEnd }
+  // Precompute even overlapping grace windows so a seek into a chord
+  // or a skipped, unreachable first note still starts at the right index.
+  let stop = 0
+  const stepEnds = exp.map(e => {
+    while (stop < exp.length && exp[stop].time <= e.time + CHORD_GRACE_SEC + 1e-9) stop++
+    return stop
+  })
+  const keys = exp.map(e => ({ hand: e.hand, track: e.track, noteHand: e.noteHand,
+    ...(e.finger ? { finger: e.finger, ...(e.suggestedFinger ? { suggested: true } : {}) } : {}) }))
+  // Sweep each onset once. The longest release for each pitch handles
+  // overlapping notes and octave folding without rescanning long sustains.
+  const chords = new Map<number, number[]>()
+  const sounding = new Map<number, number>()
+  let next = 0
+  for (let i = 0; i < exp.length; i++) {
+    const at = exp[i].time
+    if (chords.has(at)) continue
+    while (next < stepEnds[i]) {
+      const e = exp[next++]
+      sounding.set(e.midi, Math.max(sounding.get(e.midi) ?? -Infinity, e.time + Math.max(.05, e.dur ?? 0)))
+    }
+    for (const [pitch, end] of sounding) if (end <= at + .02) sounding.delete(pitch)
+    chords.set(at, [...sounding.keys()].sort((a,b) => a-b))
+  }
+  return { exp, nextSame, latestEnd, keys, stepEnds, chords }
 }
 
 function firstFrom(exp: readonly Expected[], time: number): number {
@@ -59,6 +84,34 @@ function firstEndingAfter(p: Prepared, time: number): number {
   return lo
 }
 
+function lightEnd(p: Prepared, i: number, ahead: number, gap: number) {
+  const e = p.exp[i]
+  return Math.max(Math.min(e.time + Math.max(e.dur ?? 0, .05), p.nextSame[i] - ahead - gap), e.time - ahead + .04)
+}
+
+export class PlayingLights {
+  private window?: GuideWindow
+  private prepared?: Prepared
+  private ahead = 0
+  private gap = 0
+  get next() { return this.window?.next ?? Infinity }
+  clear() {
+    this.window = undefined
+    this.prepared = undefined
+  }
+  at(p: Prepared, time: number, ahead: number, gap: number) {
+    if (!this.window || this.prepared !== p || ahead !== this.ahead || gap !== this.gap) {
+      this.prepared = p
+      this.ahead = ahead
+      this.gap = gap
+      this.window = new GuideWindow(p.exp.length, i => p.exp[i].time - ahead, i => lightEnd(p, i, ahead, gap))
+    }
+    const lights = new Map<number, LitKey>()
+    for (const i of this.window.at(time)) lights.set(p.exp[i].midi, p.keys[i])
+    return lights
+  }
+}
+
 /** Pure: the keys to light at song time `t`. `ahead` and `gap` in song seconds;
  *  `done(i)`: note i is played, or not asked for (out of reach, before the take) */
 export function practiceLights(p: Prepared, t: number, o: {
@@ -66,12 +119,9 @@ export function practiceLights(p: Prepared, t: number, o: {
 }): Map<number, LitKey> {
   const out = new Map<number, LitKey>()
   const { exp } = p
-  const put = (e: Expected) => out.set(e.midi, { hand: e.hand, track: e.track, noteHand: e.noteHand, ...(e.finger ? { finger: e.finger, ...(e.suggestedFinger ? {suggested:true}:{}) } : {}) })
-
-  // a step: the notes starting together from `i`, the ones still to play
+  const put = (i: number) => out.set(exp[i].midi, p.keys[i])
   const step = (i: number) => {
-    const at = exp[i].time
-    for (let j = i; j < exp.length && exp[j].time <= at + CHORD_GRACE_SEC + 1e-9; j++) if (!o.done(j)) put(exp[j])
+    for (let j = i; j < p.stepEnds[i]; j++) if (!o.done(j)) put(j)
   }
 
   if (o.holdAt !== null) {
@@ -86,11 +136,8 @@ export function practiceLights(p: Prepared, t: number, o: {
     return out
   }
   for (let i = firstEndingAfter(p, t + Math.min(0, o.ahead)); i < exp.length; i++) {
-    const e = exp[i]
-    const on = e.time - o.ahead
-    if (on > t) break
-    const end = Math.max(Math.min(e.time + Math.max(e.dur ?? 0, 0.05), p.nextSame[i] - o.ahead - o.gap), on + 0.04)
-    if (t < end) put(e)
+    if (exp[i].time - o.ahead > t) break
+    if (t < lightEnd(p, i, o.ahead, o.gap)) put(i)
   }
   return out
 }
@@ -113,6 +160,8 @@ export function chordToPlay(p: Prepared, t: number, o: { playing: boolean; holdA
     if (i < 0) at = exp[0].time
     else at = exp[i].time
   }
+  const cached = p.chords.get(at)
+  if (cached) return cached
   const notes = new Set<number>()
   for (let i = firstEndingAfter(p, at - 1e-9); i < exp.length && exp[i].time <= at + CHORD_GRACE_SEC + 1e-9; i++) {
     const e = exp[i]
@@ -127,17 +176,26 @@ export function chordToPlay(p: Prepared, t: number, o: { playing: boolean; holdA
 export const useToPlay = create<{ notes: number[]; chord: string | null }>(() => ({ notes: [], chord: null }))
 let toPlayKey = ''
 function setToPlay(notes: number[], chord: string | null = null) {
+  const previous = useToPlay.getState()
+  if (notes === previous.notes && chord === previous.chord) return
   const k = notes.join() + '|' + (chord ?? '')
   if (k === toPlayKey) return
   toPlayKey = k
   useToPlay.setState({ notes, chord })
 }
 /** The song's chord at song time `t` (the last chord change at or before it) */
-export function songChordEventAt(t: number) {
+function chordCursor(t: number) {
   const seq = useStore.getState().chordSequence
   let lo = 0, hi = seq.length
   while (lo < hi) { const m = (lo + hi) >> 1; if (seq[m].time <= t + 1e-6) lo = m + 1; else hi = m }
-  return lo > 0 ? seq[lo - 1] : null
+  return lo
+}
+function nextChordTime(t: number) {
+  return useStore.getState().chordSequence[chordCursor(t)]?.time ?? Infinity
+}
+export function songChordEventAt(t: number) {
+  const lo = chordCursor(t)
+  return lo > 0 ? useStore.getState().chordSequence[lo - 1] : null
 }
 const songChordAt = (t: number): string | null => songChordEventAt(t)?.name || null
 
@@ -149,7 +207,14 @@ export const useWaitPulse = create<{ keys: Map<number, string> }>(() => ({ keys:
 function setPulse(lights: Map<number, LitKey> | null) {
   const { keys } = useWaitPulse.getState()
   const count = lights?.size ?? 0
-  if (count === keys.size && (!lights || [...lights].every(([key, value]) => keys.get(key) === litColour(value)))) return
+  if (count === keys.size) {
+    if (!lights) return
+    let same = true
+    for (const [key, value] of lights) {
+      if (keys.get(key) !== litColour(value)) { same = false; break }
+    }
+    if (same) return
+  }
   const next = new Map<number, string>()
   if (lights) for (const [key, value] of lights) next.set(key, litColour(value))
   useWaitPulse.setState({ keys: next })
@@ -176,28 +241,54 @@ function sameLights(a: Map<number, LitKey> | null, b: Map<number, LitKey> | null
   return true
 }
 
-function update() {
+const keyboardLights = new PlayingLights()
+const previewLights = new PlayingLights()
+let nextChange = Infinity
+function update() { refreshGuide(refresh) }
+function refresh() {
   const s = useStore.getState(), p = usePractice.getState(), w = useWaiting.getState()
+  nextChange = Infinity
   const m = currentMatcher()
   let next: Map<number, LitKey> | null = null
   let guide:Map<number,LitKey>|null=null
   if (p.active && m && !reviewing()) {
-    if (!prepared || prepared.exp !== m.expected) prepared = prepareLights(m.expected)
+    if (!prepared || prepared.exp !== m.expected) {
+      keyboardLights.clear()
+      previewLights.clear()
+      prepared = prepareLights(m.expected)
+    }
     const ratio = s.originalBpm > 0 ? s.bpm / s.originalBpm : 1
     const playing = s.playbackState === 'playing'
     const holdAt = w.holding ? w.at : null
     const ahead = LIGHT_AHEAD_SEC * ratio
-    next = practiceLights(prepared, s.currentTime, {
+    const continuous = playing && holdAt === null
+    next = continuous ? keyboardLights.at(prepared, s.currentTime, ahead, LIGHT_GAP_SEC * ratio)
+      : practiceLights(prepared, s.currentTime, {
       playing, holdAt, ahead, gap: LIGHT_GAP_SEC * ratio, done: i => m.isDone(i),
     })
-    if (!s.practiceFingering || (p.fadeFingers && p.lesson?.streak)) for (const v of next.values()) delete v.finger
+    if (!s.practiceFingering || (p.fadeFingers && p.lesson?.streak)) {
+      for (const [pitch, key] of next) if (key.finger) next.set(pitch, { ...key, finger: undefined })
+    }
     if (guideAhead!==null && s.practiceFingering && !(p.fadeFingers && p.lesson?.streak)) {
       guide=guideAhead===LIGHT_AHEAD_SEC || !playing || holdAt!==null ? next :
-        practiceLights(prepared,s.currentTime,{playing,holdAt,ahead:guideAhead*ratio,gap:LIGHT_GAP_SEC*ratio,done:i=>m.isDone(i)})
+        previewLights.at(prepared, s.currentTime, guideAhead * ratio, LIGHT_GAP_SEC * ratio)
     }
+    if (continuous) {
+      const idx = firstFrom(prepared.exp, s.currentTime + ahead + 1e-6)
+      const chord = nextChordTime(s.currentTime + ahead)
+      nextChange = Math.min(keyboardLights.next, guide && guide !== next ? previewLights.next : Infinity,
+        (prepared.exp[idx]?.time ?? Infinity) - ahead - 1e-6, chord - ahead - 1e-6)
+    } else if (!w.holding) nextChange = -Infinity
     const notes = chordToPlay(prepared, s.currentTime, { playing, holdAt, ahead })
     setToPlay(notes, songChordAt(holdAt ?? (playing ? s.currentTime + ahead : s.currentTime)))
-  } else setToPlay([])
+  } else {
+    if (!p.active || !m) {
+      prepared = null
+      keyboardLights.clear()
+      previewLights.clear()
+    }
+    if (useToPlay.getState().notes.length || useToPlay.getState().chord !== null) setToPlay([])
+  }
   const prior=useGuideLights.getState().notes
   if (guide ? !sameLights(guide,prior) : prior.size) useGuideLights.setState({notes:guide??new Map()})
   setPulse(w.holding ? next : null)
@@ -226,14 +317,21 @@ function source() {
 
 const unsubs = [
   useStore.subscribe((s, prev) => {
-    if (s.currentTime !== prev.currentTime || s.playbackState !== prev.playbackState || s.bpm !== prev.bpm
+    if (!usePractice.getState().active) return
+    const crossed = s.currentTime !== prev.currentTime && !useWaiting.getState().holding &&
+      (s.currentTime < prev.currentTime || s.currentTime >= nextChange)
+    if (crossed || s.playbackState !== prev.playbackState || s.bpm !== prev.bpm || s.originalBpm !== prev.originalBpm
       || s.practiceFingering !== prev.practiceFingering || s.chordSequence !== prev.chordSequence) update()
   }),
   useWaiting.subscribe(update),
-  useListen.subscribe(update),      // a key you played (a waited-for key goes dark), a fresh take
+  useListen.subscribe((s, prev) => {
+    // Continuous lights follow the timeline. Wait also reacts to partial chords.
+    if (s.listening !== prev.listening || !s.recent.length ||
+        useStore.getState().playbackState !== 'playing' || useWaiting.getState().holding) update()
+  }),
   usePractice.subscribe(update),
   useReview.subscribe(update),
-  useFingerHints.subscribe(update), // suggested fingers changed: a keyboard lighting per finger follows
+  useFingerHints.subscribe(() => { prepared = null; update() }), // suggested fingers changed: a keyboard lighting per finger follows
 ]
 setLightSource(source)
 

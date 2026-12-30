@@ -1,9 +1,10 @@
+import { keyboardMoved } from './keyboardGeometry'
 /**
  * FloatingKeyboard — horizontally resizable, draggable panel.
  * Height auto-fits to keyboard content — no fixed height, no empty space.
  * Width-only resize; keyboard height follows proportionally via its own ResizeObserver.
  */
-import { useEffect, useRef, useState, useCallback, type CSSProperties } from 'react'
+import { useLayoutEffect, useEffect, useRef, useState, useCallback, type CSSProperties } from 'react'
 import { X, Pin } from 'lucide-react'
 import { useStore } from '../../store'
 import Keyboard from './Keyboard'
@@ -40,6 +41,7 @@ export default function FloatingKeyboard() {
   const [pos, setPos] = useState(() => (fixedW && smallPos) ? { ...smallPos } : ({ x: Math.round(getPianoRollCenterX() - (fixedW ?? DEFAULT_W) / 2), y: -1 }))
   const [w, setW]     = useState(DEFAULT_W)
   const width         = fixedW ?? w
+  useLayoutEffect(keyboardMoved, [pos.x, pos.y, width])
   // a new size keeps the window's centre where it was
   const prevWidth     = useRef(width)
   useEffect(() => {

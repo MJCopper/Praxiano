@@ -61,3 +61,17 @@ export function sharedSong(midi: { tracks: { index: number; group?: string; isDr
   const id = (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36)
   return { id, kind, notes: both.length, key, on, len, hand, ...(mine.includes('1') ? { mine } : {}) }
 }
+
+// Keep one record per fingerprint. A confirmed arrangement takes precedence.
+export function handCollection() {
+  const songs = new Map<string, SharedSong>()
+  const count = { staves: 0, named: 0, praxiano: 0 }
+  function add(song: SharedSong, filename: string) {
+    const previous = songs.get(song.id)
+    if (previous && song.kind !== 'praxiano') return
+    if (previous) count[previous.kind]--
+    count[song.kind]++
+    songs.set(song.id, { ...song, name: songName(filename) })
+  }
+  return { songs, count, add }
+}

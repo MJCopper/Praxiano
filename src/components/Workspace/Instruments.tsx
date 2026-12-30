@@ -1,3 +1,4 @@
+import { useLiveKeys } from '../../store/liveKeys'
 import { InstrumentButton } from './PlayerActions'
 import { useState } from 'react'
 import { Star, Volume2 } from 'lucide-react'
@@ -16,7 +17,8 @@ export function Instruments() {
   const external = audio === 'external'
   const vst = useMidiSettings((s) => s.vstMode)
   const gmDevice = useMidiSettings((s) => s.gmOutput)
-  const busy = useStore((s) => s.midiHeldKeys.size > 0 || s.playbackState === 'playing')
+  const held = useLiveKeys(s => s.midiHeldKeys.size > 0)
+  const busy = useStore(s => s.playbackState === 'playing') || held
   const pedal = useMidiSettings((s) => s.sustainDown || !!(s.auxPedals & 2))
   const source =
     group === 'recent'

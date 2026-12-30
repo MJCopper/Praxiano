@@ -8,7 +8,7 @@ import { CoachSlot } from './CoachSlot'
 export function SongPosition({ mobile = false }: { mobile?: boolean } = {}) {
   const midi = useStore((s) => s.midi)
   const fileName = useStore((s) => s.midi?.fileName)
-  const time = useStore((s) => s.currentTime)
+  const time = useStore(s => s.playbackState === 'playing' ? Math.floor(s.currentTime * 10) / 10 : s.currentTime)
   const { pause, seekFromControl } = usePlayback()
   const [scrubTime, setScrubTime] = useState<number | null>(null)
   const scrub = useRef<{ song: typeof midi; resume: boolean; time: number } | null>(null)

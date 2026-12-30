@@ -1,5 +1,7 @@
+import { isBlackKey } from '../utils/midiParser'
+import { useLiveKeys } from '../store/liveKeys'
 import { livePedal } from './livePedal'
-import { inputForFrame } from '../utils/frameDiagnostics'
+import { inputForFrame, releaseForFrame } from '../utils/frameDiagnostics'
 import { useComputerPiano } from '../store/computerPiano'
 import { useTraining } from '../practice/training'
 import { pushHitEffect } from '../utils/hitEffectQueue'
@@ -26,7 +28,7 @@ import {
 } from '../store/midiSettings'
 import { cleanPortName, displayName, looksVirtual } from '../utils/midiDeviceNames'
 import { simAvailable } from '../utils/midiSimulator'
-import { recordNote, countEvent } from '../utils/midiDiagnostics'
+import { measuringInput, recordNote, countEvent } from '../utils/midiDiagnostics'
 import {
   liveNoteOn as samplesNoteOn, liveNoteOff as samplesNoteOff, liveControl as samplesControl,
   livePitchBend as samplesBend, liveChannelPressure as samplesChanPressure, livePolyPressure as samplesPolyPressure,
@@ -102,7 +104,13 @@ function isListening(key: string): boolean {
 // ── Activity lights — at most one store update per 100 ms ────────────────────
 const _pendingActivity = new Map<string, number>()
 let _activityTimer: ReturnType<typeof setTimeout> | null = null
+let activityReaders = 0
+export function observeMidiActivity() {
+  activityReaders++
+  return () => { activityReaders-- }
+}
 function markActivity(key: string, t: number) {
+  if (!activityReaders) return
   _pendingActivity.set(key, t)
   if (_activityTimer) return
   _activityTimer = setTimeout(() => {
@@ -119,25 +127,25 @@ function soundOff(note: number) { if (isNative()) nativeLive(0x80, note); else i
 
 // Live key ownership is separate from the engine's timed playback lights.
 function lightOn(note: number) {
-  const { midiHeldKeys } = useStore.getState()
-  if (!midiHeldKeys.has(note)) useStore.setState({ midiHeldKeys: new Set(midiHeldKeys).add(note) })
+  const { midiHeldKeys } = useLiveKeys.getState()
+  if (!midiHeldKeys.has(note)) useLiveKeys.setState({ midiHeldKeys: new Set(midiHeldKeys).add(note) })
 }
 
-function lightOff(notes: Iterable<number>) {
-  const { midiHeldKeys } = useStore.getState()
-  let held = midiHeldKeys
-  for (const note of notes) {
-    if (!held.has(note)) continue
+function lightOff(notes: Iterable<number> | number) {
+  const { midiHeldKeys, midiHeldColors } = useLiveKeys.getState()
+  let held = midiHeldKeys, colors = midiHeldColors
+  function remove(note: number) {
+    if (!held.has(note)) return
     if (held === midiHeldKeys) held = new Set(midiHeldKeys)
     held.delete(note)
+    if (colors.has(note)) {
+      if (colors === midiHeldColors) colors = new Map(midiHeldColors)
+      colors.delete(note)
+    }
   }
-  if (held !== midiHeldKeys) {
-    const { midiHeldColors } = useStore.getState()
-    useStore.setState({
-      midiHeldKeys: held,
-      midiHeldColors: midiHeldColors.size ? new Map([...midiHeldColors].filter(([key]) => held.has(key))) : midiHeldColors,
-    })
-  }
+  if (typeof notes === 'number') remove(notes)
+  else for (const note of notes) remove(note)
+  if (held !== midiHeldKeys) useLiveKeys.setState({ midiHeldKeys: held, midiHeldColors: colors })
 }
 
 const previewDevice = 'Recorded note preview'
@@ -154,7 +162,7 @@ export function playBackNote(note: number, vel: number, ms: number): void {
     previewTimers.delete(note)
     if (_notes.release(previewDevice, note)) {
       soundOff(note)
-      lightOff([note])
+      lightOff(note)
     }
   }, ms))
 }
@@ -210,25 +218,29 @@ function noteOn(key: string, note: number, raw: number, stamp: number, t0: numbe
   }
   const vel = hardware ? shapeVelocity(raw, s) : raw
   soundOn(note, vel)
-  recordNote(stamp, t0, performance.now(), note, vel, key)
+  const measuring = measuringInput()
+  const soundSent = measuring ? performance.now() : 0
+  if (measuring) recordNote(stamp, t0, soundSent, note, vel, key)
   _notes.hold(key, note, hardware ? t0 : undefined)
   lightOn(note)
-  inputForFrame(t0)
-  pushHitEffect(note, HARDWARE_COLOR)
+  pushHitEffect(note, HARDWARE_COLOR, false, undefined, vel)
   if (hardware) {
     _played.add(key)
     setActive(key)
   }
   emitPlayed({ note, vel, on: true, at: t0, device: key })
+  if (measuring) inputForFrame(t0, soundSent, stamp, useStore.getState().showFrameStats)
 }
 
-function noteOff(key: string, note: number) {
+function noteOff(key: string, note: number, at = performance.now(), stamp?: number) {
   if (_notes.consumeIgnored(key, note) || !_notes.isHeld(key, note)) return
-  const at = performance.now()
   const ends = _notes.release(key, note)
   if (ends) soundOff(note)
   emitPlayed({ note, vel: 0, on: false, at, device: key })
-  if (ends) lightOff([note])
+  if (ends) {
+    lightOff(note)
+    if (measuringInput()) releaseForFrame(at, isBlackKey(note), useStore.getState().showFrameStats, stamp)
+  }
 }
 
 const touchDevice = 'On-screen keyboard'
@@ -242,19 +254,19 @@ export function usesLiveScreenKeys(practicing: boolean): boolean {
   return !useStore.getState().midi || practicing || useTraining.getState().open || chordExplorerOpen || scaleExplorerOpen || isTapCapturing()
 }
 
-export function playTouchNote(note: number, pressed: boolean, computer = false, velocity?:number): void {
-  sendScreenNote(computer ? computerDevice : touchDevice, note, pressed,velocity)
+export function playTouchNote(note: number, pressed: boolean, computer = false, velocity?:number, stamp?: number): void {
+  sendScreenNote(computer ? computerDevice : touchDevice, note, pressed, velocity, stamp)
 }
 
 export function playFocusedKey(note: number, pressed: boolean): void {
   if (pressed || _notes.isHeld(focusedKeyDevice, note)) sendScreenNote(focusedKeyDevice, note, pressed)
 }
 
-function sendScreenNote(device: string, note: number, pressed: boolean,velocity?:number): void {
+function sendScreenNote(device: string, note: number, pressed: boolean, velocity?:number, stamp?: number): void {
   if (pressed) {
     const now = performance.now()
-    noteOn(device, note, device === computerDevice ? (velocity??useComputerPiano.getState().velocity) : 90, now, now)
-  } else noteOff(device, note)
+    noteOn(device, note, device === computerDevice ? (velocity??useComputerPiano.getState().velocity) : 90, stamp ?? now, now)
+  } else noteOff(device, note, performance.now(), stamp)
 }
 
 export function releaseAndroidMidi(): void {
@@ -333,7 +345,7 @@ function handleMessage(e: MIDIMessageEvent, portId: string) {
   if (!key || isExternalFeedback(key)) return
   const type = status & 0xF0
   const d1 = data[1] ?? 0, d2 = data[2] ?? 0
-  if (type === 0x90 && d2 > 0 && isLightEcho(key, d1, d2)) {
+  if (type === 0x90 && d2 > 0 && isLightEcho(key, d1, d2, t0)) {
     _notes.ignore(key, d1)  // and its note-off
     return
   }
@@ -342,7 +354,7 @@ function handleMessage(e: MIDIMessageEvent, portId: string) {
   countEvent('messages')
   markActivity(key, t0)
   if (type === 0x90 && d2 > 0) noteOn(key, d1, d2, e.timeStamp, t0)
-  else if (type === 0x80 || type === 0x90) noteOff(key, d1)
+  else if (type === 0x80 || type === 0x90) noteOff(key, d1, t0, e.timeStamp)
   else if (type === 0xB0) {
     control(key, d1, d2)
     for (const listener of controlListeners) listener(key, d1, d2)

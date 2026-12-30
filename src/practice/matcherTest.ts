@@ -8,6 +8,21 @@ export function runMatcherTest(): number {
   let pass = 0, fail = 0
   const check = (c: boolean, m: string) => { c ? pass++ : (fail++, console.error('FAIL:', m)) }
 
+  {
+    const m = new Matcher([E(30, 0), E(60, 1), E(64, 1), E(67, 2)], W)
+    m.skip(e => e.time < 1)
+    m.skip(e => e.midi < 48, true)
+    m.restartAt(0)
+    check(m.isDone(0) && m.coverage(0, 2).unreachable === 1, 'rewinding keeps earlier unreachable notes excluded')
+    m.play({ midi: 55, time: 0.5 })
+    m.play({ midi: 60, time: 1 })
+    m.play({ midi: 55, time: 1.2 })
+    m.play({ midi: 55, time: 2 })
+    m.advance(3)
+    const section = m.summary({ from: 1, to: 2 })
+    check(section.hit === 1 && section.missed === 1 && section.extra === 1, 'only presses inside the section affect its score')
+    check(m.coverage(1, 2).expected === 2 && m.summary().missed === 2, 'coverage includes the opening chord and excludes the following bar')
+  }
   // spot on, a little early, a little late
   {
     const m = new Matcher([E(60, 1), E(62, 2), E(64, 3)], W)

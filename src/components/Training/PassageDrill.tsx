@@ -4,7 +4,7 @@ import { onPlayedKey } from '../../hooks/useMidiInput'
 import { playPracticeAccompaniment } from '../../hooks/useAudioEngine'
 import { getNoteName } from '../../utils/noteNames'
 import { t } from '../../utils/i18n'
-import { base64ToBytes } from '../../utils/foreignFormatImport'
+import { base64ToBytes } from '../../utils/base64'
 import { parseMidiBuffer } from '../../utils/midiParser'
 import { songKey } from '../../utils/songIdentity'
 import { passage, type Cue } from '../../practice/analyseLesson'
@@ -46,7 +46,7 @@ export function PassageDrill({
       .then((file) => {
         if (!live) return
         if (!file) throw Error()
-        const raw = base64ToBytes(file.base64).slice().buffer
+        const raw = base64ToBytes(file.base64).buffer
         if (songKey(raw) !== item.analysis?.revision) throw Error()
         const song = parseMidiBuffer(raw, file.fileName, file.filePath)
         const bars = (song as typeof song & { _barStarts?: number[] })._barStarts ?? [0]

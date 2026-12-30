@@ -26,10 +26,14 @@ export class WaitScroll {
     this.rate = rate
   }
 
-  update(now: number) {
+  update(now: number, waking = false) {
     const current = this.position.getState()
     if (current === null || now <= this.tick) return
-    const next = current + (now - this.tick) * this.rate / 1000
+    // A delayed first draw after resting can swallow a whole short cue.
+    // Discard wake latency only on that draw. The matcher already advanced.
+    const elapsed = now - this.tick
+    const step = waking && elapsed > 40 && elapsed < 1000 ? 16 : elapsed
+    const next = current + step * this.rate / 1000
     this.tick = now
     this.position.setState(next >= this.target - 1e-9 ? null : next)
   }

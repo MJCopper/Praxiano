@@ -1,3 +1,6 @@
+import { selectTracks } from '../../store/selectTracks'
+import { subscribeMeters } from './mixerSelectors'
+import { BAND_COUNT } from './meterFrame'
 import { useState, useRef, useLayoutEffect, useEffect, useCallback, useMemo } from 'react'
 import { Eye, VolumeX, Volume2 } from 'lucide-react'
 import { useStore } from '../../store'
@@ -19,12 +22,6 @@ import { useDevicePixelRatio } from '../../hooks/useDevicePixelRatio'
 const SEG_H    = 4
 const SEG_GAP  = 2
 const SEG_UNIT = SEG_H + SEG_GAP
-
-// ── Aggregate pitch-band constants — 8 bands covering MIDI 21–108 ─────────────
-// Each band represents ~11 semitones; column visuals reuse bars-mode dimensions.
-const BAND_COUNT  = 8
-const BAND_MIN    = 21   // A0
-const BAND_STEP   = 11   // semitones per band
 
 const BAR_COL_W   = 14
 const BAR_COL_GAP = 2
@@ -281,6 +278,8 @@ function drawWave(
 }
 
 // ── MasterStrip — 160×574 ─────────────────────────────────────────────────────
+const selectSignature = selectTracks(tracks => tracks.map(t => `${t.index}:${t.muted ? 1 : 0}:${t.visible ? 1 : 0}:${t.showOnKeyboard ? 1 : 0}:${t.isDrum ? 1 : 0}:${t.group ?? ''}`).join('|'))
+
 export default function MasterStrip() {
 
   // ── Store reads ───────────────────────────────────────────────────────────
@@ -297,8 +296,7 @@ export default function MasterStrip() {
   // `tracks` array re-rendered MasterStrip (and its heavier siblings) on
   // every tick of any drag, contributing to the playback stutter reported
   // while dragging Console faders. ──────────────────────────────────────────
-  const trackSignature = useStore(s =>
-    s.tracks.map(t => `${t.index}:${t.muted ? 1 : 0}:${t.visible ? 1 : 0}:${t.showOnKeyboard ? 1 : 0}:${t.isDrum ? 1 : 0}:${t.group ?? ''}`).join('|'))
+  const trackSignature = useStore(selectSignature)
   const tracks = useMemo(() => useStore.getState().tracks, [trackSignature])
   const updateTrack         = useStore(s => s.updateTrack)
   const autoMuteNonKeyboard = useStore(s => s.autoMuteNonKeyboard)
@@ -372,41 +370,23 @@ export default function MasterStrip() {
     canvas.style.height = vuCanvasH + 'px'
   }, [sectionW, vuCanvasH, dpr])
 
-  // ── VU subscription — aggregate pitch-band levels across all non-muted tracks ──
-  // Scans every non-muted track's notes at currentTime, maps each sounding note
-  // to one of BAND_COUNT pitch bands; both bars and wave targets are updated here.
   useEffect(() => {
-    const unsub = useStore.subscribe(state => {
-      const { currentTime, playbackState, midi: md, tracks: tks } = state
-      if (playbackState !== 'playing' || !md) return
-
-      const targets = new Array(BAND_COUNT).fill(0)
-
-      for (const tr of tks) {
-        if (tr.muted) continue
-        const pt = md.tracks.find((t: any) => t.index === tr.index)
-        if (!pt) continue
-        for (const note of pt.notes) {
-          if (note.time > currentTime + 0.02) break
-          if (currentTime >= note.time && currentTime < note.time + note.duration) {
-            const band = Math.min(BAND_COUNT - 1, Math.max(0,
-              Math.floor((note.midi - BAND_MIN) / BAND_STEP),
-            ))
-            if (note.velocity > targets[band]) targets[band] = note.velocity
-          }
-        }
-      }
-
+    if (!mixerOpen) {
+      vuLevels.current.fill(0)
+      vuAttacks.current.fill(0)
+      waveTargets.current.fill(0)
+      waveLevels.current.fill(0)
+      return
+    }
+    return subscribeMeters(({ bands: targets }) => {
       for (let i = 0; i < BAND_COUNT; i++) {
         if (targets[i] > vuLevels.current[i]) vuAttacks.current[i] = 1
         if (targets[i] > 0) vuLevels.current[i] = targets[i]
         // Wave targets track peak; rAF decay brings them down gradually
         if (targets[i] > waveTargets.current[i]) waveTargets.current[i] = targets[i]
-
       }
     })
-    return unsub
-  }, [])
+  }, [mixerOpen])
 
   // ── rAF loop — decay bars + lerp wave + peaks, advance breathing, redraw ──
   // Gated on mixerOpen: this component stays mounted (display:none) after
@@ -414,11 +394,22 @@ export default function MasterStrip() {
   // this guard the canvas fill-rect loop runs forever after the Mixer closes.
   useEffect(() => {
     if (!mixerOpen) return
+    const breathOffsets = new Array<number>(BAND_COUNT)
+    const drawn = new Int32Array(BAND_COUNT).fill(-1)
+    let fading = false
     const loop = () => {
+      let dirty = fading
+      fading = false
       for (let i = 0; i < BAND_COUNT; i++) {
         // Bars: hard decay
         vuLevels.current[i]    = Math.max(0, vuLevels.current[i]  - 0.013)
         vuAttacks.current[i]   = Math.max(0, vuAttacks.current[i] - 0.06)
+        if (vuDisplayMode === 'bars') {
+          const segments = Math.floor(vuLevels.current[i] * vuSegs)
+          if (drawn[i] !== segments) dirty = true
+          drawn[i] = segments
+          if (vuAttacks.current[i] > 0) fading = true
+        }
         // Wave: decay target, lerp display level, slow peak decay
         waveTargets.current[i] = Math.max(0, waveTargets.current[i] - 0.013)
         waveLevels.current[i] += (waveTargets.current[i] - waveLevels.current[i]) * 0.12
@@ -428,13 +419,12 @@ export default function MasterStrip() {
       const isIdle   = maxLevel < 0.04
       breathAmp.current   += ((isIdle ? 0.018 : 0) - breathAmp.current) * 0.02
       breathPhase.current += 0.018
-      const breathOffsets  = Array.from({ length: BAND_COUNT }, (_, i) =>
-        Math.sin(breathPhase.current + i * 0.5) * breathAmp.current,
-      )
       if (vuRef.current) {
         if (vuDisplayMode === 'wave') {
+          for (let i = 0; i < BAND_COUNT; i++)
+            breathOffsets[i] = Math.sin(breathPhase.current + i * 0.5) * breathAmp.current
           drawWave(vuRef.current, waveLevels.current, breathOffsets, vuCanvasH, sectionW)
-        } else {
+        } else if (dirty || fading) {
           drawBars(vuRef.current, vuLevels.current, vuAttacks.current, vuSegs, vuCanvasH, sectionW)
         }
       }
@@ -442,7 +432,7 @@ export default function MasterStrip() {
     }
     rafRef.current = requestAnimationFrame(loop)
     return () => { if (rafRef.current) cancelAnimationFrame(rafRef.current) }
-  }, [vuDisplayMode, vuSegs, vuCanvasH, sectionW, mixerOpen])
+  }, [vuDisplayMode, vuSegs, vuCanvasH, sectionW, mixerOpen, dpr])
 
   // ── Knob handlers ─────────────────────────────────────────────────────────
   const handleChorus = useCallback((v: number) => { setChorusState(v); setMasterChorus(v) }, [])

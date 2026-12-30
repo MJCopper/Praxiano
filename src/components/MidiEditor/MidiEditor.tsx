@@ -1,3 +1,5 @@
+import { selectTracks } from '../../store/selectTracks'
+import { base64ToBytes } from '../../utils/base64'
 /**
  * MIDI Playback Editor — floating modal (same architecture as ChordExplorer / MixerConsole)
  *
@@ -837,6 +839,10 @@ function TrackRow({ track, onToggleIncluded, onToggleMerge, onChangeProgram, onU
 
 let _mergeIdCounter = 1000
 
+const selectSignature = selectTracks(tracks => tracks.map((t) =>
+    `${t.index}:${t.name}:${t.gmName}:${t.trackName ?? ''}:${t.program}:${t.group ?? ''}:${t.isDrum}:${t.color}:${t.colorSource ?? ''}:${t.muted}:${t.visible}:${t.showOnKeyboard}`
+  ).join('|'))
+
 export default function MidiEditor() {
   // ── Store reads ──────────────────────────────────────────────────────────────
   const midi             = useStore((s) => s.midi)
@@ -845,9 +851,7 @@ export default function MidiEditor() {
   // reverb drag replaces the whole array, but buildRows() below only reads
   // name/gmName/trackName/program/group/isDrum/color/colorSource/muted/
   // visible/showOnKeyboard, none of which those drags touch. ───────────────
-  const trackSignature = useStore((s) => s.tracks.map((t) =>
-    `${t.index}:${t.name}:${t.gmName}:${t.trackName ?? ''}:${t.program}:${t.group ?? ''}:${t.isDrum}:${t.color}:${t.colorSource ?? ''}:${t.muted}:${t.visible}:${t.showOnKeyboard}`
-  ).join('|'))
+  const trackSignature = useStore(selectSignature)
   const tracks           = useMemo(() => useStore.getState().tracks, [trackSignature])
   const midiEditorOpen   = useStore((s) => s.midiEditorOpen)
   const arranger         = useStore((s) => s.lessonArranger)
@@ -1023,9 +1027,7 @@ export default function MidiEditor() {
 
   // ── Reload file after save/split ─────────────────────────────────────────────
   const reloadFile = useCallback((base64: string, fileName: string, filePath: string, timeScale = 1) => {
-    const binary = atob(base64)
-    const bytes  = new Uint8Array(binary.length)
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+    const bytes = base64ToBytes(base64)
     const parsed = parseMidiBuffer(bytes.buffer, fileName, filePath)
     // Carry the song's tap-tempo correction over to the saved version
     // (timeScale = 1/bpmRatio when a speed change was baked in)

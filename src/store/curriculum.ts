@@ -1,3 +1,4 @@
+import { useWaiting } from '../practice/waitState'
 import { syncChanged } from '../sync/changes'
 import { create } from 'zustand'
 import { useStore } from './index'
@@ -154,6 +155,8 @@ export function scan(files: { path: string }[], retry = false) {
       worker.postMessage({ base64, path, options: { rhMaxFingers, lhMaxFingers } })
     })
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+  const blocked = () => document.hidden || useCourse.getState().paused ||
+    useStore.getState().playbackState === 'playing' || useWaiting.getState().holding
   async function run() {
     const prefs = await api.getPrefs([rulesKey, planKey, 'lessons.links'])
     if (!current()) return
@@ -164,6 +167,9 @@ export function scan(files: { path: string }[], retry = false) {
     const plan = prefs[planKey] as Schedule | undefined
     const links = prefs['lessons.links'] ?? {}
 
+    set({ busy: true, checked: 0 })
+    while (current() && blocked()) await wait(250)
+    if (!current()) return
     const selected = useStore.getState().midi?._filePath
     const planned = new Set((useCourse.getState().schedule ?? plan)?.blocks?.map((b) => b.path))
     const priority = (p: string) =>
@@ -210,7 +216,7 @@ export function scan(files: { path: string }[], retry = false) {
     }
     const missing: number[] = []
     for (let i = 0; i < paths.length && current(); i += 100) {
-      while (current() && (document.hidden || useCourse.getState().paused)) await wait(250)
+      while (current() && blocked()) await wait(250)
       if (!current()) return
       const chunk = paths.slice(i, i + 100)
       const loaded = await api.catalogue({ paths: chunk, rules })
@@ -230,24 +236,34 @@ export function scan(files: { path: string }[], retry = false) {
     const saved = useCourse.getState().schedule
     if (saved) {
       const ids = new Map(items.filter((i) => i.id !== undefined).map((i) => [i.id, i]))
-      const moves = new Map<string, string>()
+      // Build a revision lookup only if a scheduled path has gone missing.
+      // Ambiguous copies must never silently inherit a scheduled block.
+      let revisions: Map<string, Item | null> | undefined
+      let moved = false
       const blocks = saved.blocks.map((b) => {
         if (!b.path || !b.revision) return b
         const same = ids.get(b.songId)
         if (same?.analysis?.revision === b.revision && same.path !== b.path) {
-          moves.set(b.path, same.path)
+          moved = true
           return { ...b, path: same.path }
         }
-        if (paths.includes(b.path)) return b
-        const candidates = items.filter((i) => i.analysis?.revision === b.revision)
-        if (candidates.length !== 1) return b
-        moves.set(b.path, candidates[0].path)
-        return { ...b, path: candidates[0].path, songId: candidates[0].id }
+        if (positions.has(b.path)) return b
+        if (!revisions) {
+          revisions = new Map()
+          for (const item of items) {
+            const revision = item.analysis?.revision
+            if (revision) revisions.set(revision, revisions.has(revision) ? null : item)
+          }
+        }
+        const candidate = revisions.get(b.revision)
+        if (!candidate) return b
+        moved = true
+        return { ...b, path: candidate.path, songId: candidate.id }
       })
-      if (moves.size) void savePlan({ ...saved, blocks })
+      if (moved) void savePlan({ ...saved, blocks })
     }
     for (let i = 0; i < paths.length && current(); i += 24) {
-      while (current() && (document.hidden || useCourse.getState().paused)) await wait(250)
+      while (current() && blocked()) await wait(250)
       if (!current()) return
       const chunk = paths.slice(i, i + 24)
       const stats = await api.statFiles(chunk)
@@ -263,13 +279,7 @@ export function scan(files: { path: string }[], retry = false) {
         const batch = missing.slice(k, k + 8),
           write = []
         for (const pos of batch) {
-          while (
-            current() &&
-            (document.hidden ||
-              useCourse.getState().paused ||
-              useStore.getState().playbackState === 'playing')
-          )
-            await wait(300)
+          while (current() && blocked()) await wait(250)
           if (!current()) return
           const path = paths[pos]
           const file = await api.loadMidiFromPath(path).catch(() => null)
@@ -286,7 +296,7 @@ export function scan(files: { path: string }[], retry = false) {
         const result = await api.catalogue({ paths: write.map((x) => x.path), write, rules })
         if (!current()) return
         for (const row of result) {
-          const pos = batch.find((n) => paths[n] === row.path)
+          const pos = positions.get(row.path)
           if (pos === undefined) continue
           if (links[row.path] && !row.edit?.group)
             row.group = JSON.stringify([row.path, links[row.path]].sort())

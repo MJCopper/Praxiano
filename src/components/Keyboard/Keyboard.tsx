@@ -1,3 +1,9 @@
+import { blackKeyHeight, registerKeys } from './keyboardGeometry'
+import { create } from 'zustand'
+import { useLayoutEffect, useSyncExternalStore } from 'react'
+import { recordKeyUpdate } from '../../utils/frameDiagnostics'
+import { useLiveKeys } from '../../store/liveKeys'
+import { KeyLights, type KeyLight } from './KeyLights'
 import { createPortal } from 'react-dom'
 import {useMentor} from '../../practice/mentor'
 import { isAndroidApp } from '../../platform/android/runtime'
@@ -72,7 +78,7 @@ function resolveCurrentIndex(seq: { displayTime: number }[], currentTime: number
 // the key, as contrasting as it gets: black on a white key, white on a black
 // one, with a ring so it stands out on a lit key too ───────────────────────
 // a suggested finger (Praxiano's, not yours) is drawn the other way round: a light disc, dark number
-function FingerCircle({ finger, black, scale, suggested = false }: { finger: number; black: boolean; scale: number; suggested?: boolean }) {
+const FingerCircle = React.memo(function FingerCircle({ finger, black, scale, suggested = false }: { finger: number; black: boolean; scale: number; suggested?: boolean }) {
   const size = Math.round((black ? 15 : 18) * scale)
   const ink = black ? '#ffffff' : '#0d0d12', paper = black ? '#0d0d12' : '#ffffff'
   return (
@@ -87,7 +93,148 @@ function FingerCircle({ finger, black, scale, suggested = false }: { finger: num
       userSelect: 'none', pointerEvents: 'none',
     }}>{finger}</span>
   )
+})
+
+const getColorHand = (colorValue: string | null): Hand | null =>
+  colorValue === HAND_LH ? 'L' : colorValue === HAND_RH ? 'R' : null
+
+type KeyAppearance = {
+  pitch: number
+  black: boolean
+  ratio: { x: number; width: number }
+  pulse?: string
+  color: string | null
+  glowing: boolean
+  locked: boolean
+  finger?: number
+  suggested: boolean
+  leftActive: boolean
+  rightActive: boolean
 }
+
+type LiveState = ReturnType<typeof useLiveKeys.getState>
+type KeyTint = { color: string; glowing: boolean; matched: boolean }
+type Lighting = { tints: Map<number, KeyTint>; lights: KeyLight[] }
+// A Practice attack publishes held keys, match colour and the next cue
+// synchronously. Present them together before paint, without running the
+// keyboard selectors during matching or adding a frame of input latency.
+function keyboardSnapshot() {
+  return { live: useLiveKeys.getState(), pulse: useWaitPulse.getState().keys, ...useKeyFingers.getState() }
+}
+const useKeyboardSnapshot = create<ReturnType<typeof keyboardSnapshot>>(keyboardSnapshot)
+let pendingSnapshot = false
+function scheduleSnapshot() {
+  if (pendingSnapshot) return
+  pendingSnapshot = true
+  queueMicrotask(() => {
+    pendingSnapshot = false
+    const measure = useStore.getState().showFrameStats
+    const start = measure ? performance.now() : 0
+    useKeyboardSnapshot.setState(keyboardSnapshot())
+    if (measure) recordKeyUpdate(performance.now() - start)
+  })
+}
+const offSnapshot = [useLiveKeys.subscribe(scheduleSnapshot), useWaitPulse.subscribe(scheduleSnapshot),
+  useKeyFingers.subscribe(scheduleSnapshot)]
+if (import.meta.hot) import.meta.hot.dispose(() => offSnapshot.forEach(off => off()))
+
+type LightingSelector = (state: ReturnType<typeof keyboardSnapshot>) => Lighting
+
+// A single subscription fans changes out to keys in this keyboard's range.
+// Border subscribers also listen to the adjacent white keys.
+const routes = new WeakMap<LightingSelector, Map<number, Set<() => void>>>()
+function subscribeKey(select: LightingSelector, pitches: (number | undefined)[], notify: () => void) {
+  let listeners = routes.get(select)
+  if (!listeners) {
+    const keys = new Map<number, Set<() => void>>()
+    listeners = keys
+    routes.set(select, keys)
+    let before = select(useKeyboardSnapshot.getState()).tints
+    const pending = new Set<() => void>()
+    const mark = (pitch: number) => keys.get(pitch)?.forEach(fn => pending.add(fn))
+    const off = useKeyboardSnapshot.subscribe((state, prev) => {
+      const after = select(state).tints
+      if (before !== after) {
+        for (const [pitch, tint] of after) if (before.get(pitch) !== tint) mark(pitch)
+        for (const pitch of before.keys()) if (!after.has(pitch)) mark(pitch)
+        before = after
+      }
+      if (state.pulse !== prev.pulse) {
+        for (const [pitch, color] of state.pulse) if (prev.pulse.get(pitch) !== color) mark(pitch)
+        for (const pitch of prev.pulse.keys()) if (!state.pulse.has(pitch)) mark(pitch)
+      }
+      if (state.fingers !== prev.fingers || state.suggested !== prev.suggested) {
+        for (const [pitch, finger] of state.fingers)
+          if (prev.fingers.get(pitch) !== finger || prev.suggested.has(pitch) !== state.suggested.has(pitch)) mark(pitch)
+        for (const pitch of prev.fingers.keys()) if (!state.fingers.has(pitch)) mark(pitch)
+      }
+      for (const fn of pending) fn()
+      pending.clear()
+    })
+    disconnect.set(keys, off)
+  }
+  const keys = listeners
+  for (const pitch of pitches) if (pitch !== undefined) {
+    if (!keys.has(pitch)) keys.set(pitch, new Set())
+    keys.get(pitch)!.add(notify)
+  }
+  return () => {
+    for (const pitch of pitches) if (pitch !== undefined) {
+      const group = keys.get(pitch)
+      group?.delete(notify)
+      if (!group?.size) keys.delete(pitch)
+    }
+    if (!keys.size) {
+      disconnect.get(keys)?.()
+      routes.delete(select)
+    }
+  }
+}
+const disconnect = new WeakMap<Map<number, Set<() => void>>, () => void>()
+
+function KeyboardGlow({ select }: { select: LightingSelector }) {
+  const lights = useKeyboardSnapshot(s => select(s).lights)
+  return <KeyLights lights={lights} />
+}
+
+const PianoKey = React.memo(function PianoKey(props: Omit<KeyAppearance, 'color' | 'glowing' | 'leftActive' | 'rightActive' | 'finger' | 'suggested' | 'pulse'> & {
+  select: LightingSelector
+  left?: number
+  right?: number
+  renderKey: (key: KeyAppearance) => React.ReactElement
+}) {
+  const { pitch, select, left, right, black, renderKey, ratio, locked } = props
+  // One subscription per key. Keep the same result object when a different
+  // key changes, including during partial chords and repeated Wait steps.
+  const readKey = useMemo(() => {
+    let last: Pick<KeyAppearance, 'finger' | 'suggested' | 'pulse' | 'color'> & {
+      tint?: KeyTint; borders: number
+    } | undefined
+    return (state: ReturnType<typeof keyboardSnapshot>) => {
+      const { tints } = select(state)
+      const tint = tints.get(pitch)
+      const pulse = tint?.matched ? undefined : state.pulse.get(pitch)
+      const color = pulse ? null : tint?.color ?? null
+      const finger = state.fingers.get(pitch)
+      const suggested = state.suggested.has(pitch)
+      const borders = !color || black ? 0 :
+        Number(left !== undefined && tints.has(left)) + 2 * Number(right !== undefined && tints.has(right))
+      if (last && last.tint === tint && last.pulse === pulse && last.finger === finger &&
+          last.suggested === suggested && last.borders === borders) return last
+      return last = { tint, pulse, color, finger, suggested, borders }
+    }
+  }, [select, pitch, black, left, right])
+  const subscribe = useCallback((notify: () => void) => subscribeKey(select, [pitch, left, right], notify),
+    [select, pitch, left, right])
+  const { tint, pulse, color, finger, suggested, borders } =
+    useSyncExternalStore(subscribe, () => readKey(useKeyboardSnapshot.getState()))
+  const glowing = !!color && !!tint?.glowing
+  // Playback and Wait cues can replace the shared selector. Keep the DOM
+  // subtree when this key's actual appearance and input handlers are unchanged.
+  return useMemo(() => renderKey({ pitch, black, ratio, locked, finger, suggested, pulse, color, glowing,
+    leftActive: !!(borders & 1), rightActive: !!(borders & 2) }),
+    [renderKey, pitch, black, ratio, locked, finger, suggested, pulse, color, glowing, borders])
+})
 
 export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | null }) {
   const keyboardSize = useStore((s) => s.keyboardSize)
@@ -100,13 +247,13 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
   const activeKeys = useStore((s) => s.activeKeys)
   const activeKeyColors = useStore((s) => s.activeKeyColors)
   const defaultBlue = useStore(s => s.handColorRH.toUpperCase() === DEFAULT_HAND_RH)
-  const whiteKeyLight = (colour: string) => defaultBlue && colour === HAND_RH ? whiteKeyBlue : colour
+  const whiteKeyLight = useCallback((colour: string) => defaultBlue && colour === HAND_RH ? whiteKeyBlue : colour, [defaultBlue])
   const keyEffects = useStore(s => s.hitEffectsEnabled)
   const { info } = useLayoutChoice()
   const focused = usePianoLayout(s => s.focus)
-  const heldColors = useStore(s => s.midiHeldColors)
-  const heldKeys = useStore((s) => s.midiHeldKeys)
-  const chordKeys = useMemo(() => heldKeys.size ? new Set([...activeKeys, ...heldKeys]) : activeKeys, [activeKeys, heldKeys])
+  const presentationMode = useStore(s => s.presentationMode)
+  const practicing = usePractice(s => s.active)
+  const showChords = !presentationMode && !focused && info === 'chords' && !practicing
   const hideNames=useMentor(s=>s.memory&&s.stage>=2)
   const savedNaming=useStore(s=>s.noteNaming)
   const noteNaming=hideNames?'hidden':savedNaming
@@ -116,11 +263,6 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
   const chordNamingStyle        = useStore((s) => s.chordNamingStyle)
   const showOctaveLabels        = useStore((s) => s.showOctaveLabels)
   const showNoteNamesOnKeyboard = useStore((s) => s.showNoteNamesOnKeyboard)
-  // practice mode: your fingering on the keys (practice/keyFingers.ts)
-  const keyFingers = useKeyFingers((s) => s.fingers)
-  const keyFingersSuggested = useKeyFingers((s) => s.suggested)
-  // practice mode: the keys the song waits for pulse until you play them
-  const waitPulse = useWaitPulse((s) => s.keys)
   const playbackState = useStore((s) => s.playbackState)
   const explorerKeys = useStore((s) => s.explorerKeys)
   const explorerKeyColors = useStore((s) => s.explorerKeyColors)
@@ -128,7 +270,7 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
   const setChordExplorerOpen = useStore((s) => s.setChordExplorerOpen)
   const scaleExplorerOpen = useStore((s) => s.scaleExplorerOpen)
   const setScaleExplorerOpen = useStore((s) => s.setScaleExplorerOpen)
-  const displayedChord = useStore((s) => s.displayedChord)
+  const displayedChord = useStore(s => showChords ? s.displayedChord : null)
   const lockedKeys = useStore((s) => s.lockedKeys)
   const lockedColors = useStore((s) => s.lockedColors)
   const setLockedKeysStore = useStore((s) => s.setLockedKeys)
@@ -152,6 +294,7 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
   // hooks) — only while actually playing, since a scrub/pause isn't tied to
   // any real audio clock at all, there's nothing to lag behind. ───────────
   const currentChordIndex = useStore((s) => {
+    if (!showChords) return -1
     const latency = s.playbackState === 'playing'
       ? outputLatencySec()
       : 0
@@ -208,9 +351,7 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
   const reflectKeys = useMemo(() => new Set(reflectSounding.map(s => s.midi)), [reflectSounding])
   const noteEditorActiveForColours = useStore((s) => s.noteEditorActive)
   const showHandLetters = useStore((s) => s.showHandLetters)
-  const presentationMode = useStore((s) => s.presentationMode)
   const computerPiano = useComputerPiano()
-  const practicing = usePractice((s) => s.active)   // practice mode draws its own strip
   const playbarVisible = useStore(playbarOn)   // practice mode may decide it for itself
   const shiftHeldRef = useRef(false)
   // ── Tracks whether the primary mouse button is held, enabling glissando drag ──
@@ -444,6 +585,10 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const holdRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // A hold outlives a change to the active keys, but not this keyboard.
+  useEffect(() => () => {
+    if (holdRef.current) clearTimeout(holdRef.current)
+  }, [])
   // Clear chord when playback stops
   useEffect(() => {
     if (playbackState === 'stopped') {
@@ -492,7 +637,8 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
     for (let m = min; m <= max; m++) list.push({ midi: m, isBlack: isBlackKey(m) })
     return list
   }, [min, max])
-  const whiteKeys = keys.filter(k => !k.isBlack)
+  const whiteKeys = useMemo(() => keys.filter(k => !k.isBlack), [keys])
+  const blackKeys = useMemo(() => keys.filter(k => k.isBlack), [keys])
 
   // ── Key layout — same formula as the piano roll (utils/keyLayout.ts),
   // through the same view, so keys and lanes always line up, mid-glide too.
@@ -522,57 +668,60 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
     return m
   }, [reflectSounding, trackStates, homogeneousTracks, noteEditorActiveForColours])
 
-  // one merge for keys and colours (utils/keyboardLights.ts): a locked chord
-  // stands alone, the paused song's notes don't light around it
-  const { keys: allActiveKeysRaw, colors: allActiveColors } = useMemo(() => mergeKeyLights({
-    active: { keys: activeKeys, colors: activeKeyColors },
-    held: heldKeys, heldColors,
-    song: { keys: reflectKeys, colors: reflectColors },
-    explorer: { keys: explorerKeys, colors: explorerKeyColors },
-    locked: { keys: lockedKeys, colors: lockedColors },
-  }), [activeKeys, activeKeyColors, heldKeys, heldColors, reflectKeys, reflectColors, explorerKeys, explorerKeyColors, lockedKeys, lockedColors])
-  // folded key → the note it stands for (only keys not lit by a note of their own)
-  const foldedFrom = useMemo(() => {
-    const m = new Map<number, number>()
-    if (!fold) return m
-    allActiveKeysRaw.forEach(k => {
-      if (k >= fold.min && k <= fold.max) return
-      const f = foldIntoRange(k, fold.min, fold.max)
-      if (!allActiveKeysRaw.has(f) && !m.has(f)) m.set(f, k)
-    })
-    return m
-  }, [allActiveKeysRaw, fold])
-  const allActiveKeys = useMemo(() => {
-    if (foldedFrom.size === 0) return allActiveKeysRaw
-    const merged = new Set(allActiveKeysRaw)
-    foldedFrom.forEach((_from, k) => merged.add(k))
-    return merged
-  }, [allActiveKeysRaw, foldedFrom])
-
   const freePlay = !midi && !practicing
-  // Preview and Wait cues can colour a key before it has actually sounded.
-  const keyGlow = (pitch: number) => {
-    if (!keyEffects) return false
-    const source = foldedFrom.get(pitch) ?? pitch
-    return practicing ? heldColors.has(source) : heldKeys.has(source) || activeKeys.has(source)
-  }
-  const getColor = (midi: number): string | null => {
-    if (!allActiveKeys.has(midi)) return null
-    const from = foldedFrom.get(midi)
-    if (freePlay && heldKeys.has(from ?? midi)) return freePlayColor(freePlayHue(midi, keyView))
-    if (from !== undefined) {
-      // fainter: the note's own colour, mixed half-way into the key
-      const c = allActiveColors.get(from) ?? 'var(--text-amber)'
-      return `color-mix(in srgb, ${c} 50%, ${isBlackKey(midi) ? 'var(--border-row)' : 'var(--key-white-bg)'})`
+  const foldMin = fold?.min, foldMax = fold?.max
+  // All keys share one sparse snapshot per attack. Preserve unchanged tint
+  // references so only the pressed key and affected neighbours render.
+  const selectLighting = useMemo<LightingSelector>(() => {
+    // Scratch never escapes the selector. Published tint maps stay immutable.
+    const scratch = { keys: new Set<number>(), colors: new Map<number, string>() }
+    let previous: LiveState | undefined
+    let snapshot: Lighting = { tints: new Map(), lights: [] }
+    let previousPulse: Map<number, string> | undefined
+    return ({ live, pulse: waitPulse }) => {
+      if (live === previous && previousPulse === waitPulse) return snapshot
+      previousPulse = waitPulse
+      const { midiHeldKeys: held, midiHeldColors: heldColors } = live
+      const { keys: lit, colors } = mergeKeyLights({
+        active: { keys: activeKeys, colors: activeKeyColors }, held, heldColors,
+        song: { keys: reflectKeys, colors: reflectColors },
+        explorer: { keys: explorerKeys, colors: explorerKeyColors },
+        locked: { keys: lockedKeys, colors: lockedColors },
+      }, scratch)
+      const tints = new Map<number, KeyTint>()
+      const lights: KeyLight[] = []
+      function add(pitch: number, source: number) {
+        const black = isBlackKey(pitch)
+        const matched = heldColors.has(pitch)
+        const glowing = keyEffects && (practicing ? heldColors.has(source) : held.has(source) || activeKeys.has(source))
+        let color = colors.get(source) ?? 'var(--text-amber)'
+        if (freePlay && held.has(source)) color = freePlayColor(freePlayHue(pitch, keyView))
+        else if (source !== pitch)
+          color = `color-mix(in srgb, ${color} 50%, ${black ? 'var(--border-row)' : 'var(--key-white-bg)'})`
+        const old = snapshot.tints.get(pitch)
+        tints.set(pitch, old && old.color === color && old.glowing === glowing && old.matched === matched
+          ? old : { color, glowing, matched })
+        const ratio = keyRatios[pitch - min]
+        if (glowing && (matched || !waitPulse.has(pitch)) && ratio && ratio.x < 1 && ratio.x + ratio.width > 0)
+          lights.push({ x: ratio.x + ratio.width / 2, width: ratio.width, black,
+            color: black ? blackKeyLight(color) : whiteKeyLight(color) })
+      }
+      for (const pitch of lit) {
+        add(pitch, pitch)
+        if (foldMin === undefined || foldMax === undefined || (pitch >= foldMin && pitch <= foldMax)) continue
+        const folded = foldIntoRange(pitch, foldMin, foldMax)
+        if (!lit.has(folded) && !tints.has(folded)) add(folded, pitch)
+      }
+      previous = live
+      const unchanged = lights.length === snapshot.lights.length && lights.every((light, i) => {
+        const prev = snapshot.lights[i]
+        return prev.x === light.x && prev.width === light.width && prev.black === light.black && prev.color === light.color
+      })
+      snapshot = { tints, lights: unchanged ? snapshot.lights : lights }
+      return snapshot
     }
-    return allActiveColors.get(midi) ?? 'var(--text-amber)'
-  }
-
-  // ── Non-color hand signal — a key lit in HAND_LH/HAND_RH is a tagged file
-  // note whose hand was, until now, shown by color alone. Recover the L/R
-  // from the resolved color itself so a colorblind user gets a glyph too. ───
-  const getColorHand = (colorValue: string | null): Hand | null =>
-    colorValue === HAND_LH ? 'L' : colorValue === HAND_RH ? 'R' : null
+  }, [activeKeys, activeKeyColors, reflectKeys, reflectColors, explorerKeys, explorerKeyColors, lockedKeys,
+    lockedColors, keyEffects, practicing, freePlay, keyView, keyRatios, min, whiteKeyLight, foldMin, foldMax])
 
   // ── Keyboard activation for the CHORDS/SCALES/prompter triggers below —
   // they were span/div onClick with no keyboard path at all (a keyboard-only
@@ -584,7 +733,12 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
 
   // ── Manual chord detection — playback display is now sourced from chordSequence ─
   useEffect(() => {
-    if (lockedKeys.size > 0) return
+    if (!showChords || lockedKeys.size > 0) {
+      if (debounceRef.current) clearTimeout(debounceRef.current)
+      if (holdRef.current) clearTimeout(holdRef.current)
+      if (!showChords && useStore.getState().displayedChord) useStore.getState().setDisplayedChord(null)
+      return
+    }
     // ── Explorer manages its own chord display — skip detection while open ──
     if (chordExplorerOpen || scaleExplorerOpen) return
     // ── Skip during playback — sequenceChord handles display ─────────────────
@@ -593,21 +747,52 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
       if (holdRef.current) { clearTimeout(holdRef.current); holdRef.current = null }
       return
     }
-    if (chordKeys.size >= CHORD_MIN_NOTES) {
-      if (debounceRef.current) clearTimeout(debounceRef.current)
-      if (holdRef.current) { clearTimeout(holdRef.current); holdRef.current = null }
-      debounceRef.current = setTimeout(() => {
-        const raw = detectChord(chordKeys)
-        const localized = localizeChord(raw, noteNaming, accidentals, chordNamingStyle)
-        if (localized) {
-          useStore.getState().setDisplayedChord(localized)
-          holdRef.current = setTimeout(() => useStore.getState().setDisplayedChord(null), CHORD_HOLD_MS)
-        }
-      }, CHORD_DEBOUNCE_MS)
-    } else {
-      if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null }
+    let disposed = false
+    let queued = false
+    let lastChordKeys: ReadonlySet<number> | undefined
+    const update = ({ midiHeldKeys: held }: LiveState) => {
+      let chordKeys = held.size ? held : activeKeys
+      if (held.size && activeKeys.size) {
+        chordKeys = new Set(activeKeys)
+        for (const pitch of held) chordKeys.add(pitch)
+      }
+      if (lastChordKeys && lastChordKeys.size === chordKeys.size) {
+        let same = true
+        for (const key of chordKeys) if (!lastChordKeys.has(key)) { same = false; break }
+        if (same) return
+      }
+      lastChordKeys = chordKeys
+      if (chordKeys.size >= CHORD_MIN_NOTES) {
+        if (debounceRef.current) clearTimeout(debounceRef.current)
+        if (holdRef.current) { clearTimeout(holdRef.current); holdRef.current = null }
+        debounceRef.current = setTimeout(() => {
+          const raw = detectChord(chordKeys)
+          const localized = localizeChord(raw, noteNaming, accidentals, chordNamingStyle)
+          if (localized) {
+            useStore.getState().setDisplayedChord(localized)
+            holdRef.current = setTimeout(() => useStore.getState().setDisplayedChord(null), CHORD_HOLD_MS)
+          }
+        }, CHORD_DEBOUNCE_MS)
+      } else {
+        if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null }
+      }
     }
-  }, [chordKeys, lockedKeys.size, chordExplorerOpen, scaleExplorerOpen, noteNaming, accidentals, chordNamingStyle, playbackState])
+    update(useLiveKeys.getState())
+    // Collapse simultaneous chord changes outside the synchronous note path.
+    const off = useLiveKeys.subscribe((live, prev) => {
+      if (queued || live.midiHeldKeys === prev.midiHeldKeys) return
+      queued = true
+      queueMicrotask(() => {
+        queued = false
+        if (!disposed) update(useLiveKeys.getState())
+      })
+    })
+    return () => {
+      disposed = true
+      off()
+      if (debounceRef.current) clearTimeout(debounceRef.current)
+    }
+  }, [showChords, activeKeys, lockedKeys.size, chordExplorerOpen, scaleExplorerOpen, noteNaming, accidentals, chordNamingStyle, playbackState])
 
 
   // isGlissando: true when triggered by a drag-continuation (mouse held down,
@@ -655,6 +840,10 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
   }, [lockedKeys, lockedColors, noteNaming, accidentals, chordNamingStyle, setLockedKeysStore, clearLockedKeys, lightGlissandoKey, chordExplorerOpen, scaleExplorerOpen])
 
   const keyContainerRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const root = keyContainerRef.current
+    if (root) return registerKeys(root, keyRatios, min)
+  }, [keyRatios, min])
   const [keyboardWidth, setKeyboardWidth] = useState(0)
   const [keyHeight, setKeyHeight] = useState(130)
 
@@ -742,12 +931,178 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
     </div>
   )
 
+  // Naming and shortcuts change with settings or range, not with key velocity.
+  const captions = useMemo(() => keys.map(({ midi: pitch }) => {
+    const name = getNoteLabel(pitch, noteNaming, accidentals)
+    return {
+      accessible: t`Play ${name || 'note'}`,
+      shortcut: computerPiano.enabled ? computerPianoLabel(pitch, computerPiano.octave) : undefined,
+      idle: pitch % 12 === 0 && showOctaveLabels ? name : null,
+      played: showNoteNamesOnKeyboard ? noteLabelText(pitch, noteNaming, accidentals, { sa: sargamSa, script: sargamScript }) : null,
+    }
+  }), [keys, noteNaming, accidentals, sargamSa, sargamScript, showOctaveLabels,
+    showNoteNamesOnKeyboard, computerPiano.enabled, computerPiano.layout, computerPiano.octave, computerPiano.shiftLayer])
+
+  // Stable across attacks. Each key receives only its own lighting, labels
+  // and adjacent borders, so a chord doesn't rebuild the whole keyboard.
+  const renderKey = useCallback(({
+    pitch, black, ratio, pulse, color, glowing, locked, finger, suggested, leftActive, rightActive,
+  }: KeyAppearance) => {
+    const keyWidth = keyboardWidth * ratio.width
+    const colorHand = showHandLetters && finger === undefined && keyWidth >= 12 ? getColorHand(color) : null
+    const { accessible, shortcut, idle, played } = captions[pitch - min]
+    const label = color ? played : idle
+    return (
+      <div
+        data-black-key={black ? '' : undefined}
+        data-black-lit={black && color ? '' : undefined}
+        data-android-note={pitch}
+        data-key-glow={glowing || undefined}
+        onMouseDown={e => { if (isAndroidApp || !e.shiftKey || usesLiveScreenKeys(practicing)) return; e.preventDefault(); isMouseDown.current = true; handleKeyClick(pitch) }}
+        onMouseEnter={() => { if (isMouseDown.current && !usesLiveScreenKeys(practicing)) handleKeyClick(pitch, true) }}
+        tabIndex={0}
+        role="button"
+        aria-label={accessible}
+        onKeyDown={e => {
+          if (e.key !== 'Enter' && e.key !== ' ') return
+          e.preventDefault()
+          e.stopPropagation()
+          if (e.repeat) return
+          if (!isAndroidApp && !usesLiveScreenKeys(practicing)) handleKeyClick(pitch)
+          else playFocusedKey(pitch, true)
+        }}
+        onKeyUp={e => {
+          if (e.key !== 'Enter' && e.key !== ' ') return
+          e.preventDefault()
+          e.stopPropagation()
+          playFocusedKey(pitch, false)
+        }}
+        onBlur={() => playFocusedKey(pitch, false)}
+        style={black ? {
+          position: 'absolute', top: 0, cursor: 'pointer', pointerEvents: 'auto', touchAction: 'none',
+          left: `${ratio.x * 100}%`, width: `${ratio.width * 100}%`, height: `${blackKeyHeight * 100}%`,
+          ['--glow-color' as string]: glowing && color ? blackKeyLight(color) : undefined,
+          ['--pressed-key' as string]: color ?? (freePlay ? freePlayColor(freePlayHue(pitch, keyView)) : undefined),
+          // Keep the raised face and its shadow stable across attacks.
+          // Only the non-interactive colour overlay changes on release.
+          background: 'linear-gradient(180deg, #080b10 0%, #252a34 8%, #0c1017 75%, #343b47 90%, #596271 91%, #11151c 95%, #030506 100%)',
+          borderRadius: '0 0 4px 4px',
+          border: '1px solid var(--bg-modal-header)',
+          borderTopWidth: 0,
+          boxShadow: 'inset 1px 0 #ffffff35, inset -2px 0 #0006, 0 2px #02061066, 1px 4px #02061030',
+          ['--black-lit-shadow' as string]: glowing ? 'var(--played-key-shadow)' : color && keyEffects && locked && !practicing
+            ? `inset 1px 0 #ffffff50, inset -1px 0 #06132a50, 0 0 9px 1px color-mix(in srgb, ${color} 55%, transparent)`
+            : undefined,
+          transition: 'none',
+          zIndex: 2,
+        } : {
+          position: 'absolute', top: 0, bottom: 0, zIndex: pulse ? 1 : undefined, left: `${ratio.x * 100}%`, width: `${ratio.width * 100}%`,
+          touchAction: 'none', boxSizing: 'border-box', display: 'flex', flexDirection: 'column',
+          justifyContent: 'flex-end', alignItems: 'center', paddingBottom: 4, cursor: 'pointer',
+          ['--pressed-key' as string]: color ? whiteKeyLight(color) : (freePlay ? freePlayColor(freePlayHue(pitch, keyView)) : undefined),
+          background: color ? 'var(--key-finish) var(--pressed-key)' : 'linear-gradient(180deg, #abb3bf 0%, #e4e9f0 10%, #fafbff 72%, #fff 94%, #b0bac9 96%, #798292 100%)',
+          borderRadius: '0 0 3px 3px',
+          borderRight: !color ? '1px solid var(--key-white-border)' : rightActive ? '1px solid var(--key-active-border)' : '1px solid transparent',
+          borderLeft: color && leftActive ? '1px solid var(--key-active-border)' : 'none',
+          boxShadow: glowing ? 'var(--played-key-shadow)' : color && keyEffects && locked && !practicing
+            ? `inset 1px 0 #ffffff45, inset -1px 0 #06132a30, 0 0 10px 1px color-mix(in srgb, ${color} 55%, transparent)`
+            : 'inset 1px 0 1px #ffffff99, inset -2px 0 3px #17223530, inset 0 3px 5px #10142640',
+          transition: 'none',
+          minWidth: 0,
+        }}
+      >
+        {pulse && <WaitPulse colour={black ? blackKeyLight(pulse) : whiteKeyLight(pulse)} />}
+        {black ? <>
+          {/* ── Hand letter badge — inverted from the white-key version (light
+              square + dark letter, black keys are already dark) so it reads
+              at a glance which key type it's on. Sized off this key's own
+              width (black keys are narrower still — 60% of a white key's
+              share — hence the larger relative percentage here). ── */}
+          {colorHand && (
+            <span style={{
+              position: 'absolute', top: 2, left: '50%', transform: 'translateX(-50%)',
+              width: `clamp(7px, 70%, ${Math.round(11 * labelScale)}px)`, height: `clamp(7px, 70%, ${Math.round(11 * labelScale)}px)`,
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              borderRadius: 2, background: 'var(--text-white)',
+              boxShadow: '0 1px 2px rgba(0,0,0,0.4)',
+              fontSize: Math.round(7 * labelScale), fontWeight: 700, lineHeight: 1,
+              fontFamily: 'var(--font-mono)', color: 'var(--text-near-black)',
+              userSelect: 'none', pointerEvents: 'none',
+            }}>
+              {colorHand}
+            </span>
+          )}
+
+          {finger !== undefined && <FingerCircle finger={finger} black scale={Math.min(labelScale, Math.max(0.6, (keyWidth - 4) / 15))} suggested={suggested} />}
+          {shortcut && <ComputerKeyLabel shortcut={shortcut} />}
+          {!shortcut && keyWidth >= 17 * labelScale && color && showNoteNamesOnKeyboard && noteNaming !== 'hidden' && (
+            <span style={{
+              position: 'absolute', bottom: 3, left: '50%',
+              transform: 'translateX(-50%)',
+              fontSize: Math.round(((chordExplorerOpen || scaleExplorerOpen) ? 8 : 7) * labelScale), fontFamily: 'var(--font-mono)', fontWeight: 700,
+              color: 'var(--key-note-name-color)', pointerEvents: 'none',
+              whiteSpace: 'nowrap', textShadow: '0 1px 2px rgba(0,0,0,0.95)',
+            }}>
+              {played}
+            </span>
+          )}
+        </> : <>
+          {/* ── Hand letter badge — dark square + white letter, sized as a
+              percentage of THIS key's own rendered width (not a fixed px),
+              so it scales correctly whether the keyboard shows 61, 73, or 88
+              keys — key width is inversely tied to key count, not the other
+              way around, so a fixed size risks being oversized on wide keys
+              or cramped on narrow ones. clamp() keeps it within sane bounds
+              either way. Vertically at top:68% (just past the black keys'
+              own height:'65%'), not a top-corner — a corner badge sat
+              directly under the overlapping black key and was half-hidden;
+              this band between the black keys' bottom edge and the note-name
+              label below is always fully exposed white key, on every key. ── */}
+          {colorHand && (
+            <span style={{
+              position: 'absolute', top: '68%', left: '50%', transform: 'translateX(-50%)',
+              width: `clamp(8px, 42%, ${Math.round(13 * labelScale)}px)`, height: `clamp(8px, 42%, ${Math.round(13 * labelScale)}px)`,
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              borderRadius: 2, background: 'var(--text-near-black)',
+              boxShadow: '0 1px 2px rgba(0,0,0,0.4)',
+              fontSize: Math.round(8 * labelScale), fontWeight: 700, lineHeight: 1,
+              fontFamily: 'var(--font-mono)', color: 'var(--text-white)',
+              userSelect: 'none', pointerEvents: 'none',
+            }}>
+              {colorHand}
+            </span>
+          )}
+          {shortcut && <ComputerKeyLabel shortcut={shortcut} />}
+          {!shortcut && label && keyWidth >= 3 + Array.from(label).length * 6 * labelScale && (
+            <span
+              style={{ fontWeight: 600, pointerEvents: 'none', color: color ? 'var(--text-white)' : 'var(--key-label-dim)', fontFamily: 'var(--font-mono)', fontSize: Math.round(((chordExplorerOpen || scaleExplorerOpen) ? 11 : 10) * labelScale) }}>
+              {label}
+            </span>
+          )}
+
+          {finger !== undefined && <FingerCircle finger={finger} black={false} scale={Math.min(labelScale, Math.max(0.6, (keyWidth - 4) / 18))} suggested={suggested} />}
+        </>}
+      </div>
+    )
+  }, [keyboardWidth, showHandLetters, captions, min, showNoteNamesOnKeyboard,
+    noteNaming, practicing, handleKeyClick, freePlay,
+    keyView, keyEffects, labelScale, chordExplorerOpen, scaleExplorerOpen, whiteKeyLight])
+
+  function drawKey(k: typeof keys[number], index: number) {
+    const { midi: pitch, isBlack: black } = k
+    const ratio = keyRatios[pitch - min]
+    if (!ratio || ratio.x >= 1 || ratio.x + ratio.width <= 0) return null
+    return <PianoKey key={pitch} renderKey={renderKey} pitch={pitch} black={black} ratio={ratio}
+      select={selectLighting} locked={lockedKeys.has(pitch)}
+      left={black ? undefined : whiteKeys[index - 1]?.midi}
+      right={black ? undefined : whiteKeys[index + 1]?.midi} />
+  }
   return (
     <div data-tour="keyboard" style={{ display: 'flex', flexDirection: 'column' }}>
       {/* ── Chord bar — hidden in Presentation Mode; fixed 36px so toggling the
           prompter never shifts the row above it ── */}
       {!presentationMode && <InfoStrip/>}
-      {!presentationMode && !focused && info === 'chords' && !practicing && (chordSlot && !chordPrompterOpen ? createPortal(chordName, chordSlot) : <div data-keyboard-header style={{
+      {showChords && (chordSlot && !chordPrompterOpen ? createPortal(chordName, chordSlot) : <div data-keyboard-header style={{
         height: 36,
         background: 'var(--bg-modal-header)',
         borderTop: '1px solid var(--border)',
@@ -994,226 +1349,13 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
       >
         {/* White keys — placed by the shared key layout (not a flex row), so
             they glide with the piano roll's lanes when the size changes */}
-        <div style={{ position: 'absolute', inset: 0, zIndex: 0 }}>
-          {whiteKeys.map((k, i) => {
-            const ratio = keyRatios[k.midi - min]
-            if (!ratio || ratio.x >= 1 || ratio.x + ratio.width <= 0) return null
-            const pulse = heldColors.has(k.midi) ? undefined : waitPulse.get(k.midi)
-            const color = pulse ? null : getColor(k.midi)
-            const glowing = !!color && keyGlow(k.midi)
-            const keyWidth = keyboardWidth * ratio.width
-            const colorHand = showHandLetters && !keyFingers.has(k.midi) && keyWidth >= 12 ? getColorHand(color) : null
-            const locked = lockedKeys.has(k.midi)
-            const isC = k.midi % 12 === 0
-            const label = color
-              ? (showNoteNamesOnKeyboard ? (noteLabelText(k.midi, noteNaming, accidentals, { sa: sargamSa, script: sargamScript }) || null) : null)
-              : (isC && showOctaveLabels ? getNoteLabel(k.midi, noteNaming, accidentals) : null)
-            const shortcut = computerPiano.enabled ? computerPianoLabel(k.midi, computerPiano.octave) : undefined
-            return (
-              <div
-                key={k.midi}
-                // preventDefault suppresses the browser's implicit "focus this
-                // element" default action for mouse clicks specifically —
-                // keyboard Tab-navigation (and its focus-visible amber ring)
-                // is untouched. Without this, clicking a key (e.g. the 3rd
-                // Shift+click that completes a locked chord) leaves real DOM
-                // focus sitting on that key; when Lock-a-Chord's focus trap
-                // later restores focus on close, it reactivates that same
-                // key, and the app-wide `[tabindex]:focus-visible` amber
-                // outline rule (index.css) then renders as a border stuck on
-                // that key indefinitely — see docs/superpowers/specs
-                // (2026-08-20) for the real repro. ─────────────────────────
-                data-android-note={k.midi}
-                data-key-glow={glowing || undefined}
-                onMouseDown={e => { if (isAndroidApp || !e.shiftKey || usesLiveScreenKeys(practicing)) return; e.preventDefault(); isMouseDown.current = true; handleKeyClick(k.midi) }}
-                onMouseEnter={() => { if (isMouseDown.current && !usesLiveScreenKeys(practicing)) handleKeyClick(k.midi, true) }}
-                tabIndex={0}
-                role="button"
-                aria-label={t`Play ${getNoteLabel(k.midi, noteNaming, accidentals) || 'note'}`}
-                onKeyDown={e => {
-                  if (e.key !== 'Enter' && e.key !== ' ') return
-                  e.preventDefault()
-                  e.stopPropagation()
-                  if (e.repeat) return
-                  if (!isAndroidApp && !usesLiveScreenKeys(practicing)) handleKeyClick(k.midi)
-                  else playFocusedKey(k.midi, true)
-                }}
-                onKeyUp={e => {
-                  if (e.key !== 'Enter' && e.key !== ' ') return
-                  e.preventDefault()
-                  e.stopPropagation()
-                  playFocusedKey(k.midi, false)
-                }}
-                onBlur={() => playFocusedKey(k.midi, false)}
-                style={{
-                  position: 'absolute', top: 0, bottom: 0, zIndex: pulse ? 1 : undefined, left: `${ratio.x * 100}%`, width: `${ratio.width * 100}%`,
-                  touchAction: 'none', boxSizing: 'border-box', display: 'flex', flexDirection: 'column',
-                  justifyContent: 'flex-end', alignItems: 'center', paddingBottom: 4, cursor: 'pointer',
-                  ['--pressed-key' as string]: color ? whiteKeyLight(color) : (freePlay ? freePlayColor(freePlayHue(k.midi, keyView)) : undefined),
-                  background: color ? 'var(--key-finish) var(--pressed-key)' : 'linear-gradient(180deg, #abb3bf 0%, #e4e9f0 10%, #fafbff 72%, #fff 94%, #b0bac9 96%, #798292 100%)',
-                  borderRadius: '0 0 3px 3px',
-                  borderRight: !color ? '1px solid var(--key-white-border)' : allActiveKeys.has(whiteKeys[i + 1]?.midi) ? '1px solid var(--key-active-border)' : '1px solid transparent',
-                  borderLeft: color && allActiveKeys.has(whiteKeys[i - 1]?.midi) ? '1px solid var(--key-active-border)' : 'none',
-                  boxShadow: glowing ? 'var(--played-key-shadow)' : color && keyEffects && locked && !practicing
-                    ? `inset 1px 0 #ffffff45, inset -1px 0 #06132a30, 0 0 10px 1px color-mix(in srgb, ${color} 55%, transparent)`
-                    : 'inset 1px 0 1px #ffffff99, inset -2px 0 3px #17223530, inset 0 3px 5px #10142640',
-                  transition: 'none',
-                  minWidth: 0,
-                  }}
-              >
-                {/* ── Hand letter badge — dark square + white letter, sized as a
-                    percentage of THIS key's own rendered width (not a fixed px),
-                    so it scales correctly whether the keyboard shows 61, 73, or 88
-                    keys — key width is inversely tied to key count, not the other
-                    way around, so a fixed size risks being oversized on wide keys
-                    or cramped on narrow ones. clamp() keeps it within sane bounds
-                    either way. Vertically at top:68% (just past the black keys'
-                    own height:'65%'), not a top-corner — a corner badge sat
-                    directly under the overlapping black key and was half-hidden;
-                    this band between the black keys' bottom edge and the note-name
-                    label below is always fully exposed white key, on every key. ── */}
-                {colorHand && (
-                  <span style={{
-                    position: 'absolute', top: '68%', left: '50%', transform: 'translateX(-50%)',
-                    width: `clamp(8px, 42%, ${Math.round(13 * labelScale)}px)`, height: `clamp(8px, 42%, ${Math.round(13 * labelScale)}px)`,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    borderRadius: 2, background: 'var(--text-near-black)',
-                    boxShadow: '0 1px 2px rgba(0,0,0,0.4)',
-                    fontSize: Math.round(8 * labelScale), fontWeight: 700, lineHeight: 1,
-                    fontFamily: 'var(--font-mono)', color: 'var(--text-white)',
-                    userSelect: 'none', pointerEvents: 'none',
-                  }}>
-                    {colorHand}
-                  </span>
-                )}
-                {shortcut && <ComputerKeyLabel shortcut={shortcut} />}
-                {!shortcut && label && keyWidth >= 3 + Array.from(label).length * 6 * labelScale && (
-                  <span
-                    style={{ fontWeight: 600, pointerEvents: 'none', color: color ? 'var(--text-white)' : 'var(--key-label-dim)', fontFamily: 'var(--font-mono)', fontSize: Math.round(((chordExplorerOpen || scaleExplorerOpen) ? 11 : 10) * labelScale) }}>
-                    {label}
-                  </span>
-                )}
-                {pulse && <WaitPulse colour={whiteKeyLight(pulse)} />}
-                {keyFingers.has(k.midi) && <FingerCircle finger={keyFingers.get(k.midi)!} black={false} scale={Math.min(labelScale, Math.max(0.6, (keyWidth - 4) / 18))} suggested={keyFingersSuggested.has(k.midi)} />}
-              </div>
-            )
-          })}
+        <div data-white-key-row style={{ position: 'absolute', inset: 0, zIndex: 0 }}>
+          {whiteKeys.map(drawKey)}
         </div>
-
-        {/* Black keys */}
-        <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 2 }}>
-          {keys.filter(k => k.isBlack).map((k) => {
-            // ── Positions come from the same buildKeyLayoutRatios as PianoRoll ──
-            const ratio = keyRatios[k.midi - min]
-            if (!ratio || ratio.x >= 1 || ratio.x + ratio.width <= 0) return null
-            const leftPct  = ratio.x * 100
-            const widthPct = ratio.width * 100
-            const pulse = heldColors.has(k.midi) ? undefined : waitPulse.get(k.midi)
-            const color = pulse ? null : getColor(k.midi)
-            const glowing = !!color && keyGlow(k.midi)
-            const keyWidth = keyboardWidth * ratio.width
-            const colorHand = showHandLetters && !keyFingers.has(k.midi) && keyWidth >= 12 ? getColorHand(color) : null
-            const locked = lockedKeys.has(k.midi)
-            const shortcut = computerPiano.enabled ? computerPianoLabel(k.midi, computerPiano.octave) : undefined
-            return (
-              <div
-                key={k.midi}
-                // preventDefault suppresses the browser's implicit "focus this
-                // element" default action for mouse clicks specifically —
-                // keyboard Tab-navigation (and its focus-visible amber ring)
-                // is untouched. Without this, clicking a key (e.g. the 3rd
-                // Shift+click that completes a locked chord) leaves real DOM
-                // focus sitting on that key; when Lock-a-Chord's focus trap
-                // later restores focus on close, it reactivates that same
-                // key, and the app-wide `[tabindex]:focus-visible` amber
-                // outline rule (index.css) then renders as a border stuck on
-                // that key indefinitely — see docs/superpowers/specs
-                // (2026-08-20) for the real repro. ─────────────────────────
-                data-black-key=""
-                data-android-note={k.midi}
-                data-key-glow={glowing || undefined}
-                onMouseDown={e => { if (isAndroidApp || !e.shiftKey || usesLiveScreenKeys(practicing)) return; e.preventDefault(); isMouseDown.current = true; handleKeyClick(k.midi) }}
-                onMouseEnter={() => { if (isMouseDown.current && !usesLiveScreenKeys(practicing)) handleKeyClick(k.midi, true) }}
-                tabIndex={0}
-                role="button"
-                aria-label={t`Play ${getNoteLabel(k.midi, noteNaming, accidentals) || 'note'}`}
-                onKeyDown={e => {
-                  if (e.key !== 'Enter' && e.key !== ' ') return
-                  e.preventDefault()
-                  e.stopPropagation()
-                  if (e.repeat) return
-                  if (!isAndroidApp && !usesLiveScreenKeys(practicing)) handleKeyClick(k.midi)
-                  else playFocusedKey(k.midi, true)
-                }}
-                onKeyUp={e => {
-                  if (e.key !== 'Enter' && e.key !== ' ') return
-                  e.preventDefault()
-                  e.stopPropagation()
-                  playFocusedKey(k.midi, false)
-                }}
-                onBlur={() => playFocusedKey(k.midi, false)}
-                style={{
-                  position: 'absolute', top: 0, cursor: 'pointer', pointerEvents: 'auto', touchAction: 'none',
-                  left: `${leftPct}%`, width: `${widthPct}%`, height: '65%',
-                  ['--glow-color' as string]: glowing && color ? blackKeyLight(color) : undefined,
-                  ['--pressed-key' as string]: color ?? (freePlay ? freePlayColor(freePlayHue(k.midi, keyView)) : undefined),
-                  background: color ? 'var(--key-finish) var(--pressed-key)' : 'linear-gradient(180deg, #080b10 0%, #252a34 8%, #0c1017 75%, #343b47 90%, #596271 91%, #11151c 95%, #030506 100%)',
-                  borderRadius: '0 0 4px 4px',
-                  // Longhand per side (not `border` shorthand + `borderTop`
-                  // override) — mixing them made React warn "conflicting
-                  // style property" on every re-render, and this element
-                  // re-renders on every key-light color change during
-                  // playback, so that warning (and its cost — DevTools
-                  // formats a full stack trace per occurrence) fired
-                  // continuously while a file played.
-                  borderLeft:   color ? '1px solid var(--key-black-active-border)' : '1px solid var(--bg-modal-header)',
-                  borderRight:  color ? '1px solid var(--key-black-active-border)' : '1px solid var(--bg-modal-header)',
-                  borderBottom: color ? '1px solid var(--key-black-active-border)' : '1px solid var(--bg-modal-header)',
-                  borderTop: 'none',
-                  boxShadow: glowing ? 'var(--played-key-shadow)' : color && keyEffects && locked && !practicing
-                    ? `inset 1px 0 #ffffff50, inset -1px 0 #06132a50, 0 0 9px 1px color-mix(in srgb, ${color} 55%, transparent)`
-                    : 'inset 1px 0 1px #ffffff52, inset -2px 0 2px #000b, 1px 4px 4px #02061099',
-                  transition: 'none',
-                  zIndex: 2,
-                }}
-              >
-                {/* ── Hand letter badge — inverted from the white-key version (light
-                    square + dark letter, black keys are already dark) so it reads
-                    at a glance which key type it's on. Sized off this key's own
-                    width (black keys are narrower still — 60% of a white key's
-                    share — hence the larger relative percentage here). ── */}
-                {colorHand && (
-                  <span style={{
-                    position: 'absolute', top: 2, left: '50%', transform: 'translateX(-50%)',
-                    width: `clamp(7px, 70%, ${Math.round(11 * labelScale)}px)`, height: `clamp(7px, 70%, ${Math.round(11 * labelScale)}px)`,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    borderRadius: 2, background: 'var(--text-white)',
-                    boxShadow: '0 1px 2px rgba(0,0,0,0.4)',
-                    fontSize: Math.round(7 * labelScale), fontWeight: 700, lineHeight: 1,
-                    fontFamily: 'var(--font-mono)', color: 'var(--text-near-black)',
-                    userSelect: 'none', pointerEvents: 'none',
-                  }}>
-                    {colorHand}
-                  </span>
-                )}
-                {pulse && <WaitPulse colour={blackKeyLight(pulse)} />}
-                {keyFingers.has(k.midi) && <FingerCircle finger={keyFingers.get(k.midi)!} black scale={Math.min(labelScale, Math.max(0.6, (keyWidth - 4) / 15))} suggested={keyFingersSuggested.has(k.midi)} />}
-                {shortcut && <ComputerKeyLabel shortcut={shortcut} />}
-                {!shortcut && keyWidth >= 17 * labelScale && color && showNoteNamesOnKeyboard && noteNaming !== 'hidden' && (
-                  <span style={{
-                    position: 'absolute', bottom: 3, left: '50%',
-                    transform: 'translateX(-50%)',
-                    fontSize: Math.round(((chordExplorerOpen || scaleExplorerOpen) ? 8 : 7) * labelScale), fontFamily: 'var(--font-mono)', fontWeight: 700,
-                    color: 'var(--key-note-name-color)', pointerEvents: 'none',
-                    whiteSpace: 'nowrap', textShadow: '0 1px 2px rgba(0,0,0,0.95)',
-                  }}>
-                    {noteLabelText(k.midi, noteNaming, accidentals, { sa: sargamSa, script: sargamScript })}
-                  </span>
-                )}
-              </div>
-            )
-          })}
+        <div data-black-key-row style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 2 }}>
+          {blackKeys.map(drawKey)}
         </div>
+        <KeyboardGlow select={selectLighting} />
       </div>
 
       {chordCtxMenu && (
@@ -1232,11 +1374,11 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
 
 // ── A key the song waits for: its note's colour on the roll, slowly coming and
 // going (all the notes of a chord together), until you play it (practice mode)
-function WaitPulse({ colour }: { colour: string }) {
+const WaitPulse = React.memo(function WaitPulse({ colour }: { colour: string }) {
   return <span aria-hidden className="praxiano-wait-pulse" style={{ color: colour }} />
-}
+})
 
-function ComputerKeyLabel({ shortcut }: { shortcut: string }) {
+const ComputerKeyLabel = React.memo(function ComputerKeyLabel({ shortcut }: { shortcut: string }) {
   return (
     <span aria-hidden="true" style={{
       position: 'absolute', bottom: 3, left: '50%', transform: 'translateX(-50%)',
@@ -1247,4 +1389,4 @@ function ComputerKeyLabel({ shortcut }: { shortcut: string }) {
       {shortcut}
     </span>
   )
-}
+})

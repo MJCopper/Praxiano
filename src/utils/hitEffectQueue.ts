@@ -6,6 +6,7 @@ import { handPaletteVersion } from './handPalette'
 export interface HitEffectEvent {
   midi: number
   color: string
+  velocity?: number
   matchedTime?: number
 }
 
@@ -71,12 +72,12 @@ export function setPracticeHitEffectMode(active: boolean): void {
   _queue = []
 }
 
-export function pushHitEffect(midi: number, color: string, matchedPractice = false, matchedTime?: number): void {
+export function pushHitEffect(midi: number, color: string, matchedPractice = false, matchedTime?: number, velocity?: number): void {
   if (!listeners.size || _queue.length >= MAX_PENDING_EFFECTS || !useStore.getState().hitEffectsEnabled) return
   // Playback, previews and ungraded key lights can generate effects in
   // standard playback. While practising, only a matcher hit can do so.
   if (practiceEffects !== matchedPractice) return
-  _queue.push({ midi, color: resolveCssColor(color), matchedTime })
+  _queue.push({ midi, color: resolveCssColor(color), matchedTime, velocity })
   if (_queue.length === 1) for (const listener of listeners) listener()
 }
 

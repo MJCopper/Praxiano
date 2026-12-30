@@ -443,3 +443,137 @@
 .studio-font > small { margin: 0; }
 .studio-fonts .studio-import { border-style: dashed; }
 .studio-fonts [role=alert], .studio-routing [role=alert] { color: var(--status-error); }
+
+/* Size controls to the available card width, including search results. */
+.visual-effects {
+  margin-top: 12px;
+}
+.visual-info {
+  display: grid;
+  gap: 10px;
+}
+.visual-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 10px 14px;
+  align-items: end;
+}
+.visual-options .pf-staff {
+  grid-column: 1 / -1;
+  max-height: 180px;
+}
+.visual-field,
+.visual-toggle,
+.visual-detail,
+.visual-hint {
+  min-width: 0;
+  font: 500 12px/1.4 var(--font-ui);
+  color: var(--text-default);
+}
+.visual-field {
+  display: grid;
+  gap: 5px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.visual-field select,
+.visual-color button {
+  min-width: 0;
+  min-height: var(--setting-height);
+  padding: 4px 9px;
+  border: 1px solid var(--border2);
+  border-radius: 8px;
+  background: var(--bg-modal);
+  font: inherit;
+  color: var(--text-active);
+  cursor: pointer;
+}
+.visual-field select:is(:hover, :focus-visible),
+.visual-color button:hover {
+  border-color: var(--accent-amber-strong);
+}
+.visual-toggle,
+.visual-detail,
+.visual-slider > div,
+.visual-color {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.visual-toggle {
+  cursor: pointer;
+}
+.visual-detail,
+.visual-hint {
+  color: var(--text-muted);
+}
+.visual-detail {
+  flex-wrap: wrap;
+  margin: 8px 0 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border2);
+}
+.visual-detail > span {
+  flex: 1 1 180px;
+}
+.visual-color {
+  margin-left: auto;
+}
+.visual-color button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--setting-height);
+}
+.visual-slider {
+  gap: 0;
+}
+.visual-slider span {
+  color: var(--text-amber);
+  font-variant-numeric: tabular-nums;
+}
+.visual-slider input {
+  display: block;
+  margin: 0;
+  min-height: var(--setting-height);
+}
+.visual-quality {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.visual-quality .settings-option {
+  flex-basis: 112px !important;
+}
+
+.sync-storage {
+  border-top: 1px solid var(--border2);
+  padding-top: 8px;
+  color: var(--text-muted);
+  font: 12px/1.5 var(--font-ui);
+}
+.sync-storage table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 8px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-default);
+}
+.sync-storage :is(th, td) {
+  text-align: right;
+  padding: 6px 4px;
+  overflow-wrap: anywhere;
+}
+.sync-storage th:first-child {
+  text-align: left;
+}
+.sync-storage tbody th {
+  font-weight: 400;
+}
+.sync-storage thead {
+  color: var(--text-amber);
+}
+.sync-storage tbody tr {
+  border-top: 1px solid var(--border2);
+}

@@ -148,10 +148,9 @@ export function QueueButton({ practice = false }: { practice?: boolean } = {}) {
   const allCount = useStore(s => s.queue.paths.length)
   const count = practice ? shownCount : allCount
   // the open song is the queue's current one (opened from the queue, or Alt + ↓ / ↑)
-  const queued = useStore(s => {
-    const cur = s.queue.paths[s.queue.index]
-    return !!cur && norm(cur) === norm((s.midi as any)?._filePath as string | undefined)
-  })
+  const currentPath = useStore(s => s.queue.paths[s.queue.index])
+  const songPath = useStore(s => s.midi?._filePath)
+  const queued = useMemo(() => !!currentPath && norm(currentPath) === norm(songPath), [currentPath, songPath])
   const [open, setOpen] = useState<{ x: number; y: number } | null>(null)
   const [dragOver, setDragOver] = useState(false)
   const [card, setCard] = useState(false)

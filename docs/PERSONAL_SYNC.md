@@ -7,9 +7,11 @@ Start the [personal server](SERVER.md) and keep your token private. Sync starts 
 3. Choose **Preview** to check matches and transfers. Choose **Connect and sync** when ready.
 4. Use the same address and token on your other device. Wait for the first download to finish.
 
+**Stored items** compares this device with the server across all folders. Choose **Preview** to refresh the server totals without transferring files. A dash means the count is unavailable. Totals can differ when you sync one folder or use **Progress only**.
+
 **Progress only** updates songs already matched on both devices. Android can wait for Wi-Fi before transferring MIDI files. Favourites, tags, tempo corrections, lesson grades, checkpoints, scored takes and exercise results travel with your progress. Audio devices, keyboard settings, PDFs and note replay recordings stay local.
 
-You can practise offline. While Praxiano is open and visible, changes sync three seconds after the last edit or save. Praxiano checks for remote changes every minute when idle. Playback interrupts transfers. Pause or stop playing to let them resume.
+You can practise offline. While Praxiano is open and visible, changes sync three seconds after the last edit or save. Praxiano checks for remote changes every minute when idle. Playback and active Wait practice interrupt automatic transfers. Pause or stop practising to let them resume.
 
 The cloud icon opens **Settings → Sync** and shows pending changes, transfers, offline status and errors. Failed connections retry after 5, 10, 20 and 40 seconds, then once a minute. After an authentication error, check the token and choose **Sync now**.
 

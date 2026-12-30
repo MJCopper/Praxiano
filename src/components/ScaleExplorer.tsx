@@ -1,3 +1,4 @@
+import { useLiveKeys } from '../store/liveKeys'
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, type CSSProperties } from 'react'
 import { Chord, Note } from 'tonal'
 import { RotateCcw, Play, Square, ArrowUpRight, ToggleLeft, ToggleRight } from 'lucide-react'
@@ -362,7 +363,6 @@ export default function ScaleExplorer() {
   const setAccidentals = useStore(s => s.setAccidentals)
   const explorerOctave = useStore(s => s.explorerOctave)
   const starmapEnabled = useStore(s => s.starmapEnabled)
-  const midiHeldKeys = useStore(s => s.midiHeldKeys)
 
   // ── Window position — where you last dragged it, else centred on the window
   // with its bottom edge just above the keyboard's chord display row. Read each
@@ -392,6 +392,8 @@ export default function ScaleExplorer() {
   // Starmap is on. Kept for the session (closing the explorer keeps it). ──
   const [starmapView, setStarmapView] = useState(false)
   const showStarmap = starmapEnabled && starmapView
+  const watchKeys = showStarmap && scaleExplorerOpen && !scaleExplorerMinimized
+  const midiHeldKeys = useLiveKeys(s => watchKeys ? s.midiHeldKeys : null)
   // ── Starmap ring order: by semitone (default) or by fifths ───────────────
   const [ringLayout, setRingLayout] = useState<RingLayout>('chromatic')
 
@@ -448,7 +450,7 @@ export default function ScaleExplorer() {
   // through its first two notes. ──────────────────────────────────────────
   const [heldChord, setHeldChord] = useState<LitChord | null>(null)
   useEffect(() => {
-    if (!showStarmap) { setHeldChord(null); return }
+    if (!midiHeldKeys) { setHeldChord(null); return }
     const id = setTimeout(() => {
       const pcs = new Set(Array.from(midiHeldKeys, m => m % 12))
       if (pcs.size < STAR_MIN_NOTES || pcs.size > STAR_MAX_NOTES) { setHeldChord(null); return }
@@ -458,7 +460,7 @@ export default function ScaleExplorer() {
       setHeldChord({ pcs: Array.from(pcs), rootPc: found?.rootPitchClass ?? lowest, name })
     }, 40)
     return () => clearTimeout(id)
-  }, [midiHeldKeys, showStarmap, displayNaming, accidentals, chordNamingStyle])
+  }, [midiHeldKeys, displayNaming, accidentals, chordNamingStyle])
 
   // ── Your keyboard: hold three or more notes and the info row names the chord
   // and lists the scales it fits, most likely first; click one to choose that

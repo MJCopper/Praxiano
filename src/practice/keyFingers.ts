@@ -1,8 +1,9 @@
+import { GuideWindow } from './guideWindow'
 import { foldRange, foldIntoRange } from '../utils/keyView'
 import { create } from 'zustand'
 import { useStore } from '../store'
 import { usePractice, practisedHand } from './practiceMode'
-import { currentMatcher, useWaiting } from './listen'
+import { refreshGuide, currentMatcher, useListen, useWaiting } from './listen'
 import { FINGER_VERSION } from '../utils/fingering'
 import { shownFinger, useFingerHints } from './fingerHints'
 
@@ -16,8 +17,8 @@ import { shownFinger, useFingerHints } from './fingerHints'
 export const useKeyFingers = create<{ fingers: Map<number, number>; suggested: Set<number> }>(() => ({ fingers: new Map(), suggested: new Set() }))
 
 interface Fingered { midi: number; time: number; end: number; finger: number; hand: 'L' | 'R'; suggested: boolean }
-let cache: { midi: unknown; tracks: unknown; version: number; hints: number; notes: Fingered[]; longest: number } | null = null
-let lastKey = ''
+let cache: { midi: unknown; tracks: unknown; version: number; hints: number; notes: Fingered[]; window: GuideWindow } | null = null
+let nextChange = Infinity
 
 function song() {
   const s = useStore.getState()
@@ -32,12 +33,19 @@ function song() {
     }
   }
   notes.sort((a, b) => a.time - b.time)
-  cache = { midi: s.midi, tracks: s.tracks, version: FINGER_VERSION.n, hints, notes, longest: notes.reduce((m, n) => Math.max(m, n.end - n.time), 0) }
+  cache = { midi: s.midi, tracks: s.tracks, version: FINGER_VERSION.n, hints, notes, window: new GuideWindow(notes.length, i => notes[i].time - .03, i => notes[i].end - .001) }
   return cache
 }
 
-function update() {
+function update() { refreshGuide(refresh) }
+function refresh() {
   const s = useStore.getState(), p = usePractice.getState(), w = useWaiting.getState()
+  nextChange = Infinity
+  const previous = useKeyFingers.getState()
+  if (!p.active || !s.midi) {
+    cache = null
+    if (!previous.fingers.size) return
+  }
   const fingers = new Map<number, number>()
   const suggested = new Set<number>()
   if (p.active && s.practiceFingering && !(p.fadeFingers && p.lesson?.streak) && s.midi) {
@@ -56,31 +64,41 @@ function update() {
       const t = s.currentTime
       const range = foldRange(s)
       const hand = practisedHand()   // practising one hand: only its fingers (the other plays along)
-      // from the first note that could still be sounding
-      let lo = 0, hi = c.notes.length
-      while (lo < hi) { const m = (lo + hi) >> 1; if (c.notes[m].time < t - c.longest - 0.05) lo = m + 1; else hi = m }
-      for (let i = lo; i < c.notes.length && c.notes[i].time <= t + 0.03; i++) {
+      for (const i of c.window.at(t)) {
         const n = c.notes[i]
         if (hand !== 'B' && n.hand !== hand) continue
-        if (n.end > t + 0.001) {
-          const written = n.midi + shift
-          const key = range ? foldIntoRange(written, range.min, range.max) : written
-          fingers.set(key, n.finger)
-          if (n.suggested) suggested.add(key); else suggested.delete(key)
-        }
+        const written = n.midi + shift
+        const key = range ? foldIntoRange(written, range.min, range.max) : written
+        fingers.set(key, n.finger)
+        if (n.suggested) suggested.add(key)
+        else suggested.delete(key)
       }
+      nextChange = c.window.next
     }
   }
-  const key = [...fingers].join() + '|' + [...suggested].join()
-  if (key === lastKey) return
-  lastKey = key
+  if (previous.fingers.size === fingers.size && previous.suggested.size === suggested.size) {
+    let same = true
+    for (const [key, finger] of fingers) {
+      if (previous.fingers.get(key) !== finger || previous.suggested.has(key) !== suggested.has(key)) {
+        same = false
+        break
+      }
+    }
+    if (same) return
+  }
   useKeyFingers.setState({ fingers, suggested })
 }
 
 useStore.subscribe((s, prev) => {
-  if (s.currentTime !== prev.currentTime || s.midi !== prev.midi || s.tracks !== prev.tracks || s.detectedKey !== prev.detectedKey
-    || s.keyView !== prev.keyView || s.practiceFingering !== prev.practiceFingering) update()
+  if (!usePractice.getState().active) return
+  const crossed = s.currentTime !== prev.currentTime && !useWaiting.getState().holding &&
+    (s.currentTime < prev.currentTime || s.currentTime >= nextChange)
+  if (crossed || s.midi !== prev.midi || s.tracks !== prev.tracks || s.detectedKey !== prev.detectedKey ||
+      s.keyboardSize !== prev.keyboardSize || s.keyboardOctave !== prev.keyboardOctave ||
+      s.practiceAutoLeftHand !== prev.practiceAutoLeftHand || s.keyView !== prev.keyView ||
+      s.practiceFingering !== prev.practiceFingering) update()
 })
-usePractice.subscribe((p, prev) => { if (p.fadeFingers !== prev.fadeFingers || p.lesson?.streak !== prev.lesson?.streak || p.active !== prev.active || p.hand !== prev.hand || p.way !== prev.way) update() })
+usePractice.subscribe((p, prev) => { if (p.fadeFingers !== prev.fadeFingers || p.lesson?.streak !== prev.lesson?.streak || p.active !== prev.active || p.guidedHand !== prev.guidedHand || p.onlyHand !== prev.onlyHand || p.hand !== prev.hand || p.way !== prev.way) update() })
 useWaiting.subscribe(update)
+useListen.subscribe(() => { if (useWaiting.getState().holding) update() })
 useFingerHints.subscribe(update)

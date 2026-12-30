@@ -1,3 +1,4 @@
+import { base64ToBytes as fromBase64, bytesToBase64 as toBase64 } from '../utils/base64'
 // ── Rebuild the open song's piano part and save it as a new lesson version ───
 // The arranger (arrangeSong.ts) on the open song, saved the way Prepare saves
 // (main.ts › noteEditor:save, a new _PRAXIANO_vN beside the song), then opened in
@@ -11,8 +12,6 @@ import type { Arrangement, ArrangeMode } from './arranger'
 import { parseMidiBuffer } from '../utils/midiParser'
 import { detectKeyFromTracks, parseKeySignature } from '../utils/keyDetection'
 
-const toBase64 = (u8: Uint8Array) => { let s = ''; for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]); return btoa(s) }
-const fromBase64 = (b64: string) => { const b = atob(b64), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u }
 
 /** `choices`: the Lesson arranger's step 1 (sounds fixed, tracks left out, sources chosen) */
 export async function rebuildAndSave(mode: ArrangeMode, choices: ArrangeChoices = {}): Promise<{ ok: true; arrangement: Arrangement } | { ok: false; why: 'no-song' | 'no-notes' | 'save' }> {

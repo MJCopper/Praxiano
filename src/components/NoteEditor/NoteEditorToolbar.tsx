@@ -1,3 +1,4 @@
+import { selectTracks } from '../../store/selectTracks'
 import { useEffect, useState, useReducer, useRef, useCallback, useMemo } from 'react'
 import { PenLine, SquareDashed, CircleDashed, Hand, WholeWord, Numbers, Music4, Save, Magnet, Undo2 } from 'lucide-react'
 import { usePracticeAway, awayFromPractice, backToPractice } from '../../practice/editRoundTrip'
@@ -31,6 +32,8 @@ const QUANT_LABELS: Record<number, string> = { 4: '1/4', 8: '1/8', 16: '1/16', 3
 // ── NoteEditorToolbar ─────────────────────────────────────────────────────────
 // Floating draggable toolbar — appears when noteEditorActive is true.
 // Reads/writes NES.* directly; subscribes to NES.onHistoryChange for re-renders.
+const selectSignature = selectTracks(tracks => tracks.map(t => `${t.index}:${t.group ?? ''}:${t.isDrum}`).join('|'))
+
 export default function NoteEditorToolbar() {
   const noteEditorActive        = useStore(s => s.noteEditorActive)
   const setNoteEditorActive     = useStore(s => s.setNoteEditorActive)
@@ -44,7 +47,7 @@ export default function NoteEditorToolbar() {
   // ── Display-relevant signature, not the live `tracks` array — same root
   // cause as TrackPanel.tsx/etc: the only read below (line ~402) is group/
   // isDrum, but every fader/pan/chorus/reverb drag replaced the whole array.
-  const trackSignature = useStore(s => s.tracks.map(t => `${t.index}:${t.group ?? ''}:${t.isDrum}`).join('|'))
+  const trackSignature = useStore(selectSignature)
   const tracks                  = useMemo(() => useStore.getState().tracks, [trackSignature])
   const velocityPanelOpen       = useStore(s => s.velocityPanelOpen)
   const setVelocityPanelOpen    = useStore(s => s.setVelocityPanelOpen)

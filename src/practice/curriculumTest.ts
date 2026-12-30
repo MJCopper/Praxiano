@@ -85,6 +85,11 @@ export async function runCurriculumTest() {
   const change = compareRepair({ ...k, at: 3000, bars: [[2, 4, 0, 0, 0, 0]] }, [k], 2, 2000)
   assert.equal(change?.before, 1)
   assert.equal(change?.now, 0)
+  const prior = compareRepair({ ...k, at: 3000 }, [
+    { ...k, at: 1500, bars: [[2, 2, 2, 0, 0, 0]] }, k,
+    { ...k, at: 1800, bars: [[2, 8, 0, 0, 0, 0]] },
+  ], 2, 2000)
+  assert.equal(prior?.before, 2)
   const p = progress([k, { ...k, at: 2000 }], 3, defaults)
   assert.equal(p.passes, 2)
   assert.equal(p.weak?.bar, 2)
@@ -110,6 +115,11 @@ export async function runCurriculumTest() {
     recommend([{ ...a, edit: { favorite: true } }], range, defaults, 3, stars)[0].reason,
     'favorite',
   )
+  const many = Array.from({length: 80}, (_, n) => item('Artist - Piece ' + (80 - n) + ' - Easy'))
+  const full = recommend(many, range, defaults, 3)
+  assert.equal(full.length, many.length)
+  for (const limit of [0, 1, 6, 32, 50])
+    assert.deepEqual(recommend(many, range, defaults, 3, undefined, limit), full.slice(0, limit))
   const single = { ...k, hand: 'R' as const }
   assert(qualifies(single, 2, defaults))
   assert(!qualifies(single, 3, defaults))
@@ -164,16 +174,22 @@ export async function runCurriculumTest() {
     )
     assert.equal((await read())[0].progress.count, 2)
     assert.equal((await courseYear(1970, query)).songs, 1)
+    // Cross both page boundaries with identical timestamps.
+    batch(saveSongHistory(b.path, {
+      v: 1, sessions: [{ id: 2, takes: Array.from({ length: 501 }, (_, i) =>
+        ({ ...k, at: 100002000, blockId: 'block-' + i })) }],
+    }, exact ? { key: b.path } : {}))
     for (let j = 0; j < 502; j++)
       db.prepare('INSERT INTO training_attempts VALUES(?,?,?,?)').run(
-        String(j),
-        100000000 + j,
+        String(j).padStart(3, '0'),
+        100000000,
         'pitch',
-        JSON.stringify({ at: 100000000 + j, exercise: 'pitch', clean: j > 496, blockId: 'a' }),
+        JSON.stringify({ at: 100000000, exercise: 'pitch', clean: j > 496, blockId: 'a' }),
       )
     const summary = await courseYear(1970, query)
     assert.equal(summary.attempts, 502)
-    assert.equal(summary.blocks, 1)
+    assert.equal(summary.blocks, 502)
+    assert.equal(summary.songs, 2)
     assert.deepEqual(summary.improving, ['pitch'])
     await catalogue(
       { paths: [], write: [{ ...a, analysis: { ...analysis, revision: 'new' } }] },

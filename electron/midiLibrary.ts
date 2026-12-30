@@ -4,8 +4,8 @@ import { basename, dirname, extname, join, relative, resolve, isAbsolute, sep } 
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { scanMidiFolder } from './libraryScan'
 import { songKey } from '../src/utils/songIdentity'
-import { insertIndexedSong, moveIndexedSong, songPathKey, statement, type SqlStatement } from '../src/practice/historySql'
-import { addFolder, fileInfo, insertBlob, listMidi, midiLibrarySchema, moveFile, pruneBlob, putFile, supportedSong } from '../src/practice/midiLibrarySql'
+import { insertIndexedSong, moveIndexedSong, songPathKey, statement, type SqlStatement, type SqlRow } from '../src/practice/historySql'
+import { addFolder, fileInfo, insertBlob, listMidi, midiStats, midiLibrarySchema, moveFile, pruneBlob, putFile, supportedSong } from '../src/practice/midiLibrarySql'
 
 export function midiLibrary(db: DatabaseSync) {
   const cache = new Map<string, ReturnType<DatabaseSync['prepare']>>()
@@ -141,6 +141,7 @@ export function midiLibrary(db: DatabaseSync) {
     }
   }
   return {
+    stats: (paths: string[]) => midiStats(paths, key, q => sql(q.sql).all(...q.args) as SqlRow[]),
     initialize, root, inside, info, read, files, folder, folderExists, directories, move, exportFolder, importFolder,
     names(dir: string) {
       const prefix = key(dir).replace(/\/$/, '') + '/'

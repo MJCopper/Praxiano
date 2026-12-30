@@ -260,13 +260,11 @@ export function HitEffectColorSwatch({ color, onChange }: { color: string | null
       >
       <button
         onClick={() => { setHexInput(color ?? '#b09aff'); setOpen(o => !o) }}
-        style={{
-          display: 'flex', alignItems: 'center', gap: 5, padding: 0, marginLeft: 6,
-          border: 'none', background: 'none', cursor: 'pointer',
-        }}
+        aria-expanded={open}
+        style={{ gap: 6 }}
       >
         <Palette size={13} strokeWidth={1.5} style={{ color: 'var(--text-amber)', flexShrink: 0 }} />
-        <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-faint)', fontFamily: 'var(--font-ui)', whiteSpace: 'nowrap' }}>{t`Color`}</span>
+        <span>{t`Particle color`}</span>
         <span style={{
           width: 14, height: 14, borderRadius: 3, flexShrink: 0,
           background: color ?? 'var(--hand-lh)',

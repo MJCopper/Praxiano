@@ -1,19 +1,26 @@
-import { ORANGE_NOTE, ORANGE_SOURCE, WHITE_KEY_BLUE, barHalo, heldHalo, barRadius, barWidth, shadeWaterfallBar, waterfallColor } from './waterfallColor'
+import { useLiveKeys } from '../../store/liveKeys'
+import { GpuWaterfall } from './GpuWaterfall'
+import { RollLabels } from './RollLabels'
+import { BarSprites } from './BarSprites'
+import { GraphicsBudget } from '../../utils/graphicsQuality'
+import { FrameMeter } from './FrameMeter'
+import { ORANGE_NOTE, ORANGE_SOURCE, WHITE_KEY_BLUE, heldHalo, barRadius, barWidth, waterfallColor } from './waterfallColor'
 import { StrikeLight } from './StrikeLight'
-import { useStore as useVisualStore } from 'zustand'
 import { WaitScroll } from './waitScroll'
 import { isPracticeStepMove } from '../../practice/stepMotion'
 import { useWaiting } from '../../practice/listen'
 import {currentLayout,usePianoLayout} from '../Workspace/pianoLayout'
 import {computerPianoLabel} from '../../hooks/useComputerPiano'
-import { recordFrame } from '../../utils/frameDiagnostics'
+import { recordFrame, sampleRender } from '../../utils/frameDiagnostics'
 import { usePlayback } from '../../hooks/usePlayback'
 import { computerPianoRange, useComputerPiano } from '../../store/computerPiano'
 import { isAndroidApp } from '../../platform/android/runtime'
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { handColouredTracks } from '../../utils/handColouredTracks'
 import { practicePartHand } from '../../utils/handColors'
-import { Application, FillGradient, Graphics } from 'pixi.js'
+import { useSurface, type Surface } from './sharedSurface'
+import { lightRGB } from '../Keyboard/KeyLights'
+import { Application, Container, Graphics, Sprite, Texture } from 'pixi.js'
 import type { Track } from '@tonejs/midi'
 import { useStore, playbarOn } from '../../store'
 import { isBlackKey } from '../../utils/midiParser'
@@ -32,16 +39,18 @@ import type { Hand } from '../../types'
 import { HAND_LH_CSS, HAND_RH_CSS } from '../../utils/handColors'
 import { BLACK_KEY_HUE, ORANGE_BLACK_KEY_HUE, freePlayHue } from '../../utils/freePlayColor'
 import { StrikeContacts } from './strikeContacts'
-import { hexToHsl, hslToHex, HitEffectsRenderer } from './HitEffects'
+import { hslToHex, HitEffectsRenderer } from './HitEffects'
 import { drainHitEffects, onHitEffect } from '../../utils/hitEffectQueue'
 import { isOnRoll } from '../../utils/trackShown'
 import { usePractice, practisedHand as practisedHandOf } from '../../practice/practiceMode'
+import { useFingerHints } from '../../practice/fingerHints'
 import { useReview } from '../../practice/reviewState'
 import { reviewMarks, REVIEW_COLORS } from '../../practice/review'
 import { t } from '../../utils/i18n'
 import { playheadRatio, hitLineY, rollGeometry, yAtTime, timeAtY, shownTimes, soundsUntil, firstSounding } from '../../utils/rollGeometry'
 import { placeMenuIn } from '../ContextMenu'
 import { barOf } from '../../utils/debugTimestamp'
+import { CueWindow } from './cueWindow'
 import { eventCursor } from '../../audio/eventCursor'
 import { getPianoRollAreaRect, getKeyboardHeaderTop } from '../../utils/modalAnchors'
 
@@ -240,40 +249,50 @@ function xToMidi(x: number, layout: KeyLayout[], midiMin: number, midiMax: numbe
 }
 
 // ── LoopOverlay — amber band + draggable boundary lines over the waterfall ────
-function LoopOverlay({ scroll }: { scroll: WaitScroll }) {
+type LoopPainter = (time: number, py: number, pps: number, height: number) => void
+function LoopOverlay({ scroll, painter, invalidate }: {
+  scroll: WaitScroll; painter: React.RefObject<LoopPainter | null>; invalidate: () => void
+}) {
   const loopStart          = useStore(s => s.loopStart)
   const loopEnd            = useStore(s => s.loopEnd)
   const loopRegionActive   = useStore(s => s.loopRegionActive)
-  const songTime = useStore(s => s.currentTime)
-  const currentTime = useVisualStore(scroll.position, time => loopRegionActive || loopStart !== null ? time : null) ?? songTime
-  const zoomLevel          = useStore(s => s.zoomLevel)
   const noteEditorActive   = useStore(s => s.noteEditorActive)
   const midi               = useStore(s => s.midi)
   const checkingHands      = useStore(s => s.handCheck !== null)
-  // the hit line moves with the playbar and the keyboard: the loop follows it
-  useStore(playbarOn)
-  useStore(s => s.playbarDistance)
-  useStore(s => s.keyboardTopY)
+  const overlayRef = useRef<HTMLDivElement>(null)
+  const fill = useRef<HTMLDivElement>(null)
+  const startHandle = useRef<HTMLDivElement>(null)
+  const endHandle = useRef<HTMLDivElement>(null)
+  const hasSelection = loopStart !== null && loopEnd !== null && (!noteEditorActive || checkingHands)
 
-  const overlayRef  = useRef<HTMLDivElement>(null)
-  /** where the notes sit on the roll now: the loop is drawn and dragged by the same rule */
-  const loopGeometry = () => {
+  // Keep React responsible for input and mounting. The roll clock positions
+  // all three elements together, even when Wait is ahead of the display.
+  useLayoutEffect(() => {
+    if (!hasSelection || !fill.current || !startHandle.current || !endHandle.current) return
+    const band = fill.current.style, start = startHandle.current.style, end = endHandle.current.style
+    let lastTop = NaN, lastBottom = NaN
+    painter.current = (time, py, pps, height) => {
+      const top = Math.max(0, Math.min(height, py + (time - loopEnd) * pps))
+      const bottom = Math.max(0, Math.min(height, py + (time - loopStart) * pps))
+      if (top === lastTop && bottom === lastBottom) return
+      lastTop = top
+      lastBottom = bottom
+      const visible = bottom > top
+      band.visibility = start.visibility = end.visibility = visible ? 'visible' : 'hidden'
+      if (!visible) return
+      band.transform = `translateY(${top}px) scaleY(${bottom - top})`
+      start.transform = `translateY(${bottom - 6}px)`
+      end.transform = `translateY(${top - 6}px)`
+    }
+    invalidate()
+    return () => { painter.current = null }
+  }, [hasSelection, loopStart, loopEnd, painter, invalidate, noteEditorActive])
+
+  const loopGeometry = (rect: DOMRect) => {
     const s = useStore.getState()
-    const r = overlayRef.current?.getBoundingClientRect()
-    const H = r?.height || 1
-    return rollGeometry(H, s.zoomLevel, hitLineY(H, r?.top ?? 0, playbarOn(s), s.keyboardTopY, s.playbarDistance))
+    const H = rect.height || 1
+    return rollGeometry(H, s.zoomLevel, hitLineY(H, rect.top, playbarOn(s), s.keyboardTopY, s.playbarDistance))
   }
-  // the roll's height, measured: the loop waits for it (before it, a first
-  // frame would place the loop by a 1-pixel roll), and redraws when it changes
-  const [rollH, setRollH] = useState(0)
-  useEffect(() => {
-    const el = overlayRef.current
-    if (!el) return
-    const ro = new ResizeObserver(() => setRollH(el.getBoundingClientRect().height))
-    ro.observe(el)
-    setRollH(el.getBoundingClientRect().height)
-    return () => ro.disconnect()
-  }, [])
   const draggingRef = useRef<'start' | 'end' | null>(null)
   const newDragRef  = useRef<{ anchorTime: number } | null>(null)
   const [mousePos,  setMousePos]  = useState<{ x: number; y: number } | null>(null)
@@ -285,7 +304,7 @@ function LoopOverlay({ scroll }: { scroll: WaitScroll }) {
       if (!el) return 0
       const rect = el.getBoundingClientRect()
       const y = Math.max(0, Math.min(rect.height, clientY - rect.top))
-      return timeAtY(loopGeometry(), scroll.position.getState() ?? useStore.getState().currentTime, y)
+      return timeAtY(loopGeometry(rect), scroll.position.getState() ?? useStore.getState().currentTime, y)
     }
     const onMove = (e: MouseEvent) => {
       const st  = useStore.getState()
@@ -311,7 +330,7 @@ function LoopOverlay({ scroll }: { scroll: WaitScroll }) {
       // the mouse, not a window or strip lying over it (17. 12.: the hint
       // showed all over the Lesson arranger)
       const el = overlayRef.current
-      if (el) {
+      if (el && st.loopStart !== null && st.tooltipsEnabled && !st.noteEditorActive) {
         if (e.target instanceof Node && el.contains(e.target)) {
           setMousePos({ x: e.clientX, y: e.clientY })
         } else {
@@ -348,27 +367,13 @@ function LoopOverlay({ scroll }: { scroll: WaitScroll }) {
     if (!el) return
     const rect = el.getBoundingClientRect()
     const y = Math.max(0, Math.min(rect.height, e.clientY - rect.top))
-    newDragRef.current = { anchorTime: timeAtY(loopGeometry(), scroll.position.getState() ?? useStore.getState().currentTime, y) }
+    newDragRef.current = { anchorTime: timeAtY(loopGeometry(rect), scroll.position.getState() ?? useStore.getState().currentTime, y) }
   }
 
-  const handleWrap = (pct: number): React.CSSProperties => ({
-    position: 'absolute', left: 0, right: 0,
-    top: `${pct}%`, height: 12,
-    transform: 'translateY(-6px)',
-    cursor: 'ns-resize', pointerEvents: 'auto',
-    display: 'flex', alignItems: 'center',
-  })
-
-  const hasSelection = loopStart !== null && loopEnd !== null && rollH > 0
-  // the same rule as the notes (utils/rollGeometry.ts), in % of the roll's height
-  void zoomLevel
-  const g = loopGeometry()
-  const timeToPct    = (t: number) => yAtTime(g, currentTime, t) / (rollH || 1) * 100
-
-  const topPct    = hasSelection ? Math.max(0, Math.min(100, timeToPct(loopEnd!)))   : 0
-  const botPct    = hasSelection ? Math.max(0, Math.min(100, timeToPct(loopStart!))) : 0
-  const heightPct = botPct - topPct
-
+  const handleWrap: React.CSSProperties = {
+    position: 'absolute', left: 0, right: 0, top: 0, height: 12, visibility: 'hidden',
+    cursor: 'ns-resize', pointerEvents: 'auto', display: 'flex', alignItems: 'center',
+  }
   const amber     = loopRegionActive ? 'var(--accent-amber-loop-border)' : 'var(--accent-amber-loop-border-dim)'
   const amberFill = loopRegionActive ? 'var(--accent-amber-active-bg)'   : 'var(--accent-amber-loop-fill-dim)'
 
@@ -378,65 +383,26 @@ function LoopOverlay({ scroll }: { scroll: WaitScroll }) {
   // (a hint, so it follows Settings › Appearance › Tooltips; this redraws on every mouse move anyway)
   const showTooltip = !!midi && !noteEditorActive && hasSelection && mousePos !== null && useStore.getState().tooltipsEnabled
 
-  // Edit mode disables loop overlay pointer events to pass them to PixiJS.
-  // While checking hands passage by passage, the passage's loop still shows
-  // and the notes inside stay editable; only its two edges take the mouse,
-  // so a passage that is wrong for longer than Praxiano marked can be widened
-  // (or narrowed) by dragging, as in playback.
-  if (noteEditorActive) {
-    // the box itself always stays: its height is measured on it, and once it was
-    // gone the loop never came back after the editor closed (19. 12.: the region
-    // vanished after Fix notes while the sound still looped)
-    if (!checkingHands || !hasSelection || heightPct <= 0) return <div ref={overlayRef} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }} />
-    const edge = (which: 'start' | 'end', pct: number) => (
-      <div
-        onMouseDown={e => { e.preventDefault(); e.stopPropagation(); draggingRef.current = which }}
-        style={handleWrap(pct)}
-      >
-        <div style={{ width: '100%', height: 2, background: amber }} />
-      </div>
-    )
-    return (
-      <div ref={overlayRef} style={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none' }}>
-        <div style={{ position: 'absolute', left: 0, right: 0, top: `${topPct}%`, height: `${heightPct}%`, background: amberFill }} />
-        {edge('end', topPct)}
-        {edge('start', botPct)}
-      </div>
-    )
-  }
-
+  const edge = (which: 'start' | 'end') => (
+    <div ref={which === 'start' ? startHandle : endHandle}
+      data-loop-end={which === 'end' ? '' : undefined}
+      onMouseDown={e => { e.preventDefault(); e.stopPropagation(); draggingRef.current = which }}
+      onDoubleClick={noteEditorActive ? undefined : e => { e.stopPropagation(); useStore.getState().clearLoopRegion() }}
+      style={handleWrap}>
+      <div style={{ width: '100%', height: 2, background: amber }} />
+    </div>
+  )
   return (
-    <div
-      ref={overlayRef}
-      onMouseDown={handleOverlayMouseDown}
-      onDoubleClick={() => useStore.getState().clearLoopRegion()}
-      style={{
-        position: 'absolute', inset: 0, overflow: 'hidden',
-        pointerEvents: 'auto',
-        cursor: 'crosshair',
-      }}
-    >
-      {hasSelection && heightPct > 0 && (<>
-        <div style={{
-          position: 'absolute', left: 0, right: 0,
-          top: `${topPct}%`, height: `${heightPct}%`,
-          background: amberFill, pointerEvents: 'none',
-        }} />
-        <div
-          onMouseDown={e => { e.preventDefault(); e.stopPropagation(); draggingRef.current = 'end' }}
-          onDoubleClick={e => { e.stopPropagation(); useStore.getState().clearLoopRegion() }}
-          data-loop-end=""
-          style={handleWrap(topPct)}
-        >
-          <div style={{ width: '100%', height: 2, background: amber }} />
-        </div>
-        <div
-          onMouseDown={e => { e.preventDefault(); e.stopPropagation(); draggingRef.current = 'start' }}
-          onDoubleClick={e => { e.stopPropagation(); useStore.getState().clearLoopRegion() }}
-          style={handleWrap(botPct)}
-        >
-          <div style={{ width: '100%', height: 2, background: amber }} />
-        </div>
+    <div ref={overlayRef}
+      onMouseDown={noteEditorActive ? undefined : handleOverlayMouseDown}
+      onDoubleClick={noteEditorActive ? undefined : () => useStore.getState().clearLoopRegion()}
+      style={{ position: 'absolute', inset: 0, overflow: 'hidden',
+        pointerEvents: noteEditorActive ? 'none' : 'auto', cursor: 'crosshair' }}>
+      {hasSelection && (<>
+        <div ref={fill} style={{ position: 'absolute', left: 0, right: 0, top: 0,
+          height: 1, visibility: 'hidden', transformOrigin: 'top', background: amberFill, pointerEvents: 'none' }} />
+        {edge('end')}
+        {edge('start')}
       </>)}
 
       {/* ── Cursor tooltip — hints drag and right-click ── */}
@@ -471,6 +437,7 @@ function LoopOverlay({ scroll }: { scroll: WaitScroll }) {
 }
 
 export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boolean } = {}) {
+  const loopPainter = useRef<LoopPainter | null>(null)
   const [scroll] = useState(() => new WaitScroll())
   const effectsOnlyRef = useRef(effectsOnly)
   effectsOnlyRef.current = effectsOnly
@@ -485,14 +452,19 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
   const velocityCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const velocityCtxRef    = useRef<CanvasRenderingContext2D | null>(null)
   const keyLayoutRef      = useRef<KeyLayout[]>([])
-  const strikeLightRef = useRef<StrikeLight | null>(null)
+
   // Bind a held practice key to its matched attack, never the next cue of the same pitch.
   const contacts = useRef(new StrikeContacts()).current
   const matchedAttacks = useRef(new Map<number, number>())
-  const hitEffectsRef     = useRef<HitEffectsRenderer | null>(null)
+  const hitEffectsRef     = useRef<HitEffectsRenderer | GpuWaterfall | null>(null)
   const storeRef          = useRef(useStore.getState())
   const dirtyRef = useRef(true)
   const requestFrameRef = useRef<(() => void) | null>(null)
+  const hitDirty = useRef(false)
+  const requestHit = useCallback(() => {
+    hitDirty.current = true
+    requestFrameRef.current?.()
+  }, [])
   const invalidateRoll = useCallback(() => {
     dirtyRef.current = true
     requestFrameRef.current?.()
@@ -531,6 +503,17 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
     return () => window.removeEventListener('mousedown', close)
   }, [contextMenu])
 
+  useEffect(() => useLiveKeys.subscribe((s, prev) => {
+    if (s.midiHeldKeys !== prev.midiHeldKeys && matchedAttacks.current.size) {
+      for (const pitch of matchedAttacks.current.keys()) {
+        if (!s.midiHeldKeys.has(pitch)) {
+          matchedAttacks.current.delete(pitch)
+          requestHit()
+        }
+      }
+    }
+  }), [requestHit])
+
   useEffect(() => useStore.subscribe((s) => {
     const prev = storeRef.current
     storeRef.current = s
@@ -542,6 +525,7 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
       // manual seeks must remain immediate, including seeks while paused.
       if (isPracticeStepMove() && useWaiting.getState().holding) {
         scroll.advance(prev.currentTime, s.currentTime, performance.now(), rate)
+        requestFrameRef.current?.()
       } else scroll.reset()
     } else if (scroll.moving && (s.bpm !== prev.bpm || s.originalBpm !== prev.originalBpm)) {
       scroll.setRate(performance.now(), rate)
@@ -552,28 +536,20 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
       hitEffectsRef.current?.clear()
       drainHitEffects()
     }
-    if (s.midiHeldKeys !== prev.midiHeldKeys && matchedAttacks.current.size) {
-      for (const pitch of matchedAttacks.current.keys()) {
-        if (!s.midiHeldKeys.has(pitch)) {
-          matchedAttacks.current.delete(pitch)
-          invalidateRoll()
-        }
-      }
-    }
     // Hand colours (Settings › Appearance): refresh the canvas cache, redraw
     if (s.handColorLH !== prev.handColorLH || s.handColorRH !== prev.handColorRH) {
       HAND_LH_COLOR = hexVarToNumber(s.handColorLH, HAND_LH_COLOR)
       HAND_RH_COLOR = hexVarToNumber(s.handColorRH, HAND_RH_COLOR)
       invalidateRoll()
     }
-    // Mirrors the fields drawFrame() destructures from the store (below), plus
-    // currentTime — needed so a paused scrub/seek still redraws even though the
-    // ticker's playbackState check alone wouldn't catch it (during actual
-    // playback currentTime changes every tick too, but that's harmless since
-    // the playbackState check already forces a redraw every tick then).
+    // Playback and Wait glides already schedule frames. Only a stationary
+    // seek or a change to the drawing inputs needs fresh geometry.
     if (
       s.midi !== prev.midi ||
-      s.currentTime !== prev.currentTime ||
+      (s.currentTime !== prev.currentTime && !scroll.moving && s.playbackState !== 'playing') ||
+      s.practiceAutoLeftHand !== prev.practiceAutoLeftHand ||
+      s.fingerHints !== prev.fingerHints || s.noteNaming !== prev.noteNaming ||
+      s.accidentals !== prev.accidentals || s.sargam !== prev.sargam ||
       s.tracks !== prev.tracks ||
       s.mutedOnRoll !== prev.mutedOnRoll ||
       s.detectedKey !== prev.detectedKey ||
@@ -592,6 +568,7 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
       playbarOn(s) !== playbarOn(prev) ||
       s.keyboardTopY !== prev.keyboardTopY ||
       s.hitEffectsEnabled !== prev.hitEffectsEnabled ||
+      s.graphicsQuality !== prev.graphicsQuality || s.showFrameStats !== prev.showFrameStats ||
       s.hitEffectPattern !== prev.hitEffectPattern ||
       s.hitEffectBloomThreshold !== prev.hitEffectBloomThreshold ||
       s.hitEffectBloomIntensity !== prev.hitEffectBloomIntensity ||
@@ -602,10 +579,14 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
   }), [invalidateRoll])
   useEffect(() => usePianoLayout.subscribe(invalidateRoll), [invalidateRoll])
   useEffect(() => useComputerPiano.subscribe(invalidateRoll), [invalidateRoll])
+  useEffect(() => useFingerHints.subscribe(invalidateRoll), [invalidateRoll])
   useEffect(() => useReview.subscribe(invalidateRoll), [invalidateRoll])
+  useEffect(() => useWaiting.subscribe((state, previous) => {
+    if (state.holding !== previous.holding) invalidateRoll()
+  }), [invalidateRoll])
   useEffect(() => usePractice.subscribe((state, previous) => {
     if (state.active !== previous.active || state.hand !== previous.hand || state.onlyHand !== previous.onlyHand
-      || state.way !== previous.way || state.trial !== previous.trial) invalidateRoll()
+      || state.guidedHand !== previous.guidedHand || state.way !== previous.way || state.trial !== previous.trial) invalidateRoll()
   }), [invalidateRoll])
 
   const { nudgePlayback } = usePlayback()
@@ -642,53 +623,44 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
     let frameId: number | null = null
     let mistTimer: number | undefined
 
-    // Share one texture per visible colour and lighting state, independent
-    // of note length, key width and the number of bars on screen.
+    // Derive the darker accidental colours once for this renderer.
     const blackKeyPalette = (hue: number) => ({
       body: hslToHex(hue, 0.72, 0.66),
       halo: hslToHex(hue, 0.95, 0.62),
     })
     const redOrange = blackKeyPalette(ORANGE_BLACK_KEY_HUE)
     const violet = blackKeyPalette(BLACK_KEY_HUE)
-    const gradients = new Map<number, FillGradient>()
-    function barGradient(color: number, neon: boolean, sounding: boolean) {
-      const id = color * 3 + (neon ? sounding ? 2 : 1 : 0)
-      let gradient = gradients.get(id)
-      if (!gradient) {
-        gradient = new FillGradient({
-          type: 'linear', textureSpace: 'local', textureSize: 64,
-          start: { x: 0, y: 0 }, end: { x: 1, y: 0 },
-        })
-        const { h, s } = hexToHsl(color)
-        shadeWaterfallBar(gradient, h, neon, sounding, Math.min(1, s / 0.72))
-        gradients.set(id, gradient)
-      }
-      return gradient
-    }
-    function clearGradients() {
-      for (const gradient of gradients.values()) gradient.destroy()
-      gradients.clear()
-    }
+    const budget = new GraphicsBudget(storeRef.current.graphicsQuality)
+    const surfaceScale = (width: number, height: number, dpr: number) =>
+      budget.resolution(width, height, dpr, isAndroidApp)
+    let gpu: GpuWaterfall | null = null
+    let fallbackLight: StrikeLight | undefined
+    let fallbackBars: BarSprites | undefined
+    let visibleNotes = 0
+    let overlayPainted = false
+    const stamps = new RollLabels()
+    let releaseSurface: (() => void) | undefined
+    let offVisibility: (() => void) | undefined
 
     app.init({
       background: CANVAS_BG_COLOR,
       backgroundAlpha: 0,
       width:  el.clientWidth  || 800,
       height: el.clientHeight || 600,
-      antialias:   true,
-      resolution:  window.devicePixelRatio || 1,
+      antialias:   budget.mode === 'Ultra' || (!isAndroidApp && budget.mode !== 'Performance'),
+      resolution:  surfaceScale(el.clientWidth, el.clientHeight, window.devicePixelRatio || 1),
       autoDensity: true,
       autoStart: false,
     }).then(() => {
       if (disposed || !containerRef.current) { app.destroy(false); return }
-      el.appendChild(app.canvas)
       appRef.current = app
 
-      // ── Canvas2D overlay for bar number labels ────────────────────────────
+      // ── Canvas2D overlay for editor note names ────────────────────────────
       const overlay = document.createElement('canvas')
       overlay.style.cssText = 'position:absolute;top:0;left:0;pointer-events:none'
-      overlay.width  = el.clientWidth  || 800
-      overlay.height = el.clientHeight || 600
+      overlay.dataset.rollLabels = ''
+      overlay.dataset.labelRenderer = 'atlas'
+      overlay.width = overlay.height = 1
       el.appendChild(overlay)
       overlayCanvasRef.current = overlay
       overlayCtxRef.current    = overlay.getContext('2d')
@@ -703,7 +675,15 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
       velocityCtxRef.current    = velCanvas.getContext('2d')
 
       const grid     = new Graphics()
-      const barLines = new Graphics()   // bar dividers — behind notes, above key grid
+      // Reposition the same one-pixel dividers instead of tessellating
+      // new rectangles every time the transport advances.
+      const barLines = new Container()
+      const dividers: Sprite[] = []
+      let usedDividers = 0
+      const finishDividers = (used: number) => {
+        for (let i = used; i < usedDividers; i++) dividers[i].visible = false
+        usedDividers = used
+      }
       // Keep the time index intact. Separate layers give accidentals priority
       // across tracks and start times without sorting the visible notes.
       const whiteNotes = new Graphics()
@@ -711,16 +691,36 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
       const reviewG  = new Graphics()   // practice review marks — above the notes
       const playhead = new Graphics()
       const editG    = new Graphics()   // edit overlay — must be last (on top)
-      app.stage.addChild(grid)
-      app.stage.addChild(barLines)
-      const strikeLight = new StrikeLight(app.stage, app.stage.children.length)
-      strikeLightRef.current = strikeLight
-      app.stage.addChild(whiteNotes, blackNotes)
-      app.stage.addChild(reviewG)
-      app.stage.addChild(playhead)
-      const hitEffects = new HitEffectsRenderer(app.stage)   // above playhead, below edit overlay
+      const scene = new Container()
+      app.stage.addChild(scene)
+      const clip = new Graphics()
+      scene.addChild(grid)
+      scene.addChild(barLines)
+      // Finish the initial draws and clear the backing buffer before
+      // placing the canvas underneath the label and editor overlays.
+      gpu = GpuWaterfall.create(app.renderer)
+      el.insertBefore(app.canvas, overlay)
+      app.canvas.dataset.waterfall = gpu ? 'webgl2' : 'cached'
+      if (!gpu) useSurface.setState({ current: null })
+      if (gpu) scene.addChild(gpu.line)
+      const strikeLight = gpu ?? (fallbackLight = new StrikeLight(scene, scene.children.length, true))
+      const bars = gpu ?? (fallbackBars = new BarSprites())
+      scene.addChild(bars.whiteGlow, bars.blackGlow, bars.white, whiteNotes, bars.black, blackNotes)
+      scene.addChild(reviewG)
+      scene.addChild(playhead)
+      if (gpu) scene.addChild(gpu.effects)
+      const hitEffects = gpu ?? new HitEffectsRenderer(scene)   // above playhead, below edit overlay
       hitEffectsRef.current = hitEffects
-      app.stage.addChild(editG)
+      scene.addChild(editG, stamps.layer)
+      if (gpu) { clip.visible = false; app.stage.addChild(clip, gpu.keys) }
+      else clip.destroy()
+      let screenH = 0, screenW = 0, rollTop = 0
+      let keyboard: HTMLElement | null = null
+      const lights: { x: number; width: number; black: boolean; rgb: number }[] = []
+      const lightPool: typeof lights = []
+      let keyTop = 0, keyLeft = 0, keyWidth = 0, keyHeight = 0
+      let keyDirty = false, layoutDirty = true, trailsDirty = false, rising = false
+      let drawTrails: Parameters<Surface['trails']>[0] = null
       gridRef.current     = grid
       playheadRef.current = playhead
 
@@ -924,6 +924,9 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
 
       // ── Static grid: black key shading + octave dividers ──────────────────
       const drawGrid = (W: number, H: number, view: KeyView, midiMin: number, midiMax: number) => {
+        const key = `${W}/${H}/${currentLayout().guides}/${view.v0}/${view.vw}/${midiMin}/${midiMax}/${KEY_ROW_COLOR}/${KEY_ROW_DARK_COLOR}/${OCTAVE_DIVIDER_COLOR}`
+        if (key === lastKeySizeRef.current) return
+        lastKeySizeRef.current = key
         grid.clear()
         keyLayoutRef.current = buildKeyLayoutViewPx(W, view, midiMin, midiMax)
         const kl = keyLayoutRef.current
@@ -942,8 +945,8 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
           grid.rect(Math.round(key.x), 0, Math.round(key.width), H)
           grid.fill({ color: KEY_ROW_DARK_COLOR, alpha: 1 })
         }
-        for (let m = midiMin; m <= midiMax; m++) {
-          if (m % 12 !== 0 || !currentLayout().guides) continue
+        if (!currentLayout().guides) return
+        for (let m = Math.ceil(midiMin / 12) * 12; m <= midiMax; m += 12) {
           const key = kl[m - midiMin]
           if (!key) continue
           grid.rect(Math.round(key.x), 0, 1, H)
@@ -969,23 +972,36 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
       // scaling above 100%. ───────────────────────────────────────────────
       let lastSizeW = -1, lastSizeH = -1, lastSizeDpr = 0
 
+      // Only the edit overlay needs a screen-sized canvas.
+      let overlayWidth = 0, overlayHeight = 0, overlayDpr = 0
+      const sizeOverlay = (width: number) => {
+        const height = width ? lastSizeH : 1
+        if (width === overlayWidth && height === overlayHeight && lastSizeDpr === overlayDpr) return
+        overlayWidth = width
+        overlayHeight = height
+        overlayDpr = lastSizeDpr
+        overlay.width = Math.max(1, Math.round(width * overlayDpr))
+        overlay.height = Math.max(1, Math.round(height * overlayDpr))
+        overlay.style.width = width + 'px'
+        overlay.style.height = height + 'px'
+        overlayCtxRef.current?.setTransform(overlayDpr, 0, 0, overlayDpr, 0, 0)
+        overlayPainted = false
+      }
+
       const applyResize = (cw: number, ch: number, dpr: number) => {
         hitEffects.clear()
-        app.renderer.resize(cw, ch, dpr)
+        layoutDirty = true
+        if (!gpu) {
+          screenH = ch
+          app.renderer.resize(cw, ch, surfaceScale(cw, ch, dpr))
+        }
+        stamps.resize(dpr)
         lastSizeW = cw; lastSizeH = ch; lastSizeDpr = dpr
 
         const sv = storeRef.current
         const { view: syncView, lo: syncMin, hi: syncMax } = rollView(sv.keyView, sv.keyViewLo, sv.keyViewHi, !computerPianoRange() && !isAndroidApp && sv.keyboardMode === 'floating')
         drawGrid(cw, ch, syncView, syncMin, syncMax)
 
-        if (overlayCanvasRef.current) {
-          const oc = overlayCanvasRef.current
-          oc.width  = Math.round(cw * dpr)
-          oc.height = Math.round(ch * dpr)
-          oc.style.width  = cw + 'px'
-          oc.style.height = ch + 'px'
-          overlayCtxRef.current?.setTransform(dpr, 0, 0, dpr, 0, 0)
-        }
         invalidateRoll()
       }
 
@@ -1008,16 +1024,77 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
       }
       armDprWatch()
 
-      const rollLayers = [grid, barLines, whiteNotes, blackNotes, reviewG, playhead, editG]
+      const rollLayers = [grid, barLines, bars.whiteGlow, bars.blackGlow, bars.white, whiteNotes, bars.black, blackNotes, reviewG, playhead, editG, stamps.layer]
+      let lastLine = { visible: false, y: -1, width: -1, height: -1, neon: false }
       let previousEffectsOnly: boolean | undefined
+      let background: number | null | undefined
       // ── Main render loop ──────────────────────────────────────────────────
-      const drawFrame = (now: number) => {
-        const cw = el.clientWidth, ch = el.clientHeight
-        const dpr = window.devicePixelRatio || 1
-        if (cw > 0 && ch > 0 && (cw !== lastSizeW || ch !== lastSizeH || dpr !== lastSizeDpr)) {
-          applyResize(cw, ch, dpr)
+      let measureOrigin = 0, measureUntil = -Infinity
+      const drawMeasures = (currentTime: number,
+        py: number, pps: number, W: number, H: number, showBarNumbers: boolean, reuse = false) => {
+        // ── Bar lines + bar number labels ─────────────────────────────────────
+        // Lines stay behind notes. The label atlas is above them.
+        // Until an edge enters/leaves the viewport or a bar becomes current,
+        // move the two retained layers without touching individual sprites.
+        if (reuse && currentTime >= measureOrigin && currentTime < measureUntil) {
+          const shift = Math.round((currentTime - measureOrigin) * pps)
+          barLines.y = shift
+          stamps.moveBars(shift)
+          return
         }
+        measureOrigin = currentTime
+        measureUntil = Infinity
+        barLines.y = 0
+        stamps.moveBars(0)
+        const bStarts = barStartsRef.current
+        if (!showBarNumbers || !bStarts.length) { finishDividers(0); stamps.finish(); return }
+        let used = 0
 
+        const currentBarIdx = (barOf(currentTime, bStarts) ?? 1) - 1
+        measureUntil = bStarts[currentBarIdx + 1] ?? Infinity
+        const firstBar = firstSounding(bStarts, currentTime + (py - H - 20) / pps)
+
+        for (let bi = firstBar; bi < bStarts.length; bi++) {
+          const barY = py - (bStarts[bi] - currentTime) * pps
+          if (barY > H + 20) continue
+          const y = Math.round(barY)
+          const edge = y < 0 ? -.5 : y <= 1 ? 1.5 : y < H ? H - .5 : H + 17.5
+          if (edge > barY) measureUntil = Math.min(measureUntil, currentTime + (edge - barY) / pps)
+          if (barY < -20) break
+          if (y >= 0 && y < H) {
+            let line = dividers[used]
+            if (!line) {
+              line = new Sprite(Texture.WHITE)
+              line.height = 1
+              line.alpha = .5
+              barLines.addChild(line)
+              dividers.push(line)
+            }
+            line.visible = true
+            line.width = W
+            line.tint = BARLINE_COLOR
+            line.y = y
+            used++
+          }
+          if (y <= 1 || y >= H + 18) continue
+          const isCurrent = bi === currentBarIdx
+          stamps.draw(String(bi+1), 4, y-18, `bold 11px ${FONT_MONO_STR}`,
+            isCurrent ? BAR_PILL_TEXT_DARK_COLOR : HAND_AMBER_HEX_STR,
+            isCurrent ? HAND_AMBER_HEX_STR : BAR_PILL_BG_COLOR, isCurrent ? 1 : .8)
+        }
+        finishDividers(used)
+        stamps.finish()
+      }
+
+      // Song meshes include a short lookahead. The vertex shader moves them
+      // with the same clock as Free Play. Only attacks change instance data.
+      type Cue = { pitch: number; time: number; end: number; offset: number; black: boolean
+        x: number; width: number; lit: boolean; sounding: boolean; muted: boolean; contact: boolean }
+      const cues: Cue[] = []
+      const spareCues: Cue[] = []
+      const windowed = new CueWindow<Cue>()
+      let cueCount = 0, cachedFrom = Infinity, cachedUntil = -Infinity, overlayTime = NaN
+      const drawFrame = (now: number, rebuild: boolean, layoutMeasured: boolean) => {
         const feedbackOnly = effectsOnlyRef.current
         contacts.beginFrame()
         if (feedbackOnly !== previousEffectsOnly) {
@@ -1025,8 +1102,12 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
           previousEffectsOnly = feedbackOnly
           // Keep one Pixi renderer through song loads and score/roll swaps.
           // In score and empty views its transparent canvas is an overlay.
+          if (feedbackOnly && gpu && scene.mask) {
+            scene.mask = null
+            clip.visible = false
+          }
           for (const layer of rollLayers) layer.visible = !feedbackOnly
-          app.renderer.background.alpha = feedbackOnly ? 0 : 1
+          if (feedbackOnly) sizeOverlay(0)
           overlay.style.visibility = feedbackOnly ? 'hidden' : 'visible'
           velCanvas.style.visibility = overlay.style.visibility
           hitEffects.clear()
@@ -1034,23 +1115,29 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
 
         const currentTime = scroll.position.getState() ?? storeRef.current.currentTime
         const { midi, tracks, detectedKey, zoomLevel, appTheme, keyboardSize, keyboardOctave, keyboardMode, keyView: kv, keyViewLo: kvLo, keyViewHi: kvHi, showBarNumbers, barStarts: storeBars, noteEditorActive, keyboardTopY, hitEffectsEnabled, hitEffectPattern, hitEffectBloomThreshold, hitEffectBloomIntensity, hitEffectBloomSpread, hitEffectColor } = storeRef.current
+        // Pixi's RGB setter also resets alpha. Clear the whole shared
+        // surface to transparent black so the DOM keys below remain visible.
+        const floor = feedbackOnly || keyboard ? null : appTheme === 'warm' ? CANVAS_BG_WARM_COLOR : CANVAS_BG_COLOR
+        if (background !== floor) {
+          app.renderer.background.color = floor ?? 0
+          app.renderer.background.alpha = floor === null ? 0 : 1
+          background = floor
+        }
         const transpose   = (detectedKey as any)?.transpose ?? 0
         const playbarVisible = playbarOn(storeRef.current)   // practice mode may decide it for itself
         // Docked notes and keys share a view, including during range changes.
         const { view: keyView, lo: keyViewLo, hi: keyViewHi } = rollView(kv, kvLo, kvHi, !computerPianoRange() && !isAndroidApp && keyboardMode === 'floating')
-        const W = app.screen.width, H = app.screen.height
-        const { py, pps } = rollGeometry(H, zoomLevel, hitLineY(H, playbarVisible ? 0 : el.getBoundingClientRect().top, playbarVisible, keyboardTopY, storeRef.current.playbarDistance))
+        const W = lastSizeW, H = lastSizeH
+        if (rebuild && !playbarVisible && keyboardTopY !== null && !layoutMeasured) rollTop = el.getBoundingClientRect().top
+        const { py, pps } = rollGeometry(H, zoomLevel, hitLineY(H, rollTop, playbarVisible, keyboardTopY, storeRef.current.playbarDistance))
+        loopPainter.current?.(currentTime, py, pps, H)
         const midiMin = keyViewLo, midiMax = keyViewHi
         const totalKeys   = midiMax - midiMin + 1
         // portable keyboards: notes past the edges move onto them by octaves,
         // fainter (never in the Note Editor, where a note must sit on its own key)
         const fold = noteEditorActive ? null : foldRange({ keyboardSize, keyboardOctave })
 
-        const viewKey = `${currentLayout().guides}/${keyView.v0}/${keyView.vw}/${midiMin}/${midiMax}`
-        if (viewKey !== lastKeySizeRef.current) {
-          lastKeySizeRef.current = viewKey
-          drawGrid(W, H, keyView, midiMin, midiMax)
-        }
+        if (rebuild) drawGrid(W, H, keyView, midiMin, midiMax)
 
         // ── Note-hit visual effects (Phase 2) — spawn from the same trigger as
         // the key glow (drained queue, see utils/hitEffectQueue.ts), positioned
@@ -1060,23 +1147,39 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
         // is off. Always drain so suppressed hits cannot replay later.
         const styled = hitEffectsEnabled && !noteEditorActive
         const neon = styled && (hitEffectPattern === 'neonGlow' || hitEffectPattern === 'neonMist')
-        const cinematic = neon && hitEffectPattern === 'neonMist' && hitEffectBloomIntensity >= 2 && hitEffectBloomSpread >= 6
+        // The Free Play pass owns the same note meshes. Do not empty and
+        // reattach them on every strike before the trails are submitted.
+        const reverse = feedbackOnly && !midi && !!drawTrails
+        const practiceOn = usePractice.getState().active
+        const cacheable = !!gpu && !!midi && !feedbackOnly && !noteEditorActive && !useReview.getState().open
+        const reuse = cacheable && !rebuild && currentTime >= overlayTime && currentTime < cachedUntil
+        const lookahead = cacheable ? Math.min(2, H / pps * .5) : 0
+        visibleNotes = 0
+        if (!reuse) {
+          cachedFrom = overlayTime = currentTime
+          cachedUntil = currentTime + lookahead
+          cueCount = 0
+          if (!reverse) gpu?.begin(W, screenH, currentTime, pps, py, neon)
+        }
+        const margin = styled && !reducedEffects ? heldHalo[0].pad : 0
+        const { from: visStart, to: visEnd } = shownTimes({ py: py + margin, pps, ahead: 0 }, currentTime, H + 2 * margin)
+        const cinematic = budget.profile.bloom && neon && hitEffectPattern === 'neonMist' && hitEffectBloomIntensity >= 2 && hitEffectBloomSpread >= 6
         const mist = styled && (hitEffectPattern === 'mist' || hitEffectPattern === 'neonMist')
-        if ((neon || mist) && (!midi || (!feedbackOnly && playbarVisible))) {
+        if (rebuild && (neon || mist) && (!midi || (!feedbackOnly && playbarVisible))) {
           const tint = hitEffectColor ? parseInt(hitEffectColor.replace('#', ''), 16) : null
           strikeLight.show(W, midi ? py : H, waterfallColor(tint ?? (midi ? HAND_LH_COLOR : WHITE_KEY_BLUE)),
             waterfallColor(tint ?? (midi ? HAND_RH_COLOR : 0x9872ff)), neon, mist)
-        } else strikeLight.hide()
+        } else if (rebuild) strikeLight.hide()
         const hits = drainHitEffects()
-        if (hitEffectsEnabled && !reducedEffects) {
+        if (rebuild && hitEffectsEnabled) {
           hitEffects.setBloomParams({ threshold: hitEffectBloomThreshold, intensity: hitEffectBloomIntensity, spread: hitEffectBloomSpread })
         }
-        if (hitEffectsEnabled && !reducedEffects && hits.length) {
+        if (hitEffectsEnabled && hits.length) {
           // hitEffectColor overrides the particle color only — leaves the queued
           // per-track color (and the key glow, a separate render path) untouched.
           const overrideHex = hitEffectColor ? parseInt(hitEffectColor.replace('#', ''), 16) : null
           for (const hit of hits) {
-            if (hit.matchedTime !== undefined && storeRef.current.midiHeldKeys.has(hit.midi))
+            if (hit.matchedTime !== undefined && useLiveKeys.getState().midiHeldKeys.has(hit.midi))
               matchedAttacks.current.set(hit.midi, hit.matchedTime)
             const hm = fold && (hit.midi < fold.min || hit.midi > fold.max) ? foldIntoRange(hit.midi, fold.min, fold.max) : hit.midi
             const idx = hm - midiMin
@@ -1084,24 +1187,55 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
             const key = keyLayoutRef.current[idx]
             if (!key) continue
             const colorHex = overrideHex ?? (midi ? parseInt(hit.color.replace('#', ''), 16) : hslToHex(freePlayHue(hm, kv), 0.72, 0.66))
-            const live = storeRef.current.midiHeldKeys.has(hit.midi)
+            const live = useLiveKeys.getState().midiHeldKeys.has(hit.midi)
             if ((!midi || !feedbackOnly) && (live || (hit.matchedTime === undefined && storeRef.current.activeKeys.has(hit.midi)))) {
-              contacts.start(hm, hit.midi, live, hit.matchedTime, waterfallColor(colorHex), now)
+              contacts.start(hm, hit.midi, live, hit.matchedTime, waterfallColor(colorHex), now, hit.velocity)
             }
-            if (cinematic) hitEffects.spawn('particleBurst', key.x + key.width / 2, midi ? py : H, waterfallColor(colorHex), now, key.width)
-            hitEffects.spawn(hitEffectPattern, key.x + key.width / 2, midi ? py : H, waterfallColor(colorHex), now, key.width)
+            if (cinematic) hitEffects.spawn('particleBurst', key.x + key.width / 2, midi ? py : H, waterfallColor(colorHex), now, key.width, false, hit.velocity)
+            hitEffects.spawn(hitEffectPattern, key.x + key.width / 2, midi ? py : H, waterfallColor(colorHex), now, key.width, false, hit.velocity)
           }
         }
 
         // A rising Free Play trail stays anchored to the keys until release.
         if (!midi && hitEffectsEnabled && !usePractice.getState().active) {
-          for (const pitch of storeRef.current.midiHeldKeys) {
+          for (const pitch of useLiveKeys.getState().midiHeldKeys) {
             const shown = fold ? foldIntoRange(pitch, fold.min, fold.max) : pitch
             const key = keyLayoutRef.current[shown - midiMin]
             if (key) contacts.touch(shown, undefined, key.x + key.width / 2, H, key.width)
           }
         }
-        if (feedbackOnly) return
+        if (reuse && gpu) {
+          gpu.advanceTime(currentTime)
+          let changed = false
+          if (storeRef.current.showFrameStats) visibleNotes = windowed.visible(cues, visStart, visEnd)
+          windowed.advance(cues, currentTime)
+          if (practiceOn) for (const hit of hits) {
+            if (hit.matchedTime !== undefined) windowed.match(cues, hit.midi, hit.matchedTime)
+          }
+          for (const cue of windowed.active) {
+            const touching = cue.time <= currentTime && currentTime < cue.end
+            const sounding = cue.lit && (practiceOn
+              ? matchedAttacks.current.get(cue.pitch) === cue.time
+              : touching && !cue.muted && storeRef.current.playbackState === 'playing')
+            if (cue.sounding !== sounding) {
+              cue.sounding = sounding
+              gpu.updateNote(cue.black, cue.offset, sounding, sounding || neon ? budget.profile.glow : 0)
+              changed = true
+            }
+            if (touching && cue.contact) contacts.touch(cue.pitch, cue.time, cue.x, py, cue.width)
+          }
+          if (changed) gpu.end()
+          if (overlayTime !== currentTime) {
+            overlayTime = currentTime
+            stamps.scroll((currentTime - cachedFrom) * pps)
+            drawMeasures(currentTime, py, pps, W, H, showBarNumbers, true)
+          }
+          return
+        }
+        if (feedbackOnly) {
+          if (!reverse) gpu?.end()
+          return
+        }
 
         // ── Edit mode enter/exit — create or destroy NES.editMidi ────────────
         if (noteEditorActive && !prevNoteEditorActive) {
@@ -1161,28 +1295,30 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
           }
         }
 
-        app.renderer.background.color = appTheme === 'warm' ? CANVAS_BG_WARM_COLOR : CANVAS_BG_COLOR
-
-        playhead.clear()
-        if (playbarVisible) {
-          playhead.rect(0, Math.min(py, H - 2), W + 1, 2)
-          playhead.fill({ color: PLAYHEAD_COLOR, alpha: neon ? 0.46 : 0.72 })
+        if (playbarVisible !== lastLine.visible || py !== lastLine.y || W !== lastLine.width ||
+            H !== lastLine.height || neon !== lastLine.neon) {
+          lastLine = { visible: playbarVisible, y: py, width: W, height: H, neon }
+          playhead.clear()
+          if (playbarVisible) {
+            playhead.rect(0, Math.min(py, H - 2), W + 1, 2)
+            playhead.fill({ color: PLAYHEAD_COLOR, alpha: neon ? 0.46 : 0.72 })
+          }
         }
 
         whiteNotes.clear()
         blackNotes.clear()
-        if (midi !== lastMidiRef.current || gradients.size > 256) clearGradients()
+        fallbackBars?.begin(app.renderer.resolution)
         reviewG.clear()
 
+        const labels = noteEditorActive ? 'none' : currentLayout().labels
+        const showFingers = noteEditorActive ? NES.showFingersRef.current : labels !== 'none'
+        stamps.begin(W, H, screenH > H)
+        sizeOverlay(noteEditorActive && NES.showNoteNamesRef.current ? W : 0)
         const ctx = overlayCtxRef.current
-        const ov  = overlayCanvasRef.current
-        if (ctx && ov) ctx.clearRect(0, 0, ov.width, ov.height)
+        if (ctx && overlayPainted) ctx.clearRect(0, 0, overlayWidth, overlayHeight)
+        overlayPainted = false
 
-        if (!midi) { editG.clear(); return }
-
-        // Keep drawing until the last trace of a halo has crossed the viewport.
-        const margin = styled && !reducedEffects ? heldHalo[0].pad : 0
-        const { from: visStart, to: visEnd } = shownTimes({ py: py + margin, pps, ahead: 0 }, currentTime, H + 2 * margin)
+        if (!midi) { finishDividers(0); stamps.finish(); bars.end(); editG.clear(); return }
 
         // ── Rebuild flat note array once per MIDI file load (or after edit) ──
         // Skipped entirely while actively editing — the edit-mode rebuild
@@ -1219,7 +1355,6 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
         barStartsRef.current = storeBars
 
         readRollTracks(tracks)
-        const practiceOn = usePractice.getState().active
         // the tracks whose notes show their hands (the piano you'd play)
         const handTracks = handColouredTracks(midi, tracks)
 
@@ -1227,17 +1362,13 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
         const startIdx = firstSounding(soundsUntilRef.current, visStart)
         // practice mode, one hand: the other hand's track plays along, drawn faded
         const practisedHand = practiceOn ? practisedHandOf() : 'B'
-        // fingering: the numbers on the notes in the Note Editor, where you set
-        // them (in practice mode they're on the keyboard: practice/keyFingers.ts)
-        const labels = noteEditorActive || reducedEffects ? 'none' : currentLayout().labels
         const computer = useComputerPiano.getState()
         const {noteNaming, accidentals, sargam} = storeRef.current
-        const showFingers = noteEditorActive ? NES.showFingersRef.current : labels !== 'none'
-        const fingerMarks: { x: number; y: number; f: number | string; hint?: boolean }[] = []
+        const names = labels === 'notes' ? { sa: resolveSa(sargam.sa, detectedKey), script: sargam.script } : null
         const hintsOn = useStore.getState().fingerHints
         for (let i = startIdx; i < flat.length; i++) {
           const note = flat[i]
-          if (note.time > visEnd) break
+          if (note.time > visEnd + lookahead) break
           if (note.time + note.duration < visStart) continue
 
           const style = rollTrackMap.get(note.trackIndex)
@@ -1299,7 +1430,7 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
           const drawW = noteEditorActive ? Math.max(key.width - 2, 1) : barWidth(key.width)
           const barX = key.x + (key.width - drawW) / 2
           const otherHand = practisedHand !== 'B' && !!ts?.practiceHand && ts.practiceHand !== practisedHand
-          const lit = styled && !reducedEffects && !folded && !otherHand && !bandKeys
+          const lit = styled && !folded && !otherHand && !bandKeys
           const sounding = lit && (practiceOn
             ? matchedAttacks.current.get(shownMidi) === note.time
             : storeRef.current.playbackState === 'playing' && !ts?.muted &&
@@ -1308,32 +1439,48 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
           if (styled && playbarVisible && topY < py && botY >= py && !otherHand && !bandKeys) {
             contacts.touch(shownMidi, note.time, key.x + key.width / 2, py, key.width)
           }
-          const detail = lit && drawW >= 7 && noteH >= 9
-          const approach = neon && detail && botY < py ? Math.max(0, 1 - (py - botY) / 96) : 0
-          const radius = noteEditorActive ? Math.min(NOTE_RADIUS, drawW / 2, noteH / 2) : barRadius(drawW, noteH)
+          const radius = noteEditorActive ? Math.min(NOTE_RADIUS, drawW / 2, noteH / 2) : gpu ? 0 : barRadius(drawW, noteH)
           const halo = palette?.halo ?? color
-          if (sounding || (neon && lit)) {
-            const layers = sounding ? heldHalo : barHalo
-            const strength = sounding ? 1.75 : 0.55 + approach * 0.45
-            for (const layer of layers) {
-              const pad = layer.pad
-              notes.roundRect(barX - pad, topY - pad, drawW + 2 * pad, noteH + 2 * pad, radius + pad)
-              notes.fill({ color: halo, alpha: layer.alpha * strength })
+          if (storeRef.current.showFrameStats && note.time <= visEnd) visibleNotes++
+          const alpha = (folded ? 0.4 : lit ? 1 : 0.9) * (otherHand ? 0.35 : 1) * (bandKeys ? 0.4 : 1)
+          if (noteEditorActive) {
+            notes.roundRect(barX, topY, drawW, noteH, radius)
+            notes.fill({ color, alpha })
+          } else {
+            const glow = sounding || (neon && lit) ? budget.profile.glow : 0
+            if (gpu) {
+              const hand = (isSplitTrack || handColoringOn) && drawW >= 5 && noteH >= 6 ? note.hand : undefined
+              const offset = gpu.draw(black, barX, note.time, drawW, note.duration, color, halo, sounding, glow, alpha, hand)
+              if (cacheable) {
+                const cue = cues[cueCount++] ??= spareCues.pop() ?? {} as Cue
+                cue.pitch = shownMidi
+                cue.time = note.time
+                cue.offset = offset
+                cue.black = black
+                cue.x = key.x + key.width / 2
+                cue.width = key.width
+                cue.end = note.time + note.duration
+                cue.lit = lit
+                cue.sounding = sounding
+                cue.muted = !!ts?.muted
+                cue.contact = styled && playbarVisible && !otherHand && !bandKeys
+              }
+            } else {
+              const approach = neon && lit && drawW >= 7 && noteH >= 9 && botY < py
+                ? Math.max(0, 1 - (py - botY) / 96) : 0
+              fallbackBars?.draw(black, barX, topY, drawW, noteH, color, halo, neon, sounding, glow,
+                glow ? 0.55 + approach * 0.45 : 0, alpha)
             }
           }
-          notes.roundRect(barX, topY, drawW, noteH, radius)
-          const alpha = (folded ? 0.4 : lit ? 1 : 0.9) * (otherHand ? 0.35 : 1) * (bandKeys ? 0.4 : 1)
-          if (noteEditorActive) notes.fill({ color, alpha })
-          else notes.fill({ fill: barGradient(color, neon, sounding), alpha })
 
-          const inset = Math.min(radius, (drawW - 1) / 2, (noteH - 2) / 2)
           if (noteEditorActive) {
             notes.rect(barX, topY, drawW, 2)
             notes.fill({ color: NOTE_HIGHLIGHT_COLOR, alpha: 0.18 })
           }
 
           // A small left/right hand cue leaves the gradient uninterrupted on long notes.
-          if (note.hand && (isSplitTrack || handColoringOn) && drawW >= 5 && noteH >= 6) {
+          if ((!gpu || noteEditorActive) && note.hand && (isSplitTrack || handColoringOn) && drawW >= 5 && noteH >= 6) {
+            const inset = Math.min(radius, (drawW - 1) / 2, (noteH - 2) / 2)
             const edgeX = note.hand === 'L' ? barX + 1 : barX + drawW - 3
             const cueHeight = Math.min(4, noteH - 2 * inset)
             if (cueHeight >= 2) {
@@ -1341,38 +1488,34 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
               notes.fill({ color: 0xffffff, alpha: 0.55 * alpha })
             }
           }
-          const finger = (note.noteRef as any)?.finger ?? note.src?.finger
-          // Praxiano's suggestion where you haven't set one (Suggested fingering on): grey, in italics
-          const hint = !finger && hintsOn ? ((note.noteRef as any)?.fingerHint ?? (note.src as any)?.fingerHint) : undefined
           if (!showFingers || (!noteEditorActive && (otherHand || bandKeys || drawW < 9 || noteH < 13))) continue
+          const finger = (note.noteRef as any)?.finger ?? note.src?.finger
+          const hint = !finger && hintsOn ? ((note.noteRef as any)?.fingerHint ?? (note.src as any)?.fingerHint) : undefined
           const label = labels === 'computer' ? (computer.enabled ? computerPianoLabel(shownMidi, computer.octave) : undefined)
-            : labels === 'notes' ? noteLabelText(shownMidi, noteNaming === 'hidden' ? 'english' : noteNaming, accidentals, {sa:resolveSa(sargam.sa, detectedKey),script:sargam.script})
+            : names ? noteLabelText(shownMidi, noteNaming === 'hidden' ? 'english' : noteNaming, accidentals, names)
             : finger ?? hint
-          if (label && (noteEditorActive || String(label).length * 6 + 2 <= drawW))
-            fingerMarks.push({ x: barX + drawW / 2, y: botY - Math.min(8, noteH / 2), f: label, hint: labels !== 'computer' && labels !== 'notes' && !finger })
+          if (!label || (!noteEditorActive && String(label).length * 6 + 2 > drawW)) continue
+          const suggested = labels !== 'computer' && !names && !finger
+          const x = barX + drawW / 2, y = botY - Math.min(8, noteH / 2)
+          const font = suggested ? `italic 10px ${FONT_MONO_STR}` : `bold 10px ${FONT_MONO_STR}`
+          const ink = suggested ? HAND_AMBER_HEX_STR : '#ffffff'
+          if (y <= H + 12 && y + lookahead * pps >= -12) stamps.draw(String(label), x, y, font, ink)
         }
 
-        // ── Fingering in the Note Editor: the finger number on each note ──────
-        if (showFingers) {
-          if (ctx && fingerMarks.length) {
-            ctx.save()
-            ctx.font = `bold 10px ${FONT_MONO_STR}`
-            ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-            ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.75)'; ctx.fillStyle = '#ffffff'
-            for (const m of fingerMarks) {
-              ctx.font = m.hint ? `italic 10px ${FONT_MONO_STR}` : `bold 10px ${FONT_MONO_STR}`
-              ctx.fillStyle = m.hint ? HAND_AMBER_HEX_STR : '#ffffff'
-              ctx.strokeText(String(m.f), m.x, m.y); ctx.fillText(String(m.f), m.x, m.y)
-            }
-            ctx.restore()
-          }
-        }
+        bars.end()
+        while (cues.length > cueCount && spareCues.length < 1024) spareCues.push(cues.pop()!)
+        cues.length = cueCount
+        windowed.reset(cues, currentTime)
 
         // ── Practice review (stage 5): how each note went, on the music itself.
         // The passage under review stands out (the rest dimmed); each note gets
         // a mark of its own shape: ● on time, ○ early or late (a line to
         // where the note is), × missed (its outline), ◆ an extra key. ───────
         const rv = useReview.getState()
+        if (gpu && rv.open !== !!scene.mask) {
+          scene.mask = rv.open ? clip : null
+          clip.visible = rv.open
+        }
         if (rv.open && !noteEditorActive) {
           const yOf = (t: number) => py - (t - currentTime) * pps
           const pStart = storeBars[rv.from - 1] ?? 0
@@ -1415,7 +1558,8 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
         drawEditOverlay(py, pps, currentTime, midiMin, midiMax, transpose)
 
         // ── Note names in edit mode (Canvas2D over the PixiJS canvas) ───────
-        if (noteEditorActive && NES.showNoteNamesRef.current && ctx && ov) {
+        if (noteEditorActive && NES.showNoteNamesRef.current && ctx) {
+          overlayPainted = true
           const { noteNaming, accidentals, sargam, detectedKey } = storeRef.current
           const sg = { sa: resolveSa(sargam.sa, detectedKey), script: sargam.script }
           ctx.save()
@@ -1434,50 +1578,7 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
           ctx.restore()
         }
 
-        // ── Bar lines + bar number labels ─────────────────────────────────────
-        // The line itself is drawn in Pixi (barLines, behind the notes layer) —
-        // it used to be drawn on the 2D overlay canvas, which sits visually
-        // above the whole Pixi canvas, so it always rendered on top of falling
-        // notes (looked like a dark line splitting notes in two). Number pills
-        // stay on the overlay — small text drawn on the overlay canvas needing
-        // font metrics, and not the thing that was actually reported as broken.
-        barLines.clear()
-        if (!showBarNumbers || !ctx) return
-        const bStarts = barStartsRef.current
-        if (bStarts.length === 0) return
-
-        const currentBarIdx = (barOf(currentTime, bStarts) ?? 1) - 1
-        const firstBar = firstSounding(bStarts, currentTime + (py - H - 20) / pps)
-
-        ctx.font = `bold 11px ${FONT_MONO_STR}`
-        ctx.textBaseline = 'alphabetic'
-
-        for (let bi = firstBar; bi < bStarts.length; bi++) {
-          const barY = py - (bStarts[bi] - currentTime) * pps
-          if (barY > H + 20) continue
-          if (barY < -20) break
-
-          barLines.rect(0, Math.round(barY), W, 1)
-          barLines.fill({ color: BARLINE_COLOR, alpha: 0.5 })
-
-          const isCurrent = bi === currentBarIdx
-          const label = String(bi + 1)
-          const tw = ctx.measureText(label).width
-          const pillX = 4, pillY = Math.round(barY) - 18, pillW = tw + 8, pillH = 16
-
-          ctx.globalAlpha = isCurrent ? 1 : 0.8
-          ctx.fillStyle = isCurrent ? HAND_AMBER_HEX_STR : BAR_PILL_BG_COLOR
-          ctx.beginPath()
-          if ((ctx as any).roundRect) { ;(ctx as any).roundRect(pillX, pillY, pillW, pillH, 3) }
-          else { ctx.rect(pillX, pillY, pillW, pillH) }
-          ctx.fill()
-
-          ctx.globalAlpha = 1
-          ctx.fillStyle = isCurrent ? BAR_PILL_TEXT_DARK_COLOR : HAND_AMBER_HEX_STR
-          ctx.fillText(label, pillX + 4, Math.round(barY) - 5)
-        }
-
-        ctx.globalAlpha = 1
+        drawMeasures(currentTime, py, pps, W, H, showBarNumbers)
       }
 
       // ── Edit pointer handlers ─────────────────────────────────────────────
@@ -2546,7 +2647,11 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
       }
 
       // ── Register edit handlers ────────────────────────────────────────────
-      app.canvas.addEventListener('webglcontextrestored', invalidateRoll)
+      app.canvas.addEventListener('webglcontextrestored', () => {
+        gpu?.restore()
+        keyDirty = layoutDirty = true
+        invalidateRoll()
+      })
       app.canvas.addEventListener('pointerdown',   onEditDown)
       app.canvas.addEventListener('pointermove',   onEditMove)
       app.canvas.addEventListener('pointerup',     onEditUp)
@@ -2563,67 +2668,159 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
 
       // ── Initial draw ──────────────────────────────────────────────────────
       startKeyView()
-      {
-        const { keyView: v, keyViewLo: lo, keyViewHi: hi } = useStore.getState()
-        lastKeySizeRef.current = `${v.v0}/${v.vw}/${lo}/${hi}`
-      }
+      lastKeySizeRef.current = ''
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+      let mistDeadline = 0
+      let lastPresented = 0
+      let landscape = window.innerWidth > window.innerHeight
       function requestFrame() {
+        mistDeadline = 0
         if (mistTimer !== undefined) {
           window.clearTimeout(mistTimer)
           mistTimer = undefined
         }
-        if (frameId === null && !disposed) frameId = requestAnimationFrame(renderFrame)
+        if (frameId === null && !disposed && !document.hidden) frameId = requestAnimationFrame(renderFrame)
       }
-      // Shed decorative effects before reducing key or playhead updates.
-      let previousFrame=0, slowFrames=0, recovery=0, reducedEffects=false
-      function renderFrame(now:number) {
-        const interval=now-previousFrame
-        if (previousFrame) recordFrame(interval,storeRef.current.hitEffectsEnabled,reducedEffects)
-        previousFrame=now
-        if (interval>0 && interval<200) {
-          slowFrames=Math.max(0,Math.min(16,slowFrames+(interval>26?2:-1)))
-          if (slowFrames>=12) reducedEffects=true
-          recovery=interval<22?recovery+1:0
-          if (recovery>=90) reducedEffects=false
-        } else { slowFrames=0; recovery=0; reducedEffects=false }
+      // Input and Wait advances wake this loop directly, even with effects off.
+      let previousFrame = 0
+      let reducedEffects = false
+      const visibility = () => {
+        previousFrame = lastPresented = 0
+        if (document.hidden) {
+          if (frameId !== null) cancelAnimationFrame(frameId)
+          frameId = null
+          window.clearTimeout(mistTimer)
+        } else invalidateRoll()
+      }
+      document.addEventListener('visibilitychange', visibility)
+      offVisibility = () => document.removeEventListener('visibilitychange', visibility)
+      function renderFrame(now: number) {
         frameId = null
+        if (document.hidden || disposed) return
+        // A timer can wake just before the next mist phase. Avoid submitting
+        // the same scene twice. Any input clears this deadline immediately.
+        if (now < mistDeadline) {
+          frameId = requestAnimationFrame(renderFrame)
+          return
+        }
+        const layoutMeasured = layoutDirty && !!gpu && lastSizeW > 0 && lastSizeH > 0
+        if (layoutMeasured && gpu) {
+          layoutDirty = false
+          const area = el.getBoundingClientRect()
+          rollTop = area.top
+          const keys = keyboard?.getBoundingClientRect()
+          keyTop = keys ? keys.top - area.top : 0
+          keyLeft = keys ? keys.left - area.left : 0
+          keyHeight = keys?.height ?? 0
+          keyWidth = keys?.width ?? 0
+          const shared = !!keys && keyHeight > 0
+          const height = shared ? Math.max(lastSizeH, Math.ceil(keyTop + keyHeight)) : lastSizeH
+          const scale = surfaceScale(lastSizeW, height, lastSizeDpr)
+          if (height !== screenH || app.renderer.resolution !== scale || screenW !== lastSizeW) {
+            screenH = height
+            screenW = lastSizeW
+            app.renderer.resize(lastSizeW, screenH, scale)
+          }
+          gpu.clipAt(lastSizeH)
+          const nextLandscape = window.innerWidth > window.innerHeight
+          if (landscape !== nextLandscape) {
+            landscape = nextLandscape
+            // Never compete with an attack, a moving roll or a held note.
+            if (!hitDirty.current && !rising && !scroll.moving && !gpu.animating &&
+                !useLiveKeys.getState().midiHeldKeys.size && !storeRef.current.activeKeys.size &&
+                storeRef.current.playbackState !== 'playing' && !storeRef.current.noteEditorActive) {
+              gpu.warmUp(app.stage)
+            }
+          }
+          clip.clear()
+          clip.rect(0, 0, lastSizeW, lastSizeH).fill(0xffffff)
+          clip.visible = !!scene.mask
+          el.toggleAttribute('data-shared-surface', shared)
+          keyDirty = dirtyRef.current = true
+        }
+        const interval = previousFrame && !layoutMeasured ? now - previousFrame : 0
+        const { graphicsQuality, hitEffectsEnabled, showFrameStats } = storeRef.current
+        const began = showFrameStats ? performance.now() : 0
+        const changed = graphicsQuality !== budget.mode
+        const oldLevel = budget.level
+        if (changed) budget.select(graphicsQuality)
+        else if (interval) budget.sample(interval, hitEffectsEnabled)
+        if (changed || oldLevel !== budget.level) {
+          const scale = surfaceScale(lastSizeW, screenH, lastSizeDpr)
+          if (scale !== app.renderer.resolution) app.renderer.resize(lastSizeW, screenH, scale)
+          dirtyRef.current = true
+        }
+        const profile = budget.profile
+        hitEffects.setBudget(profile.particles, profile.bloom)
+        reducedEffects = profile.glow === 0
+        if (interval) recordFrame(interval, hitEffectsEnabled, budget.mode === 'Automatic' && budget.level > 0)
+        previousFrame = now
         const { playbackState, noteEditorActive } = storeRef.current
         const continuous = !effectsOnlyRef.current && (playbackState === 'playing' || noteEditorActive)
         const scrolling = scroll.moving
-        if (scrolling) scroll.update(now)
-        if (dirtyRef.current || continuous || scrolling) {
+        if (scrolling) scroll.update(now, !interval)
+        if (gpu && keyDirty) {
+          gpu.keyBatch(lastSizeW, screenH, keyTop, keyHeight, keyLeft, keyWidth, lights)
+          keyDirty = false
+        }
+        const rebuild = dirtyRef.current
+        const redraw = dirtyRef.current || hitDirty.current || continuous || scrolling
+        hitDirty.current = false
+        if (redraw) {
           dirtyRef.current = false
-          drawFrame(now)
-          if (!effectsOnlyRef.current) drawVelocityLane()
+          drawFrame(now, rebuild, layoutMeasured)
+          if (!effectsOnlyRef.current && (noteEditorActive || velCanvas.style.display !== 'none')) drawVelocityLane()
+        }
+        if (storeRef.current.midi) rising = false
+        if (gpu && drawTrails && !storeRef.current.midi && (trailsDirty || rising || redraw)) {
+          rising = drawTrails(gpu, now, profile.glow, lastSizeW, lastSizeH, screenH, rebuild)
+          trailsDirty = false
         }
         // Paused Wait and overlay-only views still need the final clear frame.
         const state = storeRef.current
         let sustaining = false
-        if (reducedEffects || !state.hitEffectsEnabled) {
+        if (!state.hitEffectsEnabled) {
           contacts.clear()
           hitEffects.clear()
         } else {
           const pattern = state.hitEffectPattern
-          sustaining = contacts.update(now, state.midiHeldKeys, state.activeKeys, pattern, ({ x, y, width, color }) => {
-            hitEffects.spawn(pattern, x, y, color, now, width, true)
-            if (pattern === 'neonMist' && state.hitEffectBloomIntensity >= 2 && state.hitEffectBloomSpread >= 6)
-              hitEffects.spawn('particleBurst', x, y, color, now, width, true)
+          sustaining = contacts.update(now, useLiveKeys.getState().midiHeldKeys, state.activeKeys, pattern, ({ x, y, width, color, velocity }) => {
+            hitEffects.spawn(pattern, x, y, color, now, width, true, velocity)
+            if (profile.bloom && pattern === 'neonMist' && state.hitEffectBloomIntensity >= 2 && state.hitEffectBloomSpread >= 6)
+              hitEffects.spawn('particleBurst', x, y, color, now, width, true, velocity)
           })
           hitEffects.update(now)
         }
         const drifting = strikeLight.moving && !reducedMotion.matches && !reducedEffects
-        if (strikeLight.moving) strikeLight.update(drifting ? now : 0)
+        if (strikeLight.moving) {
+          const phase = drifting ? now : 0
+          if (gpu) gpu.drift(phase, profile.mistStep || 1)
+          else fallbackLight?.update(phase, profile.mistStep || 1)
+        }
+        const submitted = showFrameStats ? performance.now() : 0
         app.render()
-        if (continuous || scroll.moving || sustaining || hitEffects.animating) requestFrame()
-        else if (drifting) {
+        if (showFrameStats) sampleRender(now, lastPresented && !layoutMeasured ? now - lastPresented : 0, budget.mode === 'Automatic' ? budget.level : 0, budget.label + (gpu ? ' · GL2' : ' · Cached'), app.canvas.width, app.canvas.height, visibleNotes, hitEffects.count,
+          began - now, submitted - began, performance.now() - submitted)
+        lastPresented = showFrameStats ? now : 0
+        if (continuous || rising || scroll.moving || sustaining || hitEffects.animating) requestFrame()
+        else {
           // Idle drift reuses the existing scene. Input can request a frame immediately.
           previousFrame = 0
-          mistTimer = window.setTimeout(requestFrame, 40)
+          if (drifting) {
+            // Align with the shader's 30 Hz phase clock. Rendering time and
+            // waiting for vsync must not add another delay to every step.
+            const step = profile.mistStep || 1
+            const target = (Math.floor(now * .03 / step) + 1) * step / .03
+            mistTimer = window.setTimeout(() => {
+              mistTimer = undefined
+              requestFrame()
+              mistDeadline = target
+            }, Math.max(0, target - performance.now() - 8))
+          } else lastPresented = 0
         }
       }
       requestFrameRef.current = requestFrame
-      offHitEffect = onHitEffect(invalidateRoll)
+      offHitEffect = onHitEffect(requestHit)
       offEffectMode = usePractice.subscribe((state, previous) => {
         if (state.active === previous.active && state.way === previous.way &&
             state.waitOn === previous.waitOn && state.hand === previous.hand) return
@@ -2635,10 +2832,7 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
       })
       applyResize(el.clientWidth || 800, el.clientHeight || 600, window.devicePixelRatio || 1)
 
-      // ── Real window/layout resizes — routed through the same applyResize +
-      // last-requested-size check as drawFrame's own per-tick guard, so the
-      // two paths can't fight each other (e.g. both resizing the same frame
-      // to two different DPR readings taken a moment apart). ───────────────
+      // The layout observer and DPR listener share CSS dimensions.
       roInstance = new ResizeObserver(() => {
         if (!appRef.current) return
         const w = el.clientWidth, h = el.clientHeight
@@ -2648,6 +2842,54 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
         applyResize(w, h, dpr)
       })
       roInstance.observe(el)
+      if (gpu) {
+        const measureKeys = new ResizeObserver(() => {
+          layoutDirty = true
+          requestFrame()
+        })
+        const surface: Surface = {
+          keys(element, next) {
+            if (keyboard !== element) {
+              measureKeys.disconnect()
+              keyboard = element
+              if (element) {
+                measureKeys.observe(element)
+                const dock = element.closest('[data-training-dock]')
+                if (dock) measureKeys.observe(dock)
+              }
+              layoutDirty = true
+            }
+            if (!layoutDirty && !next.length && !lights.length) return
+            lights.length = next.length
+            for (let i = 0; i < next.length; i++) {
+              const { color, x, width, black } = next[i]
+              const light = lightPool[i] ??= { x, width, black, rgb: 0 }
+              light.x = x
+              light.width = width
+              light.black = black
+              light.rgb = lightRGB(color)
+              lights[i] = light
+            }
+            keyDirty = true
+            requestFrame()
+          },
+          trails(draw) {
+            drawTrails = draw
+            rising = false
+            trailsDirty = true
+            invalidateRoll()
+          },
+          wake() {
+            trailsDirty = true
+            requestFrame()
+          },
+        }
+        useSurface.setState({ current: surface })
+        releaseSurface = () => {
+          measureKeys.disconnect()
+          if (useSurface.getState().current === surface) useSurface.setState({ current: undefined })
+        }
+      }
     })
 
     return () => {
@@ -2671,9 +2913,11 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
         velocityCanvasRef.current = null
         velocityCtxRef.current    = null
       }
-      clearGradients()
-      strikeLightRef.current?.destroy()
-      strikeLightRef.current = null
+      releaseSurface?.()
+      offVisibility?.()
+      stamps.destroy()
+      fallbackBars?.destroy()
+      fallbackLight?.destroy()
       try { hitEffectsRef.current?.destroy() } catch {}
       hitEffectsRef.current = null
       if (appRef.current) {
@@ -2682,7 +2926,7 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
         appRef.current = null
       }
     }
-  }, [invalidateRoll])
+  }, [invalidateRoll, requestHit])
 
   return (
     <div
@@ -2703,7 +2947,8 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
           }}
         />
       )}
-      {!effectsOnly && <LoopOverlay scroll={scroll} />}
+      <FrameMeter />
+      {!effectsOnly && <LoopOverlay scroll={scroll} painter={loopPainter} invalidate={requestHit} />}
       {/* ── Note-name tooltip — shown in edit mode when note is too small for inline text ── */}
       {!effectsOnly && editTooltip && (
         <div style={{

@@ -40,13 +40,16 @@ export function troubleBars(k: TakeRecord, span = 4): { from: number; to: number
 
 /** The most recent earlier take played the same way, over much the same bars */
 export function comparable(k: TakeRecord, earlier: TakeRecord[]): TakeRecord | null {
+  let latest: TakeRecord | null = null
+  const minimum = Math.max(1, (k.toBar - k.fromBar + 1) / 2)
   for (let i = earlier.length - 1; i >= 0; i--) {
     const e = earlier[i]
+    if (e.at > k.at || (latest && e.at <= latest.at)) continue
     if (e.way !== k.way || e.hand !== k.hand || e.level !== k.level || waited(e) !== waited(k)) continue
     const overlap = Math.min(e.toBar, k.toBar) - Math.max(e.fromBar, k.fromBar) + 1
-    if (overlap >= Math.max(1, (k.toBar - k.fromBar + 1) / 2)) return e
+    if (overlap >= minimum) latest = e
   }
-  return null
+  return latest
 }
 
 function headlineFor(s: Situation): string {
@@ -67,9 +70,9 @@ function stillTricky(f: { from: number; to: number }, earlier: TakeRecord[]): bo
   for (const e of earlier) {
     let notes = 0, trouble = 0
     for (const [b, hit, missed, extra, waits] of e.bars) if (b >= f.from && b <= f.to) { notes += hit + missed; trouble += missed + extra + waits }
-    if (notes >= 2 && trouble / notes >= 0.2) times++
+    if (notes >= 2 && trouble / notes >= 0.2 && ++times === 2) return true
   }
-  return times >= 2
+  return false
 }
 
 export function howItWent(k: TakeRecord, opts: { earlier?: TakeRecord[]; session?: TakeRecord[]; rampedTo?: number | null; metronome?: boolean } = {}): HowItWent {

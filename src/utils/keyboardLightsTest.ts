@@ -20,6 +20,11 @@ export function runKeyboardLightsTest(): number {
   check(read(mergeKeyLights({ active: on('white', 51), song: off, explorer: off, locked: on('amber', 51) })) === '51amber', 'on a shared key the lock wins')
   check(read(mergeKeyLights({ active: off, song: off, explorer: on('teal', 60), locked: off })) === '60teal', 'an Explorer lights its tiles')
 
+  const scratch = on('stale', 88)
+  check(mergeKeyLights({ active: off, song, explorer: off, locked: off }, scratch) === scratch &&
+    read(scratch) === read(song), 'scratch buffers are reused without retaining stale lights')
+  mergeKeyLights({ active: off, song: off, explorer: off, locked: off }, scratch)
+  check(!scratch.keys.size && !scratch.colors.size && song.keys.size === 3, 'release clears only scratch state')
   const held = new Set([60])
   const playback = on('blue', 60)
   const lights = (active: KeyLights, heldNotes?: ReadonlySet<number>) =>

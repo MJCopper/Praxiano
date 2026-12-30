@@ -49,9 +49,12 @@ export function toggleCard(open = !useSession.getState().cardOpen): void {
 function lastTimeCard(): void {
   const all = song ? allTakes(cachedHistory(song)) : []
   if (!all.length) return
-  const sorted = [...all].sort((a, b) => b.at - a.at)
-  const last = sorted[0]
-  const words = howItWent(last, { earlier: sorted.slice(1), session: [last], metronome: metronomeAllowed() })
+  // allTakes returns a fresh array. Extract the latest without sorting
+  // the entire history or assuming synced takes arrived in time order.
+  let latest = 0
+  for (let i = 1; i < all.length; i++) if (all[i].at > all[latest].at) latest = i
+  const [last] = all.splice(latest, 1)
+  const words = howItWent(last, { earlier: all, session: [last], metronome: metronomeAllowed() })
   const when = new Date(last.at).toLocaleDateString(currentLanguage, { day: 'numeric', month: 'long' })
   useSession.setState({ card: { ...words, take: last, when: t`Last time you played it, ${when}` } })
 }

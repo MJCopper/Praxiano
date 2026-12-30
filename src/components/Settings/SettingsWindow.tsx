@@ -1,5 +1,5 @@
 import { isAndroidApp } from '../../platform/android/runtime'
-import { useId, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { memo, useId, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { BookOpen, Search, X } from 'lucide-react'
 import { useStore } from '../../store'
@@ -61,8 +61,12 @@ function GroupCards({ g }: { g: GroupInfo }) {
   )
 }
 
-export default function SettingsWindow() {
+function SettingsWindow() {
   const open = useStore(s => s.settingsWindowOpen)
+  return open ? <OpenSettings /> : null
+}
+
+function OpenSettings() {
   const group = useStore(s => s.settingsWindowGroup)
   const tabId = useId()
   const searchRef = useRef<HTMLInputElement>(null)
@@ -73,12 +77,12 @@ export default function SettingsWindow() {
   useEffect(() => {
     const tabs = (SHOWN_GROUPS.find(x => x.id === group) ?? SHOWN_GROUPS[0]).tabs ?? []
     setTab(Math.max(0, tabs.findIndex(tb => tb.key && tb.key === wantTab)))
-  }, [group, open, wantTab])
+  }, [group, wantTab])
   const contentRef = useRef<HTMLDivElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const dialog = dialogRef.current
-    if (!open || !dialog) return
+    if (!dialog) return
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const root = document.getElementById('root')
     const wasInert = root?.inert ?? false
@@ -109,7 +113,7 @@ export default function SettingsWindow() {
       if (root) root.inert = wasInert
       if (previous?.isConnected) previous.focus({ preventScroll: true })
     }
-  }, [open])
+  }, [])
   // ── Where the window sits and how big it is (utils/settingsFrame.ts). Moved
   // by the header, resized by any edge or corner; the content scales with it.
   // Remembered between openings, and kept inside the app window. ──────────
@@ -117,13 +121,11 @@ export default function SettingsWindow() {
   const [frame, setFrame] = useState<Frame>(() => fitFrame(useStore.getState().settingsWindowFrame ?? defaultFrame(view()), view()))
   const frameRef = useRef(frame)
   frameRef.current = frame
-  useEffect(() => { if (open) setFrame(fitFrame(useStore.getState().settingsWindowFrame ?? defaultFrame(view()), view())) }, [open])
   useEffect(() => {
-    if (!open) return
     const onResize = () => setFrame(f => fitFrame(f, view()))
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
-  }, [open])
+  }, [])
   // one drag at a time: follows the mouse, saved when let go
   const follow = (e: React.MouseEvent, cursor: string, next: (dx: number, dy: number) => Frame) => {
     e.preventDefault(); e.stopPropagation()
@@ -153,10 +155,9 @@ export default function SettingsWindow() {
   const resetFrame = () => { setFrame(defaultFrame(view())); useStore.getState().setSettingsWindowFrame(null) }
   const zoom = frameZoom(frame)
 
-  useEffect(() => { setQuery('') }, [open, group])
+  useEffect(() => { setQuery('') }, [group])
   // Esc: clears an active search first, otherwise closes
   useEffect(() => {
-    if (!open) return
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
@@ -171,10 +172,9 @@ export default function SettingsWindow() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open, query])
+  }, [query])
   useEffect(() => { contentRef.current?.scrollTo({ top: 0 }) }, [group, query, tab])
 
-  if (!open) return null
   const close = () => useStore.getState().closeSettingsWindow()
   const g = SHOWN_GROUPS.find(x => x.id === group) ?? SHOWN_GROUPS[0]
   const results = query.trim() ? searchSettings(query).filter(r => SHOWN_GROUPS.includes(r.group)).map(r => ({ ...r, settings: r.settings.filter(s => settingAvailable(s.id)) })).filter(r => r.settings.length) : null
@@ -327,3 +327,5 @@ const RESIZE_HANDLE: Record<Edge, CSSProperties> = {
   se: { bottom: -CORNER / 2, right: -CORNER / 2, width: CORNER, height: CORNER },
   sw: { bottom: -CORNER / 2, left: -CORNER / 2, width: CORNER, height: CORNER },
 }
+
+export default memo(SettingsWindow)

@@ -1,3 +1,4 @@
+import { useLiveKeys } from '../store/liveKeys'
 import { useStore } from '../store'
 import { buildCompactVoicing, detectChordWithInversion, inversionForKnownChord, localizeChord } from '../utils/chordDetection'
 import { targetRange } from '../utils/keyView'
@@ -25,7 +26,7 @@ export function chordForKeyboard(which: 'toPlay' | 'youPlay'): ShownChord | null
     if (!info) return null
     return { notes, name: localizeChord(info.name, s.noteNaming, s.accidentals, s.chordNamingStyle) ?? info.name, inversion: info.ordinal ? Number(info.ordinal) : 0 }
   }
-  if (which === 'youPlay') return named([...s.midiHeldKeys])
+  if (which === 'youPlay') return named([...useLiveKeys.getState().midiHeldKeys])
   const part = useToPlay.getState().notes
   if (s.toPlayShows === 'notes') return named(part)
   const ev = songChordEventAt(s.currentTime), ch = ev?.structured

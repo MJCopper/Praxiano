@@ -1,3 +1,5 @@
+import { eventCursor } from '../audio/eventCursor'
+
 // ── Praxiano listens: pairing what you play with your part (practice stage 2) ───
 // Pure: no store, no clock. Every note of your part is "expected" at its place
 // in the song; every key you press is "played" at the place in the song where
@@ -63,8 +65,7 @@ export class Matcher {
   play(p: Played): Outcome {
     let best = -1, bestD = Infinity
     // binary search to the window's start, then scan through it
-    let lo = 0, hi = this.exp.length
-    while (lo < hi) { const m = (lo + hi) >> 1; if (this.exp[m].time < p.time - this.window) lo = m + 1; else hi = m }
+    const lo = eventCursor(this.exp, p.time - this.window)
     for (let i = lo; i < this.exp.length && this.exp[i].time <= p.time + this.window; i++) {
       if (this.state[i] !== 'pending' || this.exp[i].midi !== p.midi) continue
       const d = Math.abs(this.exp[i].time - p.time)
@@ -79,9 +80,15 @@ export class Matcher {
   }
 
   /** A physical key press satisfies every unison at this step. */
-  playStepNotes(p: Played, step: readonly number[]): Outcome[] {
-    const indexes = step.filter(i => this.state[i] === 'pending' && this.exp[i].midi === p.midi)
-    return indexes.length ? indexes.map(i => this.record({ ...p, time: this.exp[i].time }, i)) : [this.record(p, -1)]
+  playStepNotes(p: Played, step: readonly number[], results: Outcome[] = []): Outcome[] {
+    results.length = 0
+    for (const i of step) {
+      if (this.state[i] !== 'pending' || this.exp[i].midi !== p.midi) continue
+      const time = this.exp[i].time
+      results.push(this.record(time === p.time ? p : { ...p, time }, i))
+    }
+    if (!results.length) results.push(this.record(p, -1))
+    return results
   }
 
   private record(p: Played, best: number): Outcome {
@@ -134,21 +141,26 @@ export class Matcher {
   /** Playing from `time` (a seek, the loop going round): a fresh take from
    *  there. What lies before isn't part of it; everything after is to play */
   restartAt(time: number): void {
-    for (let i = 0; i < this.exp.length; i++) {
-      const inTake = this.exp[i].time >= time - 1e-6
-      this.state[i] = inTake && !this.outOfReach[i] ? 'pending' : 'skip'
-      this.offsets[i] = null
+    this.nextMiss = eventCursor(this.exp, time - 1e-6)
+    this.state.fill('skip', 0, this.nextMiss)
+    for (let i = this.nextMiss; i < this.exp.length; i++) {
+      this.state[i] = this.outOfReach[i] ? 'skip' : 'pending'
     }
+    this.offsets.fill(null)
     this.alternation=undefined
     this.extras = []
-    this.nextMiss = 0
-    while (this.nextMiss < this.exp.length && this.exp[this.nextMiss].time < time - 1e-6) this.nextMiss++
   }
 
   /** Notes your keyboard can't reach: neither expected nor missed */
   skip(pred: (e: Expected) => boolean, forGood = false): number {
     let n = 0
-    this.exp.forEach((e, i) => { if (pred(e) && this.state[i] === 'pending') { this.state[i] = 'skip'; if (forGood) this.outOfReach[i] = true; n++ } })
+    this.exp.forEach((e, i) => {
+      if (!pred(e)) return
+      // A temporary skip before the playhead must not hide a permanent
+      // controller-range exclusion when the player later rewinds.
+      if (forGood) this.outOfReach[i] = true
+      if (this.state[i] === 'pending') { this.state[i] = 'skip'; n++ }
+    })
     return n
   }
 
@@ -157,10 +169,8 @@ export class Matcher {
 
   coverage(from: number, to: number): { expected: number; unreachable: number } {
     let expected = 0, unreachable = 0
-    for (let i = 0; i < this.exp.length; i++) {
-      const time = this.exp[i].time
-      if (time >= to) break
-      if (time < from - 1e-6) continue
+    const end = eventCursor(this.exp, to)
+    for (let i = eventCursor(this.exp, from - 1e-6); i < end; i++) {
       if (this.outOfReach[i]) unreachable++
       else expected++
     }
@@ -170,22 +180,24 @@ export class Matcher {
   summary(range?: { from: number; to: number }): Summary {
     const s: Summary = { ...tally(), pending: 0, perHand: { L: tally(), R: tally() }, perBar: new Map(), meanOffset: 0, spread: 0, hitOffsets: [] }
     const bar = (b: number) => { let t = s.perBar.get(b); if (!t) { t = tally(); s.perBar.set(b, t) } return t }
-    this.exp.forEach((e, i) => {
-      if (range && (e.time < range.from - 1e-6 || e.time >= range.to)) return
+    const start = range ? eventCursor(this.exp, range.from - 1e-6) : 0
+    const end = range ? eventCursor(this.exp, range.to) : this.exp.length
+    for (let i = start; i < end; i++) {
       const st = this.state[i]
-      if (st === 'pending') { s.pending++; return }
-      if (st === 'skip') return
+      if (st === 'pending') { s.pending++; continue }
+      if (st === 'skip') continue
+      const e = this.exp[i]
       s[st]++; s.perHand[e.hand][st]++; bar(e.bar)[st]++
       const offset = this.offsets[i]
       if (st === 'hit' && offset !== null) s.hitOffsets.push({ bar: e.bar, hand: e.hand, offset })
-    })
+    }
     for (const x of this.extras) {
-      if (range && x.played.time >= range.to) continue
+      if (range && (x.played.time < range.from - 1e-6 || x.played.time >= range.to)) continue
       s.extra++; bar(x.bar).extra++
     }
-    const offs = s.hitOffsets.map(h => h.offset)
-    s.meanOffset = offs.length ? offs.reduce((a, b) => a + b, 0) / offs.length : 0
-    s.spread = offs.length > 1 ? Math.sqrt(offs.reduce((a, b) => a + (b - s.meanOffset) ** 2, 0) / offs.length) : 0
+    const offs = s.hitOffsets
+    s.meanOffset = offs.length ? offs.reduce((a, b) => a + b.offset, 0) / offs.length : 0
+    s.spread = offs.length > 1 ? Math.sqrt(offs.reduce((a, b) => a + (b.offset - s.meanOffset) ** 2, 0) / offs.length) : 0
     return s
   }
 }
@@ -211,9 +223,7 @@ export class StepWaiter {
   private done(k: number) { return this.steps[k].idx.every(i => this.m.isDone(i)) }
   /** Playing from `time`: the next step is the first at or after it */
   reset(time: number): void {
-    let lo = 0, hi = this.steps.length
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (this.steps[mid].time < time - 1e-6) lo = mid + 1; else hi = mid }
-    this.cur = lo
+    this.cur = eventCursor(this.steps, time - 1e-6)
   }
   /** The song has reached `clock`: the step to wait at, or null to play on */
   check(clock: number): { time: number; idx: readonly number[] } | null {

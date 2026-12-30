@@ -30,7 +30,7 @@ export type SettingId =
   | 'learningPreferences' | 'practiceMode' | 'practiceWaitOnEntry' | 'practiceAutoStartWait' | 'practiceAutoLeftHand' | 'practiceSummary' | 'practicePlaybar' | 'practiceFingering' | 'scoreFingering' | 'fingerHints' | 'handsApart' | 'octaveIn' | 'handSize' | 'toPlayShows' | 'stepThrough' | 'chordPrompter' | 'closePanels' | 'handTags' | 'trackVu'
   | 'displaySystem' | 'accidentals' | 'chordTracking' | 'chordReading' | 'chordNaming'
   | 'keyRange' | 'portableKeyboards' | 'showOctaves' | 'showNoteNames' | 'reflectPianoRoll' | 'preciseScrubTime' | 'explorerPause' | 'mutedOnRoll' | 'tempoDisplay'
-  | 'rollZoom' | 'barNumbers' | 'playbar' | 'playbarDistance' | 'dimBelowPlaybar' | 'visualEffects'
+  | 'rollZoom' | 'barNumbers' | 'playbar' | 'playbarDistance' | 'dimBelowPlaybar' | 'graphicsQuality' | 'visualEffects'
   | 'theme' | 'handColors' | 'appZoom' | 'fitToWindow' | 'tooltips' | 'tours' | 'starmap'
   | 'showLanguageSwitcher' | 'followSystemLanguage' | 'menuLanguages' | 'translations' | 'translationUpdates'
   | 'midiKeyboards' | 'midiReconnect' | 'liveResponse' | 'latencyOffset' | 'gmOutput' | 'touchResponse' | 'duplicateFilter'
@@ -51,7 +51,7 @@ export const GROUPS: GroupInfo[] = [
   { id: 'audio', stack: [['soundEngine', 'vstInstrument']], name: t`Audio`, intro: t`Set your audio preferences`, manualUrl: 'https://github.com/MJCopper/Praxiano/tree/HEAD/docs' },
   { id: 'controls', name: t`Controls`, intro: t`Playback and practice controls`, manualUrl: 'https://github.com/MJCopper/Praxiano/tree/HEAD/docs' },
   { id: 'piano-roll', name: t`Visual Settings`, intro: t`Tune the falling notes`, manualUrl: 'https://github.com/MJCopper/Praxiano/tree/HEAD/docs',
-    stack: [['visualEffects', 'musicalInfo'], ['rollZoom'], ['barNumbers', 'playbar', 'playbarDistance', 'dimBelowPlaybar']], looseFirst: true },
+    stack: [['visualEffects', 'musicalInfo'], ['graphicsQuality', 'rollZoom'], ['barNumbers', 'playbar', 'playbarDistance', 'dimBelowPlaybar']], looseFirst: true },
   { id: 'midi', name: t`MIDI Keyboard`, intro: t`Manage your keyboards`, manualUrl: 'https://github.com/MJCopper/Praxiano/tree/HEAD/docs',
     tabs: [
       { name: t`Keyboards`, ids: ['midiKeyboards', 'midiTools', 'midiReconnect'], columns: 3, aside: 'noKeyboards' },
@@ -306,6 +306,9 @@ with octave buttons to move them. Notes beyond their edges show fainter on the k
   { id: 'dimBelowPlaybar', group: 'piano-roll', name: t`Dim below playbar`, summary: t`Darken the area below the white line.`,
     description: t`Dims the notes and grid below the visible playbar so upcoming notes stand out.`,
     keywords: 'playbar waterfall dim shading notes contrast' },
+  { id: 'graphicsQuality', group: 'piano-roll', name: t`Graphics quality`, summary: t`Balance waterfall detail and frame rate.`,
+    description: t`Automatic adjusts effects and resolution while you play. Performance favours smoother scrolling. Ultra uses full display resolution. The optional meter measures frame intervals and input to the next animation callback.`,
+    keywords: 'fps lag performance graphics quality frame rate monitor diagnostics' },
   { id: 'visualEffects', group: 'piano-roll', name: t`Visual Effects`, summary: t`Choose Neon Glow, Mist, Neon Mist or another strike effect.`,
     description: t`An animated flourish when notes hit the playbar during playback. Choose which tracks, the colour, the pattern and the glow.`,
     keywords: 'effects bloom glow neon mist particles hit minimal classic cinematic visual presets' },

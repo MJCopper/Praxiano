@@ -1,3 +1,4 @@
+import { base64ToBytes as fromBase64 } from '../utils/base64'
 // ── Practice mode's Version switch: As written · Easier · With the tune ──────
 // Each rebuild is its own lesson version, a file beside the song in its Praxiano
 // folder (rebuildSave.ts, marked by arrangedMark.ts). While practising, the
@@ -79,7 +80,6 @@ export const useSongVersions = create<VersionsState>(() => ({ of: null, kinds: {
 /** Has the open song a rebuilt version to switch to (or is it one)? */
 export const hasVersionSwitch = (s: VersionsState) => !!(s.kinds.easier || s.kinds.tune) && Object.keys(s.kinds).length > 1
 
-const fromBase64 = (b64: string) => { const b = atob(b64), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u }
 
 function describe(m: any, path: string, n: number): VersionFile {
   const s = useStore.getState()

@@ -80,6 +80,7 @@ export function androidPracticeDatabase(legacy: () => { path: string; data: unkn
     markLegacySongsImported: () => batch([statement("INSERT OR IGNORE INTO migrations VALUES ('ios-midi-v1')")]),
     songs: library.files,
     songInfo: library.info,
+    songStats: library.stats,
     readSong: library.read,
     importSong: (path: string, data: string, modified?: number) => mutate(() => library.save(path, data, modified)),
     deleteSong: (path: string) => mutate(async () => {

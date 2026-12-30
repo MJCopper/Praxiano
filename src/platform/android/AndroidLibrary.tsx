@@ -1,7 +1,7 @@
 import { useLessonFilter } from '../../components/Practice/LessonFilter'
 import LessonVersions from '../../components/Practice/LessonVersions'
 import ResumeLesson from '../../components/Practice/ResumeLesson'
-import { useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Folder, FolderOpen, ListPlus, Pencil, Trash2, X } from 'lucide-react'
 import { useStore } from '../../store'
 import type { LibraryFile } from '../../types'
@@ -140,11 +140,11 @@ function LibraryRows({ folders, songs, editing, folderRow, songRow, empty }: {
   )
 }
 
-export default function AndroidLibrary() {
+function AndroidLibrary() {
   const open = useStore(s => s.settingsPanelOpen)
-  const files = useStore(s => s.libraryFiles)
+  const files = useStore(s => s.settingsPanelOpen ? s.libraryFiles : null)
   const root = useStore(s => s.libraryFolder) ?? '/Library'
-  const queue = useStore(s => s.queue.paths)
+  const queue = useStore(s => s.settingsPanelOpen ? s.queue.paths : null)
   const { stop } = usePlayback()
   const [folder, setFolder] = useState<string | null>(null)
   const [query, setQuery] = useState('')
@@ -159,13 +159,13 @@ export default function AndroidLibrary() {
   const prefix = parent + '/'
   const searching = useDeferredValue(query.trim().toLocaleLowerCase())
   const queued = useMemo(() => new Set(queue), [queue])
-  const lesson = useLessonFilter()
-  const index = useMemo(() => open ? libraryIndex(files, root) : null, [files, root, open])
+  const lesson = useLessonFilter(open)
+  const index = useMemo(() => open && files ? libraryIndex(files, root) : null, [files, root, open])
   const songs = useMemo(() => {
     if (!index) return []
     if (!searching && !lesson.active) return index.byFolder.get(parent) ?? []
     const matches: LibraryFile[] = []
-    for (const entry of index.entries) if (lesson.matches(entry.file) && entry.searchName.includes(searching)) matches.push(entry.file)
+    for (const entry of index.entries) if (entry.searchName.includes(searching) && lesson.matches(entry.file)) matches.push(entry.file)
     return matches
   }, [index, parent, searching, lesson.matches, lesson.active])
   if (!index) return null
@@ -302,3 +302,5 @@ export default function AndroidLibrary() {
     </section>
   )
 }
+
+export default memo(AndroidLibrary)

@@ -11,7 +11,7 @@ import { ToolbarLabel } from '../../components/Transport/ToolbarLabel'
 import { BpmValue, LongPressArrow } from '../../components/Transport/TopBar'
 import { PORTABLE_SIZES, STANDARD_SIZES, isPortableSize } from '../../utils/keyLayout'
 import { setClientPref } from '../../utils/clientPrefs'
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { App as AndroidApp } from '@capacitor/app'
 import { Bluetooth, Library, Pause, Play, Repeat, SkipBack, Maximize, Minimize, ListMusic, ChevronUp, ChevronDown, Hourglass, Hand } from 'lucide-react'
 import { t } from '../../utils/i18n'
@@ -126,7 +126,7 @@ export function AndroidOctaveControls() {
   )
 }
 
-export default function AndroidTransport({ chordSlotRef }: { chordSlotRef: (node: HTMLDivElement | null) => void }) {
+function AndroidTransport({ chordSlotRef }: { chordSlotRef: (node: HTMLDivElement | null) => void }) {
   const { play, pause } = usePlayback()
   const midi = useStore(s => s.midi)
   const playing = useStore(s => s.playbackState === 'playing')
@@ -275,3 +275,5 @@ export function AndroidControls() {
     </div>
   )
 }
+
+export default memo(AndroidTransport)

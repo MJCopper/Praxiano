@@ -1,4 +1,4 @@
-import { statement } from './historySql'
+import { statement, type SqlStatement, type SqlRow } from './historySql'
 
 // File paths are logical library names. Only the content table holds bytes.
 // Keep entries independent of the practice index so resetting progress is safe.
@@ -26,3 +26,25 @@ export const pruneBlob = (digest: string) => statement(
 export const addFolder = (key: string, path: string) => statement(
   'INSERT OR IGNORE INTO midi_folders(path_key,path) VALUES (?,?)', key, path)
 export const supportedSong = /\.(mid|midi|kar|musicxml|xml|mxl|gp|gp3|gp4|gp5|gpx|cap)$/i
+
+// Keep each query below mobile bind limits. IN doesn't preserve input order
+// or duplicates, so reconstruct the result using the caller's original paths.
+export async function midiStats(
+  paths: string[],
+  keyOf: (path: string) => string,
+  query: (command: SqlStatement) => SqlRow[] | Promise<SqlRow[]>,
+) {
+  const results: {path: string; size: number; mtime: number}[] = []
+  for (let start = 0; start < paths.length; start += 128) {
+    const keys = paths.slice(start, start + 128).map(keyOf)
+    const rows = await query(statement(
+      `SELECT path_key,size,mtime FROM midi_files WHERE path_key IN (${keys.map(() => '?').join(',')})`,
+      ...keys))
+    const byKey = new Map(rows.map(row => [row.path_key, row]))
+    for (let i = 0; i < keys.length; i++) {
+      const row = byKey.get(keys[i])
+      if (row) results.push({ path: paths[start + i], size: Number(row.size), mtime: Number(row.mtime) })
+    }
+  }
+  return results
+}

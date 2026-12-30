@@ -31,17 +31,24 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
     const lib = db.library
     lib.initialize(root, false)
     let marks = { tags: [], favourite: false }
-    let inventories = 0
+    let inventories = 0, previewCounts, refreshes = 0, batches = 0
     const hooks = {
+      libraryChanged() { refreshes++ },
+      previewCounts(value) { previewCounts = value.counts },
       busy: () => false,
       invalidate() {},
       moved() {},
-      marks: (_song, value) => {
+      marks: (song, value, hasPath) => {
+        if (song && value) {
+          assert.ok(hasPath(song.absolute), 'marks see the current local inventory')
+          assert.ok(!hasPath(join(root, 'Missing.mid')))
+        }
         if (value) marks = { tags: value.tags, favourite: value.favourite }
         return marks
       },
       async local(action, p) {
         if (action === 'inventory') inventories++
+        if (action === 'saveAttempts') batches++
         if (action === 'inventory')
           return (await db.sync(action)).map((s) => ({ ...s, absolute: s.path, path: relative(root, s.path) }))
         if (action === 'read') {
@@ -61,6 +68,9 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
       sync: (preview = false) => synchronize(options, hooks, preview),
       poll: () => synchronize(options, {...hooks, poll: true}),
       inventories: () => inventories,
+      refreshes: () => refreshes,
+      batches: () => batches,
+      previewCounts: () => previewCounts,
     }
   }
   const a = create('PC'),
@@ -68,10 +78,15 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
   const bytes = Buffer.from('4d546864000000060000000101e04d54726b0000000400ff2f00', 'hex')
   a.lib.write(a.path, bytes)
   assert.match(await a.sync(true), /1 local/)
+  assert.deepEqual(a.previewCounts(), { song: 0, take: 0, checkpoint: 0, attempt: 0 })
+  assert.equal((await a.db.sync('counts')).song, 1)
+  assert.equal(await a.db.sync('meta', {key:'cursor'}), undefined)
   await b.sync()
   assert.equal(b.lib.files().length, 0)
+  a.marks({ favourite: true, tags: [] })
   await a.sync()
   await b.poll()
+  assert.deepEqual(b.marks(), a.marks())
   assert.deepEqual(b.lib.read(b.path), bytes)
   const scans = b.inventories()
   assert.equal(await b.poll(), '')
@@ -85,6 +100,8 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
       sessions: [{ id: 1, notes: 1, takes: [{ at: 3, hand, wait: true, played: [[0, 60]] }] }],
     })
   }
+  const history = await a.db.sync('history', { path: a.path, digest: (await a.db.sync('inventory'))[0].digest })
+  assert.equal(history.sessions[0].takes[0].played, undefined)
   a.db.checkpoint(a.path, { cue: 4 })
   a.marks({ favourite: true, tags: ['Test'] })
   a.db.training({ id: '100/12345', at: 100, exercise: 'scale' })
@@ -92,20 +109,31 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
   await b.sync()
   await a.sync()
   await b.sync()
+  assert.equal(a.refreshes(), 0, 'local uploads do not reload the library')
+  assert.equal(b.refreshes(), 1, 'only the initial download changes the file list')
   assert.deepEqual(b.marks(), a.marks())
   assert.equal((await b.db.sync('attempts')).length, 1)
   assert.equal((await a.db.sync('attempts')).length, 1)
   assert.equal(b.db.checkpoints(b.path)[0].progress.cue, 4)
   for (const app of [a, b]) {
+    const expected = { song: 1, take: 2, checkpoint: 1, attempt: 1 }
+    assert.deepEqual({ ...await app.db.sync('counts') }, expected)
+    assert.deepEqual(JSON.parse(await app.db.sync('meta', {key:'cursor'})).snapshot.counts, expected)
     const takes = app.db.load(app.path).sessions.flatMap((s) => s.takes)
     assert.deepEqual(takes.map((t) => t.hand).sort(), ['L', 'R'])
     assert.equal(takes.filter((t) => t.played).length, 1)
   }
+  for (let i = 1; i <= 101; i++) a.db.training({ id: 'attempt-' + i, at: i, exercise: 'scale' })
+  await a.sync()
+  await b.sync()
+  assert.equal(b.batches(), 3, 'one initial batch and two batches for 101 records')
+  assert.equal((await b.db.sync('counts')).attempt, 102)
   a.lib.move([{ oldPath: a.path, newPath: a.path + '2.mid' }])
   await a.sync()
   await b.sync()
   assert.equal(b.db.load(b.path + '2.mid').sessions[0].takes.length, 2)
   assert.equal(sent, 1)
+  assert.equal(b.refreshes(), 2, 'remote rename refreshes the library')
   const c = create('Second')
   const other = Buffer.from(bytes)
   other[13] = 128

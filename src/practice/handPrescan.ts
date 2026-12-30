@@ -1,3 +1,4 @@
+import { useWaiting } from './waitState'
 // ── Reading the library ahead, in the background ────────────────────────────
 // The trained hand model is too slow to read a long song every time it opens,
 // so Praxiano reads the whole library once, in the background, a few seconds
@@ -13,7 +14,7 @@ import { useStore } from '../store'
 import { addReadings, takeFreshReadings, forgetReadings, readingStats, type StoredReadings } from '../utils/handReadCache'
 import { HAND_MODEL_NAME, handModelOn } from '../utils/handModelReader'
 import { READY_RULES } from '../utils/practiceReadiness'
-import { base64ToBytes } from '../utils/foreignFormatImport'
+import { base64ToBytes } from '../utils/base64'
 import type { SongKind } from '../utils/queueView'
 import type { PrescanJob, PrescanReply } from './handPrescan.worker'
 
@@ -63,7 +64,11 @@ export const prescanReady = (path: string): boolean | undefined => readyByPath.g
 export const prescanKind = (path: string): SongKind | undefined => readyByPath.get(norm(path))?.kind
 export const prescanFingerprint = (path: string): string | undefined => readyByPath.get(norm(path))?.fp
 /** Every Library song found ready so far (lower case, forward slashes) */
-export const prescanReadyPaths = (): string[] => [...readyByPath].filter(([, r]) => r.ready).map(([p]) => p)
+export function prescanReadyPaths(): string[] {
+  const paths: string[] = []
+  for (const [path, answer] of readyByPath) if (answer.ready) paths.push(path)
+  return paths
+}
 /** A song whose file is gone: no lesson, and not counted as one */
 export function forgetSong(path: string): void {
   stamps.delete(path)
@@ -138,7 +143,7 @@ function getWorker(): Promise<Worker> {
   return workerPromise
 }
 
-const playing = () => useStore.getState().playbackState === 'playing'
+const busy = () => document.hidden || useStore.getState().playbackState === 'playing' || useWaiting.getState().holding
 const sleep = (ms: number) => new Promise(res => setTimeout(res, ms))
 
 let jobId = 0
@@ -188,6 +193,8 @@ export async function prescanLibrary(): Promise<void> {
   const revision = generation
   const t0 = performance.now()
   try {
+    while (busy() && generation === revision && handModelOn()) await sleep(1000)
+    if (generation !== revision || !handModelOn()) return
     await load()
     if (generation !== revision) return
     const libraryFiles = useStore.getState().libraryFiles
@@ -218,7 +225,7 @@ export async function prescanLibrary(): Promise<void> {
     let metadata = new Map<string, FileStamp>()
     const batchSize = 64
     for (let i = 0; i < files.length && current() && handModelOn(); i++) {
-      while (playing() && current() && handModelOn()) await sleep(1000)
+      while (busy() && current() && handModelOn()) await sleep(1000)
       if (!current() || !handModelOn()) break
       if (i % batchSize === 0) {
         const paths = files.slice(i, i + batchSize).map(file => file.path)
@@ -238,7 +245,8 @@ export async function prescanLibrary(): Promise<void> {
           ? cached.answer : undefined
         if (!answer) {
           const result = await songBytes(file.path)
-          if (!current()) break
+          while (busy() && current() && handModelOn()) await sleep(1000)
+          if (!current() || !handModelOn()) break
           if (result) {
             const key = fileKey(result.bytes, options)
             answer = readDone.get(key)

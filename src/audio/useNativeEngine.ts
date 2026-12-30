@@ -1,3 +1,4 @@
+import { lightKey, clearAllKeys } from './playbackLights'
 import {useInstrument} from './liveInstrument'
 import { isPracticeStepMove } from '../practice/stepMotion'
 // ── Native audio engine (beta) — the renderer side of song playback ──────────
@@ -210,7 +211,6 @@ function sendTransportSettings() {
 const LOOKAHEAD_SEC = 1.5
 const REFILL_MS = 400
 const _timers = new Set<ReturnType<typeof setTimeout>>()
-const _keyTimers = new Map<number, ReturnType<typeof setTimeout>>()
 let _refill: ReturnType<typeof setInterval> | null = null
 interface VisualTrack {
   notes: ParsedTrack['notes']
@@ -220,29 +220,11 @@ interface VisualTrack {
 }
 let _vis: { startPerf: number; startSec: number; ratio: number; transpose: number; tracks: VisualTrack[]; scope: string } | null = null
 
-export function nativeLightKey(midiNum: number, color: string, durMs: number, effect = true) {
-  const prev = _keyTimers.get(midiNum)
-  if (prev) clearTimeout(prev)
-  const { activeKeys, activeKeyColors } = useStore.getState()
-  const nk = new Set(activeKeys); nk.add(midiNum)
-  const nc = new Map(activeKeyColors); nc.set(midiNum, color)
-  useStore.setState({ activeKeys: nk, activeKeyColors: nc })
-  if (effect) pushHitEffect(midiNum, color)
-  _keyTimers.set(midiNum, setTimeout(() => {
-    _keyTimers.delete(midiNum)
-    const { activeKeys: k, activeKeyColors: c } = useStore.getState()
-    const a = new Set(k); a.delete(midiNum)
-    const b = new Map(c); b.delete(midiNum)
-    useStore.setState({ activeKeys: a, activeKeyColors: b })
-  }, Math.max(50, durMs)))
-}
-
 function clearVisuals() {
   _timers.forEach(clearTimeout); _timers.clear()
   if (_refill) { clearInterval(_refill); _refill = null }
-  _keyTimers.forEach(clearTimeout); _keyTimers.clear()
   _vis = null
-  useStore.setState({ activeKeys: new Set(), activeKeyColors: new Map() })
+  clearAllKeys()
 }
 
 function startVisuals(startSec: number) {
@@ -294,8 +276,8 @@ function refillVisuals() {
       const timer = setTimeout(() => {
         _timers.delete(timer)
         const color = liveHandColor(n, base, homogeneous)
-        if (state.showOnKeyboard) nativeLightKey(key, color, Math.min(dur + 30, 2500))
-        else if (v.scope === 'all') pushHitEffect(key, color)
+        if (state.showOnKeyboard) lightKey(key, color, Math.min(dur + 30, 2500), true, n.velocity * 127)
+        else if (v.scope === 'all') pushHitEffect(key, color, false, undefined, n.velocity * 127)
       }, delay)
       _timers.add(timer)
     }

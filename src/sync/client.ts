@@ -1,3 +1,4 @@
+import { base64ToBytes, bytesToBase64 } from '../utils/base64'
 import type { Change, LocalSong, SyncCall } from './local'
 import type { SongHistory, SessionRecord } from '../practice/history'
 
@@ -8,7 +9,21 @@ export interface Options {
   progressOnly: boolean
 }
 export class SyncAuthError extends Error {}
+export type SyncCounts = Record<'song' | 'take' | 'checkpoint' | 'attempt', number>
+export interface Snapshot { counts: SyncCounts; at: number }
+
+function serverSnapshot(rows: Iterable<Change>): Snapshot {
+  const counts: SyncCounts = { song: 0, take: 0, checkpoint: 0, attempt: 0 }
+  for (const { kind, deleted } of rows) {
+    if (!deleted && (kind === 'song' || kind === 'take' || kind === 'checkpoint' || kind === 'attempt'))
+      counts[kind]++
+  }
+  return { counts, at: Date.now() }
+}
+
 export interface Hooks {
+  libraryChanged?: () => void
+  previewCounts?: (value: Snapshot) => void
   poll?: boolean
   followUp?: () => void
   review?: () => void
@@ -16,24 +31,27 @@ export interface Hooks {
   authenticated?: () => Promise<void>
   busy: (path: string) => boolean
   moved: (from: string, to: string) => void
-  marks: (song: LocalSong, value?: any) => any
+  marks: (song: LocalSong, value?: any, hasPath?: (path: string) => boolean) => any
   choose?: (name: string, local: any, remote: any) => Promise<string>
   invalidate: (path: string) => void
   status?: (message: string) => void
 }
 const same = (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b)
 const utf8 = new TextEncoder()
-async function hash(data: Uint8Array | string) {
-  const bytes = typeof data === 'string' ? utf8.encode(data) : Uint8Array.from(data)
+async function hash(data: Uint8Array<ArrayBuffer> | string) {
+  const bytes = typeof data === 'string' ? utf8.encode(data) : data
   return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
     .map((n) => n.toString(16).padStart(2, '0'))
     .join('')
 }
-function encode(bytes: Uint8Array) {
-  let s = ''
-  for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768))
-  return btoa(s)
+// A decoded file owns its entire buffer. For subviews, send only the
+// requested bytes, never the rest of the backing allocation.
+function uploadBody(bytes: Uint8Array): ArrayBuffer {
+  if (bytes.buffer instanceof ArrayBuffer && bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength)
+    return bytes.buffer
+  return bytes.slice().buffer
 }
+
 function validPath(path: string) {
   return (
     typeof path === 'string' &&
@@ -77,7 +95,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
           ? {}
           : { 'Content-Type': binary ? 'application/octet-stream' : 'application/json' }),
       },
-      body: binary ? Uint8Array.from(input) : JSON.stringify(input),
+      body: binary ? uploadBody(input) : JSON.stringify(input),
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(60000)]) : AbortSignal.timeout(60000),
     })
     if (!response.ok && response.status === 422 && route.startsWith('blobs/') && method === 'PUT')
@@ -134,7 +152,13 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
         await local('page', {
           events: page.events,
           clear: snapshot && after === 0,
-          cursor: { instance: info.instance, generation, after: page.next },
+          cursor: {
+            instance: info.instance, generation, after: page.next,
+            // Publish counts only for a complete snapshot, never a partial page.
+            snapshot: finishing && page.next === through
+              ? serverSnapshot(remote.values())
+              : fresh ? undefined : cursor.snapshot,
+          },
         })
       after = page.next
     } while (after !== through)
@@ -156,16 +180,25 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     )
     writes.clear()
   }
-  const inventory: LocalSong[] = await local('inventory')
+  let inventory: LocalSong[] = await local('inventory')
   const songs = inventory.filter((s) => selected(s.path))
-  const remoteSongs = [...remote.values()].filter((r) => r.kind === 'song')
-  const byPath = new Map(remoteSongs.filter((r) => !r.deleted).map((r) => [r.data.path.toLowerCase(), r]))
-  const known = new Set(inventory.map((s) => bases.get('song:' + s.local)?.id))
-  const paths = new Set(inventory.map((s) => s.path.toLowerCase()))
+  const remoteSongs: Change[] = []
+  const byPath = new Map<string, Change>()
+  for (const row of remote.values()) {
+    if (row.kind !== 'song' || row.deleted) continue
+    remoteSongs.push(row)
+    byPath.set(row.data.path.toLowerCase(), row)
+  }
+  const known = new Set<string>()
+  const paths = new Set<string>()
+  for (const song of inventory) {
+    const prior = bases.get('song:' + song.local)
+    if (prior) known.add(prior.id)
+    paths.add(song.path.toLowerCase())
+  }
   const unpinned = new Set(await local('unpinned'))
   const incoming = remoteSongs.filter(
     (r) =>
-      !r.deleted &&
       !unpinned.has(r.id) &&
       selected(r.data.path) &&
       !known.has(r.id) &&
@@ -175,15 +208,21 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
   let uploaded = 0,
     downloaded = 0,
     applied = 0
-  const matched = songs.filter((s) => byPath.get(s.path.toLowerCase())?.data.digest === s.digest)
-  const matches = new Set(matched)
   if (preview) {
-    const bytes = songs.reduce((a, b) => a + b.size, 0) - matched.reduce((a, b) => a + b.size, 0)
-    const collisions = songs.filter((s) => byPath.has(s.path.toLowerCase()) && !matches.has(s)).length
+    h.previewCounts?.(serverSnapshot(remote.values()))
+    let matched = 0, bytes = 0, collisions = 0
+    for (const song of songs) {
+      const other = byPath.get(song.path.toLowerCase())
+      if (other?.data.digest === song.digest) matched++
+      else {
+        bytes += song.size
+        if (other) collisions++
+      }
+    }
     return (
       songs.length +
       ' local songs, ' +
-      matched.length +
+      matched +
       ' matches, ' +
       collisions +
       ' name conflicts. ' +
@@ -272,6 +311,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
         const to =
           song.absolute.slice(0, -song.path.length) +
           other.data.path.split('/').join(song.absolute.includes('\\') ? '\\' : '/')
+        h.libraryChanged?.()
         h.moved(song.absolute, to)
         song.absolute = to
         song.path = other.data.path
@@ -294,7 +334,10 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
         const to =
           song.absolute.slice(0, -song.path.length) +
           conflictName.split('/').join(song.absolute.includes('\\') ? '\\' : '/')
+        h.libraryChanged?.()
         h.moved(song.absolute, to)
+        song.absolute = to
+        song.path = conflictName
         base(key, { id: crypto.randomUUID(), version: 0, path: conflictName, digest: song.digest })
         await flush()
         incoming.push(other)
@@ -316,14 +359,15 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
       }
       {
         const raw = await local('read', { path: song.absolute })
-        const bytes = Uint8Array.from(atob(raw), (c) => c.charCodeAt(0))
+        const bytes = base64ToBytes(raw)
         if ((await hash(bytes)) !== song.digest) throw Error('Song changed. Retry sync.')
         const result = await api('blobs/' + song.digest, bytes, 'PUT')
         if (result.invalid) {
           conflicts.push(song.path + ' · invalid MIDI')
           continue
         }
-        h.status?.('Uploaded ' + ++uploaded + ' songs')
+        uploaded++
+        h.status?.('Uploaded ' + uploaded + ' songs')
       }
       available.add(song.digest)
     }
@@ -340,11 +384,14 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
       if (!/^[a-f0-9]{64}$/.test(digest)) throw Error('Invalid digest.')
       const bytes = await api('blobs/' + digest)
       if ((await hash(bytes)) !== digest) throw Error('Download verification failed.')
-      await local('import', { path, bytes: encode(bytes) })
-      h.status?.('Downloaded ' + ++downloaded + ' songs')
+      await local('import', { path, bytes: bytesToBase64(bytes) })
+      h.libraryChanged?.()
+      downloaded++
+      h.status?.('Downloaded ' + downloaded + ' songs')
     }
   if (downloaded) {
-    const files = new Map<string, LocalSong>((await local('inventory')).map((s: LocalSong) => [s.path, s]))
+    inventory = await local('inventory')
+    const files = new Map(inventory.map(s => [s.path, s]))
     for (const r of incoming) {
       const song = files.get(r.data.path)
       if (song && song.digest === r.data.digest) {
@@ -363,6 +410,13 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
       ? attempt.id : 'exercise-' + await hash(attempt.id)
     attempts.set(key, { ...attempt, id: key })
   }
+  let received: unknown[] = []
+  async function saveAttempts() {
+    signal?.throwIfAborted()
+    await local('saveAttempts', received)
+    applied += received.length
+    received = []
+  }
   for (const r of remote.values()) {
     if (r.kind === 'take') {
       const list = takes.get(r.data.song) ?? []
@@ -370,15 +424,23 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
       takes.set(r.data.song, list)
     }
     if (r.kind === 'attempt' && !attempts.has(r.id)) {
-      await local('attempt', r.data)
-      applied++
+      received.push(r.data)
+      if (received.length === 100) await saveAttempts()
     }
   }
+  if (received.length) await saveAttempts()
   for (const [id, attempt] of attempts)
     if (!remote.has('attempt:' + id)) {
       const { source, played, ...data } = attempt
       await push('attempt', id, 0, data, 'Exercise')
     }
+  // The UI library is refreshed only after sync. Include newly downloaded
+  // lesson partners immediately, and build the index only if a link needs it.
+  let absolutePaths: Set<string> | undefined
+  function hasPath(path: string) {
+    absolutePaths ??= new Set(inventory.map(song => song.absolute))
+    return absolutePaths.has(path)
+  }
   for (const [id, s] of linked) {
     signal?.throwIfAborted()
     const ref = { song: id, digest: s.digest }
@@ -446,7 +508,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
             : await h.choose?.(s.path + ' · ' + kind, current, other.data)
         if (choice === 'remote') {
           if (kind === 'checkpoint') patch.checkpoint = { ...other.data, at: Math.max(other.data.at, s.saved || 0) }
-          else await h.marks(s, other.data)
+          else await h.marks(s, other.data, hasPath)
           base(key, other.data)
         } else if (choice === 'local' && current) {
           await push(kind, id, other.version, current, s.path, () => base(key, current))

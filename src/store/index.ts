@@ -1,3 +1,4 @@
+import { graphicsModes, type GraphicsMode } from '../utils/graphicsQuality'
 import { clampPlaybarDistance } from '../utils/rollGeometry'
 import { moveLessons } from './lessonIndex'
 import { DEFAULT_SCORE_OPTIONS, readScoreOptions, type ScoreOptions } from '../notation/scoreOptions'
@@ -96,10 +97,6 @@ interface PraxianoStore {
   keyViewHi: number
   keyboardMode: KeyboardMode
   activeKeys: Set<number>
-  // Live input and recorded-note previews, independent of engine-timed lights.
-  // Includes MIDI, on-screen keys and the computer keyboard.
-  midiHeldKeys: Set<number>
-  midiHeldColors: Map<number, string>
   activeKeyColors: Map<number, string>
 
   setKeyboardSize: (size: KeyboardSize) => void
@@ -601,6 +598,8 @@ interface PraxianoStore {
 
   // ── Note-hit visual effects (Phase 2) — additive layer on top of the
   // existing lightKey() glow; off by default.
+  graphicsQuality: GraphicsMode
+  showFrameStats: boolean
   hitEffectsEnabled: boolean
   setHitEffectsEnabled: (v: boolean) => void
   hitEffectPattern: HitEffectPattern
@@ -871,8 +870,6 @@ export const useStore = create<PraxianoStore>((set, get) => ({
   keyViewHi: PIANO_RANGES[73].max,
   keyboardMode: 'docked',
   activeKeys: new Set(),
-  midiHeldKeys: new Set(),
-  midiHeldColors: new Map(),
   activeKeyColors: new Map(),
 
   // a new size starts at its own factory octave; a portable size only while
@@ -1002,8 +999,8 @@ export const useStore = create<PraxianoStore>((set, get) => ({
 
   clearExplorerKeys: () => set({ explorerKeys: new Set(), explorerKeyColors: new Map() }),
   displayedChord: null,
-  setDisplayedChord: (displayedChord) => set({ displayedChord }),
-  clearDisplayedChord: () => set({ displayedChord: null }),
+  setDisplayedChord: (displayedChord) => set(s => s.displayedChord === displayedChord ? s : { displayedChord }),
+  clearDisplayedChord: () => set(s => s.displayedChord === null ? s : { displayedChord: null }),
 
   lockedKeys: new Set(),
   lockedColors: new Map(),
@@ -1399,6 +1396,8 @@ export const useStore = create<PraxianoStore>((set, get) => ({
   setFloatKeyboardH: (floatKeyboardH) => set({ floatKeyboardH }),
   setKeyboardTopY: (keyboardTopY) => set({ keyboardTopY }),
 
+  graphicsQuality: 'Automatic',
+  showFrameStats: false,
   hitEffectsEnabled: true,
   setHitEffectsEnabled: (hitEffectsEnabled) => set({ hitEffectsEnabled }),
   hitEffectPattern: 'neonMist',
@@ -1725,6 +1724,8 @@ async function restoreLibraryPrefs() {
     if (typeof prefs.playbarVisible === 'boolean') store.setPlaybarVisible(prefs.playbarVisible)
     if (typeof prefs.playbarDistance === 'number') store.setPlaybarDistance(prefs.playbarDistance)
     if (typeof prefs.dimBelowPlaybar === 'boolean') store.setDimBelowPlaybar(prefs.dimBelowPlaybar)
+    if (graphicsModes.includes(prefs.graphicsQuality)) useStore.setState({ graphicsQuality: prefs.graphicsQuality })
+    if (typeof prefs.showFrameStats === 'boolean') useStore.setState({ showFrameStats: prefs.showFrameStats })
     if (typeof prefs.hitEffectsEnabled === 'boolean') store.setHitEffectsEnabled(prefs.hitEffectsEnabled)
     const validPatterns: HitEffectPattern[] = ['glowBloom', 'neonGlow', 'mist', 'neonMist', 'rippleRing', 'particleBurst', 'smokePlume', 'colorAura', 'starburstNova', 'cometTrail']
     if (validPatterns.includes(prefs.hitEffectPattern)) store.setHitEffectPattern(prefs.hitEffectPattern)
@@ -1947,6 +1948,8 @@ let _prevNoteEditorWalkthroughSeen: boolean | null = null
 let _prevPlaybarVisible: boolean | null = null
 let _prevPlaybarDistance: number | null = null
 let _prevDimBelowPlaybar: boolean | null = null
+let _prevGraphicsQuality: GraphicsMode | null = null
+let _prevShowFrameStats = false
 let _prevHitEffectsEnabled: boolean | null = null
 let _prevHitEffectPattern: string | null = null
 let _prevHitEffectBloomThreshold: number | null = null
@@ -2044,6 +2047,8 @@ const _unsubPrefs = useStore.subscribe((state) => {
     _prevPlaybarVisible = state.playbarVisible
     _prevPlaybarDistance = state.playbarDistance
     _prevDimBelowPlaybar = state.dimBelowPlaybar
+    _prevGraphicsQuality = state.graphicsQuality
+    _prevShowFrameStats = state.showFrameStats
     _prevHitEffectsEnabled = state.hitEffectsEnabled
     _prevHitEffectPattern = state.hitEffectPattern
     _prevHitEffectBloomThreshold = state.hitEffectBloomThreshold
@@ -2144,6 +2149,8 @@ const _unsubPrefs = useStore.subscribe((state) => {
     state.playbarVisible !== _prevPlaybarVisible ||
     state.playbarDistance !== _prevPlaybarDistance ||
     state.dimBelowPlaybar !== _prevDimBelowPlaybar ||
+    state.graphicsQuality !== _prevGraphicsQuality ||
+    state.showFrameStats !== _prevShowFrameStats ||
     state.hitEffectsEnabled !== _prevHitEffectsEnabled ||
     state.hitEffectPattern !== _prevHitEffectPattern ||
     state.hitEffectBloomThreshold !== _prevHitEffectBloomThreshold ||
@@ -2236,6 +2243,8 @@ const _unsubPrefs = useStore.subscribe((state) => {
     _prevPlaybarVisible = state.playbarVisible
     _prevPlaybarDistance = state.playbarDistance
     _prevDimBelowPlaybar = state.dimBelowPlaybar
+    _prevGraphicsQuality = state.graphicsQuality
+    _prevShowFrameStats = state.showFrameStats
     _prevHitEffectsEnabled = state.hitEffectsEnabled
     _prevHitEffectPattern = state.hitEffectPattern
     _prevHitEffectBloomThreshold = state.hitEffectBloomThreshold
@@ -2337,6 +2346,8 @@ const _unsubPrefs = useStore.subscribe((state) => {
       playbarVisible: state.playbarVisible,
       playbarDistance: state.playbarDistance,
       dimBelowPlaybar: state.dimBelowPlaybar,
+      graphicsQuality: state.graphicsQuality,
+      showFrameStats: state.showFrameStats,
       hitEffectsEnabled: state.hitEffectsEnabled,
       hitEffectPattern: state.hitEffectPattern,
       hitEffectBloomThreshold: state.hitEffectBloomThreshold,

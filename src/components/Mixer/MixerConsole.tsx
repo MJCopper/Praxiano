@@ -1,3 +1,4 @@
+import { selectTracks } from '../../store/selectTracks'
 import { useRef, useState, useEffect, useMemo, useCallback, type CSSProperties } from 'react'
 import { X } from 'lucide-react'
 import { useStore } from '../../store'
@@ -36,6 +37,8 @@ const GROUP_ORDER = [
 const MODAL_H_APPROX = 650  // header 40 + body-pad 16*2 + strip 574 + scrollbar ~4
 
 // ── MixerConsole ──────────────────────────────────────────────────────────────
+const selectSignature = selectTracks(tracks => tracks.map(t => `${t.index}:${t.group ?? ''}:${t.muted}:${t.isDrum}`).join('|'))
+
 export default function MixerConsole() {
   const mixerOpen       = useStore(s => s.mixerOpen)
   const setMixerOpen    = useStore(s => s.setMixerOpen)
@@ -52,7 +55,7 @@ export default function MixerConsole() {
   // discrete click (Mute All, per-strip Mute, Focus mode), never streamed
   // continuously like a drag, so it's safe to fold into this signature
   // without reintroducing the per-tick re-render problem described above.
-  const trackSignature = useStore(s => s.tracks.map(t => `${t.index}:${t.group ?? ''}:${t.muted}:${t.isDrum}`).join('|'))
+  const trackSignature = useStore(selectSignature)
   const trackMeta = useMemo(
     () => useStore.getState().tracks.map(t => ({ index: t.index, group: t.group, muted: t.muted, isDrum: t.isDrum })),
     [trackSignature],

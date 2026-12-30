@@ -60,7 +60,8 @@ function fire(type: string, target: Element, t: Touch, extra: MouseEventInit = {
 }
 
 function onTouchStart(e: TouchEvent) {
-  for (const t of Array.from(e.changedTouches)) {
+  for (let i = 0; i < e.changedTouches.length; i++) {
+    const t = e.changedTouches[i]
     if (tracked.has(t.identifier)) continue
     const target = (t.target as Element) ?? document.elementFromPoint(t.clientX, t.clientY)
     if (!target || target.closest("[data-android-note], [data-sheet-reader], .toolbar-step") || isNativeTarget(target)) continue
@@ -83,7 +84,9 @@ function onTouchStart(e: TouchEvent) {
 }
 
 function onTouchMove(e: TouchEvent) {
-  for (const t of Array.from(e.changedTouches)) {
+  if (!tracked.size) return
+  for (let i = 0; i < e.changedTouches.length; i++) {
+    const t = e.changedTouches[i]
     const rec = tracked.get(t.identifier)
     if (!rec) continue
     e.preventDefault()
@@ -103,7 +106,13 @@ function onTouchMove(e: TouchEvent) {
 }
 
 function onTouchEnd(e: TouchEvent) {
-  for (const t of Array.from(e.changedTouches)) {
+  // Pointer events already handled the key. Suppress WebView's extra
+  // compatibility tap (mouse hover, focus and click) on finger lift.
+  if (e.cancelable && e.type === 'touchend' && e.target instanceof Element &&
+      e.target.closest('[data-android-note]')) e.preventDefault()
+  if (!tracked.size) return
+  for (let i = 0; i < e.changedTouches.length; i++) {
+    const t = e.changedTouches[i]
     const rec = tracked.get(t.identifier)
     if (!rec) continue
     e.preventDefault()

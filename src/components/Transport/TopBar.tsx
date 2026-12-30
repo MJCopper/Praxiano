@@ -1,6 +1,6 @@
 import { PlayerActions } from '../Workspace/PlayerActions'
 import { ToolbarLabel } from './ToolbarLabel'
-import { useCallback, useRef, useEffect, useLayoutEffect, useState } from 'react'
+import { memo, useCallback, useRef, useEffect, useLayoutEffect, useState } from 'react'
 import {
   Play, Pause, SkipBack, SkipForward, Repeat,
   FolderOpen, RotateCcw, ChevronUp, ChevronDown, Check,
@@ -108,15 +108,66 @@ function LogoTools() {
   )
 }
 
-export default function TopBar() {
+// Keep the playback clock local to the scrubber. Tempo, signature and
+// bar controls subscribe only to changes in their displayed values.
+function PlaybackScrubber({ handleScrubContextMenu }: { handleScrubContextMenu: (e: React.MouseEvent) => void }) {
+  const midi = useStore(s => s.midi)
+  const duration = midi?.duration ?? 0
+  const playbackState = useStore(s => s.playbackState)
+  const { pause, seek, seekAndPlay } = usePlayback()
+  const wasPlayingRef = useRef(false)
+  const currentTime = useStore(s => s.playbackState === 'playing' ? Math.floor(s.currentTime * 10) / 10 : s.currentTime)
+  const showPreciseScrubTime = useStore((s) => s.showPreciseScrubTime)
+  const handleScrubStart = useCallback(() => {
+    wasPlayingRef.current = playbackState === 'playing'
+    if (wasPlayingRef.current) pause()
+  }, [playbackState, pause])
+
+  const handleScrubChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    useStore.setState({ currentTime: parseFloat(e.target.value) })
+  }, [])
+
+  const handleScrubEnd = useCallback((e: React.MouseEvent<HTMLInputElement>) => {
+    const t = parseFloat(e.currentTarget.value)
+    if (wasPlayingRef.current) seekAndPlay(t); else seek(t)
+  }, [seek, seekAndPlay])
+
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }} onContextMenu={handleScrubContextMenu}>
+      <span style={{ position: 'relative', display: 'inline-block', minWidth: 34, flexShrink: 0 }}>
+        <span aria-hidden style={{ visibility: 'hidden', fontFamily: 'var(--font-mono)', fontSize: 10 }}>
+          {formatTime(currentTime)}
+        </span>
+        <span style={{
+          position: 'absolute', right: 0, top: '50%', transform: 'translateY(-50%)',
+          whiteSpace: 'nowrap',
+          color: showPreciseScrubTime ? 'var(--text-amber)' : 'var(--text-muted)',
+          fontFamily: 'var(--font-mono)', fontSize: 10,
+        }}>
+          {showPreciseScrubTime ? formatTimeMs(currentTime) : formatTime(currentTime)}
+        </span>
+      </span>
+      <Tooltip title={t`Scrub position`} description={t`Drag to jump to any point in the song.`} wrapperStyle={{ flex: 1, maxWidth: 320 }}>
+        <input
+          type="range" min={0} max={duration || 1} step={0.01} value={currentTime}
+          onMouseDown={handleScrubStart} onChange={handleScrubChange} onMouseUp={handleScrubEnd}
+          className="scrub-slider" style={{ flex: 1, maxWidth: 320 }} disabled={!midi}
+        />
+      </Tooltip>
+      <span style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', fontSize: 10, minWidth: 34, flexShrink: 0 }}>
+        {formatTime(duration)}
+      </span>
+    </div>
+  )
+}
+
+function TopBar() {
   useCurrentTempoTrust()
   const overlayInset = useTitlebarOverlayInset()
   const midi = useStore((s) => s.midi)
   const fileName = useStore(s => s.midi?.fileName)
   const queueEnabled = useStore((s) => s.queueEnabled)
   const playbackState = useStore((s) => s.playbackState)
-  const currentTime = useStore((s) => s.currentTime)
-  const showPreciseScrubTime = useStore((s) => s.showPreciseScrubTime)
   const bpm = useStore((s) => s.bpm)
   const originalBpm = useStore((s) => s.originalBpm)
   // BPM, or speed in percent of the song's own tempo (Settings › Playback › Tempo display)
@@ -141,26 +192,11 @@ export default function TopBar() {
 
   const { play, pause, stop, seek, seekAndPlay } = usePlayback()
   const { openFile } = useMidiFile()
-  const wasPlayingRef = useRef(false)
 
   const handlePlayPause = useCallback(() => {
     if (isCountingIn()) { cancelCountIn(); return }
     if (playbackState === 'playing') pause(); else play()
   }, [playbackState, play, pause])
-
-  const handleScrubStart = useCallback(() => {
-    wasPlayingRef.current = playbackState === 'playing'
-    if (wasPlayingRef.current) pause()
-  }, [playbackState, pause])
-
-  const handleScrubChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    useStore.setState({ currentTime: parseFloat(e.target.value) })
-  }, [])
-
-  const handleScrubEnd = useCallback((e: React.MouseEvent<HTMLInputElement>) => {
-    const t = parseFloat(e.currentTarget.value)
-    if (wasPlayingRef.current) seekAndPlay(t); else seek(t)
-  }, [seek, seekAndPlay])
 
   // ── Right-click the scrub bar → "Copy timestamp" for chord-detection bug
   // reports. Ships in every build, including packaged ones — the user tests
@@ -177,9 +213,9 @@ export default function TopBar() {
 
   const handleSkip = useCallback((dir: 1 | -1) => {
     if (!midi) return
-    const t = Math.max(0, Math.min(midi.duration, currentTime + dir * SKIP_SECS))
+    const t = Math.max(0, Math.min(midi.duration, useStore.getState().currentTime + dir * SKIP_SECS))
     if (playbackState === 'playing') seekAndPlay(t); else seek(t)
-  }, [midi, currentTime, playbackState, seek, seekAndPlay])
+  }, [midi, playbackState, seek, seekAndPlay])
 
   const handleTranspose = (semitones: number) => {
     if (!detectedKey) return
@@ -193,29 +229,29 @@ export default function TopBar() {
 
   // ── Live BPM — reads current tempo from _tempoMap so rubato files update ─
   const rawTempoMap = (midi as any)?._tempoMap as { bpm: number; time: number }[] | undefined
-  const currentFileBpm = playbackEventAt(rawTempoMap, currentTime)?.bpm ?? (originalBpm || bpm)
+  const currentFileBpm = useStore(s => playbackEventAt(rawTempoMap, s.currentTime)?.bpm) ?? (originalBpm || bpm)
   const userRatio = originalBpm > 0 ? bpm / originalBpm : 1
   const liveBpm = midi ? Math.round(currentFileBpm * userRatio) : 0
 
   // ── Live time signature — reads current signature from _timeSigMap so
   // songs that change bar length mid-way (e.g. 3/4 → 4/4) update too ──────
   const rawTimeSigMap = (midi as any)?._timeSigMap as { num: number; den: number; time: number }[] | undefined
-  const currentTimeSig = playbackEventAt(rawTimeSigMap, currentTime)
+  const currentTimeSig = useStore(s => playbackEventAt(rawTimeSigMap, s.currentTime))
     ?? { num: midi?.timeSignatureNumerator ?? 4, den: midi?.timeSignatureDenominator ?? 4 }
 
   // ── Bar counter — uses same precomputed barStarts as PianoRoll ───────────
   const totalBars = barStarts.length
   // Binary search: find last index where barStarts[i] <= currentTime (= current bar index, 0-based)
-  let currentBar = 0
-  if (midi && barStarts.length > 0) {
+  const currentBar = useStore(s => {
+    if (!midi || !barStarts.length) return 0
     let lo = 0, hi = barStarts.length - 1
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1
-      if (barStarts[mid] <= currentTime) lo = mid
+      if (barStarts[mid] <= s.currentTime) lo = mid
       else hi = mid - 1
     }
-    currentBar = lo + 1
-  }
+    return lo + 1
+  })
 
   return (
     <div
@@ -471,31 +507,7 @@ by a semitone (max −12).`}><ChevronDown size={10} /></ArrowBtn>
               shifted the whole scrub row up) and keeps the digits vertically
               centered on the slider like the duration readout on the right
               (which never had this problem — it's still a single plain span). */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }} onContextMenu={handleScrubContextMenu}>
-            <span style={{ position: 'relative', display: 'inline-block', minWidth: 34, flexShrink: 0 }}>
-              <span aria-hidden style={{ visibility: 'hidden', fontFamily: 'var(--font-mono)', fontSize: 10 }}>
-                {formatTime(currentTime)}
-              </span>
-              <span style={{
-                position: 'absolute', right: 0, top: '50%', transform: 'translateY(-50%)',
-                whiteSpace: 'nowrap',
-                color: showPreciseScrubTime ? 'var(--text-amber)' : 'var(--text-muted)',
-                fontFamily: 'var(--font-mono)', fontSize: 10,
-              }}>
-                {showPreciseScrubTime ? formatTimeMs(currentTime) : formatTime(currentTime)}
-              </span>
-            </span>
-            <Tooltip title={t`Scrub position`} description={t`Drag to jump to any point in the song.`} wrapperStyle={{ flex: 1, maxWidth: 320 }}>
-              <input
-                type="range" min={0} max={duration || 1} step={0.01} value={currentTime}
-                onMouseDown={handleScrubStart} onChange={handleScrubChange} onMouseUp={handleScrubEnd}
-                className="scrub-slider" style={{ flex: 1, maxWidth: 320 }} disabled={!midi}
-              />
-            </Tooltip>
-            <span style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', fontSize: 10, minWidth: 34, flexShrink: 0 }}>
-              {formatTime(duration)}
-            </span>
-          </div>
+          <PlaybackScrubber handleScrubContextMenu={handleScrubContextMenu} />
           {/* Loop Region Strip — visible only when enabled in Settings */}
           {loopRegionEnabled && <LoopRegionStrip />}
           {/* SAVE — unsaved changes to the song, right of the song's length.
@@ -514,7 +526,7 @@ by a semitone (max −12).`}><ChevronDown size={10} /></ArrowBtn>
           y={scrubMenu.y}
           isRange={scrubMenuIsRange}
           buildText={() => buildDebugTimestamp({
-            currentTime, loopStart, loopEnd, barStarts, chordSequence,
+            currentTime: useStore.getState().currentTime, loopStart, loopEnd, barStarts, chordSequence,
           })}
           buildTableText={() => buildFullSongTable({ duration, barStarts, chordSequence })}
           onClose={() => setScrubMenu(null)}
@@ -1069,3 +1081,5 @@ export function TransportGroup({ready,playing,start,toggle,blocked=false,startTi
     <div className="practice-transport-group">{children}</div>
   </div>
 }
+
+export default memo(TopBar)

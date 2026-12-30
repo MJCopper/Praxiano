@@ -1,3 +1,4 @@
+import { useLiveKeys } from '../../store/liveKeys'
 import { PracticeModes } from './PracticeModes'
 import { ViewPicker, usePlayerView } from '../Workspace/ViewPicker'
 import { isPortableSize } from '../../utils/keyLayout'
@@ -73,16 +74,17 @@ function BarCount() {
 // The centre of the footer: one chord, the one your part plays next (as the
 // keys light up) or the one in the keys you're holding. Right-click chooses
 // which, and shows the chord on the keyboard to go through its inversions
+const noNotes: number[] = []
 function Chords() {
   const which = useStore(s => s.footerChord)
   // the song's chord (steady through fast runs), or every note of your part (Settings › Practice)
   const shows = useStore(s => s.toPlayShows)
-  const toPlayNotes = useChordName(useToPlay(s => s.notes))
-  const songChord = useToPlay(s => s.chord)
+  const toPlayNotes = useChordName(useToPlay(s => which === 'toPlay' && shows === 'notes' ? s.notes : noNotes))
+  const songChord = useToPlay(s => which === 'toPlay' && shows !== 'notes' ? s.chord : null)
   // the song's chords come already named the player's way (as the chord display shows them)
   const toPlay = shows === 'notes' ? toPlayNotes : songChord ?? ''
   // read a moment after the last key change, so a rolled chord doesn't flicker
-  const youPlay = useChordName(useStore(s => s.midiHeldKeys), 40)
+  const youPlay = useChordName(useLiveKeys(s => which === 'youPlay' ? s.midiHeldKeys : noNotes), 40)
   const name = which === 'toPlay' ? toPlay : youPlay
   const label = which === 'toPlay' ? t`To play:` : t`You play:`
   const playing = useStore(s => s.playbackState === 'playing')

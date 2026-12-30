@@ -1,3 +1,4 @@
+import { base64ToBytes, bytesToBase64 } from '../utils/base64'
 import type { Midi } from '@tonejs/midi'
 import { useStore } from '../store'
 import { editableCopyToBuffer, midiToEditableCopy, copyHandTagsOntoEditBuffer } from '../utils/noteEditorCommands'
@@ -81,13 +82,10 @@ export async function saveEditedCopy({ editMidi, piano, changesMusic, approve = 
   const lead = open?._leadTick ?? 0
   const buf = editableCopyToBuffer(lead > 0 && open?._origRaw ? restoreLeadForSave(editMidi, open._origRaw, lead) : editMidi)
   const bytes = new Uint8Array(buf)
-  let binary = ''
-  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i])
-
   // only hands assigned or confirmed: saved into the same edit file (praxianoVersioning.ts)
   const newVersion = !keepVersion && (reshaped || changesMusic || !!tempoKey)
   const result = await window.electronAPI.saveNoteEditor({
-    filePath: sourcePath, base64: btoa(binary), summary, newVersion,
+    filePath: sourcePath, base64: bytesToBase64(bytes), summary, newVersion,
     bpmRatio: tempoKey?.bpmRatio, transposeSemitones: tempoKey?.transposeSemitones, finalKey: tempoKey?.finalKey,
   })
   if (!result.ok) return false
@@ -97,9 +95,7 @@ export async function saveEditedCopy({ editMidi, piano, changesMusic, approve = 
   if (result.filePath) useStore.getState().queueReplace(sourcePath, result.filePath)
 
   if (result.base64 && result.fileName && result.filePath) {
-    const b = atob(result.base64)
-    const arr = new Uint8Array(b.length)
-    for (let i = 0; i < b.length; i++) arr[i] = b.charCodeAt(i)
+    const arr = base64ToBytes(result.base64)
     const parsed = parseMidiBuffer(arr.buffer, result.fileName, result.filePath)
     // keep the song's tap-tempo correction on the saved version (timing unchanged)
     const moved = carryCorrection(useStore.getState().tempoCorrections, useStore.getState().songKey, songKey(arr.buffer), 1 / (tempoKey?.bpmRatio ?? 1))

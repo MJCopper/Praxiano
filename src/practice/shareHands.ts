@@ -7,7 +7,7 @@
 import { create } from 'zustand'
 import { useStore } from '../store'
 import { workerJob, songBytes } from './handPrescan'
-import { songName, type SharedSong } from './handShareRecord'
+import { handCollection } from './handShareRecord'
 
 interface ShareState {
   running: boolean
@@ -36,8 +36,7 @@ export async function shareMyHands(): Promise<void> {
   stop = false
   const files = useStore.getState().libraryFiles.filter(f => /\.(mid|midi|kar)$/i.test(f.path))
   useShareHands.setState({ running: true, done: 0, total: files.length, staves: 0, named: 0, praxiano: 0, savedTo: null, sizeKb: 0, cancelled: false })
-  const songs = new Map<string, SharedSong>()   // one copy of each song
-  const count = { staves: 0, named: 0, praxiano: 0 }
+  const { songs, count, add } = handCollection()
   for (let i = 0; i < files.length && !stop; i++) {
     try {
       const r = await songBytes(files[i].path)
@@ -45,11 +44,9 @@ export async function shareMyHands(): Promise<void> {
         const s = useStore.getState()
         const out = await workerJob({ bytes: r.bytes.buffer as ArrayBuffer, name: r.fileName, path: files[i].path, options: { rhMaxFingers: s.rhMaxFingers, lhMaxFingers: s.lhMaxFingers }, share: true })
         const song = out.shared
-        // a song prepared in Praxiano wins over another copy of it
-        if (song && (!songs.has(song.id) || song.kind === 'praxiano')) songs.set(song.id, { name: songName(r.fileName), ...song })
+        if (song) add(song, r.fileName)
       }
     } catch { /* a song Praxiano can't read: left out */ }
-    for (const k of ['staves', 'named', 'praxiano'] as const) count[k] = [...songs.values()].filter(x => x.kind === k).length
     useShareHands.setState({ done: i + 1, ...count })
   }
   if (stop || !songs.size) { useShareHands.setState({ running: false, cancelled: stop }); return }
@@ -59,7 +56,18 @@ export async function shareMyHands(): Promise<void> {
     about: 'Piano notes as numbers (key: MIDI note, middle C = 60; on: ms after the previous note; len: ms) and the hand of each, with the file name of each song. No folders, words or other instruments.',
     songs: [...songs.values()],
   }
-  const bytes = await gzip(JSON.stringify(file))
-  const savedTo: string | null = await (window as any).electronAPI.saveHandShare(`praxiano-hands-${file.made}.json.gz`, bytes)
-  useShareHands.setState({ running: false, savedTo, sizeKb: Math.round(bytes.length / 1024), cancelled: !savedTo })
+  try {
+    const bytes = await gzip(JSON.stringify(file))
+    if (stop) {
+      useShareHands.setState({ cancelled: true })
+      return
+    }
+    const savedTo: string | null = await (window as any).electronAPI.saveHandShare(`praxiano-hands-${file.made}.json.gz`, bytes)
+    useShareHands.setState({ savedTo, sizeKb: Math.round(bytes.length / 1024), cancelled: !savedTo })
+  } catch (error) {
+    console.error('Could not save hand data', error)
+    useShareHands.setState({ cancelled: true })
+  } finally {
+    useShareHands.setState({ running: false })
+  }
 }

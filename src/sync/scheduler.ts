@@ -37,7 +37,9 @@ export function syncScheduler(hooks: {
     if (change) dirty = true
     if (reconnect) retryAt = 0
     hooks.pending(dirty || inFlight)
-    poll = false
+    // A playback/visibility wake after a clean sync only needs the remote cursor.
+    // Local edits, startup and interrupted full passes still require inventory.
+    if (dirty) poll = false
     due = clock.now() + 3000
     arm()
   }
@@ -56,6 +58,8 @@ export function syncScheduler(hooks: {
       inFlight = false
       hooks.pending(dirty)
       if (result !== 'preview') blocked = result === 'blocked'
+      // An interrupted pull may already have advanced the cursor before applying records.
+      if (result === 'interrupted') poll = false
       if (result === 'retry') {
         retryAt = clock.now() + Math.min(60000, 5000 * 2 ** Math.min(failures++, 4))
         due = retryAt
@@ -71,7 +75,7 @@ export function syncScheduler(hooks: {
     },
     reset() {
       cancel?.()
-      blocked = dirty = inFlight = false
+      blocked = dirty = inFlight = poll = false
       failures = retryAt = 0
       hooks.pending(false)
     },

@@ -108,10 +108,9 @@ async function load(path: string): Promise<MidiFileResult | null> {
   const base64 = await practice.readSong(path)
   return base64 ? { fileName: basename(path), filePath: path, base64 } : null
 }
-async function statSong(path: string) {
-  fileOptions(path)
-  const info = await practice.songInfo(path)
-  return info ? { path, size: Number(info.size), mtime: Number(info.mtime) } : null
+function statFiles(paths: string[]) {
+  for (const path of paths) fileOptions(path)
+  return practice.songStats(paths)
 }
 
 async function exists(path: string) {
@@ -208,21 +207,13 @@ export async function installAndroidBridge() {
       return { praxiano, thirdParty }
     },
     loadMidiFromPath: load,
-    async statFiles(paths) {
-      const results: { path: string; size: number; mtime: number }[] = []
-      for (let i = 0; i < paths.length; i += 8) {
-        const batch = await Promise.all(paths.slice(i, i + 8).map(statSong))
-        for (const result of batch) if (result) results.push(result)
-      }
-      return results
-    },
+    statFiles,
     async checkLyrics(paths) {
       const { fileHasLyrics } = await import('../../utils/lyricsCheck')
       const results: { path: string; size: number; mtime: number; lyrics: boolean }[] = []
-      for (const path of paths.slice(0, 50)) {
-        if (!midiExtension.test(path)) continue
-        const info = await statSong(path)
-        if (!info) continue
+      const stats = await statFiles(paths.slice(0, 50).filter(path => midiExtension.test(path)))
+      for (const info of stats) {
+        const { path } = info
         if (info.size > 5_000_000) { results.push({ ...info, lyrics: false }); continue }
         const file = await load(path)
         if (!file) continue

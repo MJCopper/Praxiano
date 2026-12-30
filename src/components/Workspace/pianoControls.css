@@ -12,7 +12,6 @@
 .pf-bar,
 .pf-dock,
 .pf-info,
-.pf-options,
 .pf-compact {
   font: 500 13px/1.35 var(--font-ui);
   color: var(--text-active);
@@ -22,8 +21,7 @@
 .pf-time,
 .pf-speed,
 .pf-info,
-.pf-tabs,
-.pf-options label {
+.pf-tabs {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -66,7 +64,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-:is(.pf-bar, .pf-dock, .pf-options) :is(button, select, input[type='number']),
+:is(.pf-bar, .pf-dock) :is(button, select, input[type='number']),
 .pf-compact {
   font: inherit;
   color: inherit;
@@ -81,17 +79,17 @@
   background: transparent;
   border-color: transparent;
 }
-:is(.pf-bar, .pf-dock, .pf-options) button:is(:hover, [aria-pressed='true']):not(:disabled),
+:is(.pf-bar, .pf-dock) button:is(:hover, [aria-pressed='true']):not(:disabled),
 .pf-compact:hover {
   color: var(--text-amber);
   background: var(--state-hover-bg);
   border-color: currentColor;
 }
-:is(.pf-bar, .pf-dock, .pf-options) button:disabled {
+:is(.pf-bar, .pf-dock) button:disabled {
   opacity: 0.5;
   cursor: default;
 }
-:is(.pf-bar, .pf-dock, .pf-options) :focus-visible {
+:is(.pf-bar, .pf-dock) :focus-visible {
   outline: 2px solid var(--text-amber);
   outline-offset: -2px;
 }
@@ -145,8 +143,7 @@
   min-width: 0;
   padding: 12px;
 }
-.pf-dock,
-.pf-options {
+.pf-dock {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -154,8 +151,7 @@
 .pf-dock > * {
   flex-shrink: 0;
 }
-.pf-dock button,
-.pf-options button {
+.pf-dock button {
   display: inline-flex;
   justify-content: center;
   gap: 6px;
@@ -167,21 +163,6 @@
 }
 .pf-tabs button {
   flex: 1;
-}
-.pf-options {
-  padding-block: 10px;
-  border-top: var(--pf-edge);
-}
-.pf-options label {
-  justify-content: space-between;
-  flex-wrap: wrap;
-  min-height: var(--pf-hit);
-}
-.pf-options select {
-  max-width: 100%;
-}
-.pf-options input {
-  accent-color: var(--text-amber);
 }
 .pf-info {
   height: 34px;
@@ -314,12 +295,6 @@
   .pf-bar select {
     max-width: 94px;
   }
-}
-.pf-options:has(.pf-staff) {
-  gap: 6px;
-}
-.pf-options .pf-staff {
-  max-height: 180px;
 }
 .android-song-position .pf-coach button {
   font: 600 12px var(--font-ui);

@@ -1,6 +1,6 @@
 import { PlayerActions } from '../Workspace/PlayerActions'
 import { ToolbarLabel } from '../Transport/ToolbarLabel'
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Square, SlidersVertical, ChevronUp, ChevronDown, WandSparkles, UserRoundStar } from 'lucide-react'
 import { useStore } from '../../store'
 import { usePlayback } from '../../hooks/usePlayback'
@@ -40,13 +40,12 @@ const bigValue: CSSProperties = { color: 'var(--text-active)', fontFamily: 'var(
 /** The small "70 % of the song" / "92 BPM" note beside the tempo */
 const songShare: CSSProperties = { fontFamily: 'var(--font-ui)', fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap', marginBottom: 2 }
 
-export default function PracticeTopBar({ mobileControls = false }: { mobileControls?: boolean } = {}) {
+function PracticeTopBar({ mobileControls = false }: { mobileControls?: boolean } = {}) {
   const overlayInset = useTitlebarOverlayInset()
   const midi = useStore(s => s.midi)
   const fileName = useStore(s => s.midi?.fileName)
   const tracks = useStore(s => s.tracks)
   const playbackState = useStore(s => s.playbackState)
-  const elapsedSeconds = useStore(s => Math.floor(s.currentTime))
   const bpm = useStore(s => s.bpm)
   const originalBpm = useStore(s => s.originalBpm)
   // Speed up gradually counts in percent: the tempo shows as a speed while it's on
@@ -243,7 +242,7 @@ export default function PracticeTopBar({ mobileControls = false }: { mobileContr
             )}
           </span>
           {!mobileControls && <span className="practice-toolbar-time">
-              <span style={{ color: 'var(--text-active)' }}>{formatTime(elapsedSeconds)}</span> / {formatTime(midi?.duration ?? 0)}
+              <span style={{ color: 'var(--text-active)' }}><ElapsedTime /></span> / {formatTime(midi?.duration ?? 0)}
             </span>}
           </div>
           <TransportGroup practice mobile={mobileControls} ready={songReady} playing={playing}
@@ -288,9 +287,13 @@ export default function PracticeTopBar({ mobileControls = false }: { mobileContr
 // the bar's real width, so the tall ones never drift into the short ones (a
 // repeating background sized in % rounded each pattern on its own and did).
 // Click or drag anywhere on it to move through the song. ────────────────────
+function ElapsedTime() {
+  return <>{formatTime(useStore(s => Math.floor(s.currentTime)))}</>
+}
+
 function SongTicks({ hasLoop }: { hasLoop: boolean }) {
   const midi = useStore(s => s.midi)
-  const currentTime = useStore(s => s.currentTime)
+  const currentTime = useStore(s => s.playbackState === 'playing' ? Math.floor(s.currentTime * 10) / 10 : s.currentTime)
   const loopStart = useStore(s => s.loopStart)
   const loopEnd = useStore(s => s.loopEnd)
   const { pause, seekFromControl } = usePlayback()
@@ -363,3 +366,4 @@ function SongTicks({ hasLoop }: { hasLoop: boolean }) {
   )
 }
 
+export default memo(PracticeTopBar)

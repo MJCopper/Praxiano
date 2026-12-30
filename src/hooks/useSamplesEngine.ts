@@ -1,3 +1,4 @@
+import { lightKey, clearAllKeys } from '../audio/playbackLights'
 import {useInstrument} from '../audio/liveInstrument'
 import {awaitSoundBank} from '../audio/loadBank'
 import { attachMirror, monitorMic } from '../audio/studioMirror'
@@ -298,9 +299,6 @@ export function liveReset(): void {
   } catch {}
 }
 
-// ── Per-note key-light timers ─────────────────────────────────────────────────
-const _keyTimers = new Map<number, ReturnType<typeof setTimeout>>()
-
 // ── setTimeout handles for the note schedule ──────────────────────────────────
 const _schedule = new Set<ReturnType<typeof setTimeout>>()
 
@@ -370,32 +368,6 @@ const _homogeneousCache = new Map<number, boolean>()
 // refill precision isn't tied to that hook's once-per-frame update cadence. ──
 function nowFileSec(): number {
   return _epochStartFileSec + ((performance.now() - _epochStartPerf) / 1000) * _epochRatio
-}
-
-// ── Light a single piano key for durMs then extinguish ───────────────────────
-function lightKey(midiNum: number, color: string, durMs: number, effect = true) {
-  const existing = _keyTimers.get(midiNum)
-  if (existing) clearTimeout(existing)
-  const { activeKeys, activeKeyColors } = useStore.getState()
-  const nk = new Set(activeKeys); nk.add(midiNum)
-  const nc = new Map(activeKeyColors); nc.set(midiNum, color)
-  useStore.setState({ activeKeys: nk, activeKeyColors: nc })
-  if (effect) pushHitEffect(midiNum, color)
-  const timer = setTimeout(() => {
-    _keyTimers.delete(midiNum)
-    const { activeKeys: k, activeKeyColors: c } = useStore.getState()
-    const nk2 = new Set(k); nk2.delete(midiNum)
-    const nc2 = new Map(c); nc2.delete(midiNum)
-    useStore.setState({ activeKeys: nk2, activeKeyColors: nc2 })
-  }, Math.max(50, durMs))
-  _keyTimers.set(midiNum, timer)
-}
-
-// ── Clear all active key lights ───────────────────────────────────────────────
-function clearAllKeys() {
-  _keyTimers.forEach(t => clearTimeout(t))
-  _keyTimers.clear()
-  useStore.setState({ activeKeys: new Set(), activeKeyColors: new Map() })
 }
 
 // ── CC64 = 0 on every channel — a clean pedal baseline. stopAll() kills the
@@ -607,8 +579,6 @@ export async function initSamplesEngine(onProgress: (p: number) => void): Promis
       _safetyLimiterNode.connect(primaryOutput)
       attachMirror(_ctx,primaryOutput,_liveClipNode,_safetyLimiterNode)
 
-      startAgcLoop()
-
       _loadExtraBank = createStudioSoundfontLoader({
         addSoundBank: (bytes, id) => awaitSoundBank(synth, () => banks.addSoundBank(bytes, id)),
         deleteSoundBank: id => awaitSoundBank(synth, () => banks.deleteSoundBank(id)),
@@ -620,6 +590,7 @@ export async function initSamplesEngine(onProgress: (p: number) => void): Promis
         }),
       }, id => window.electronAPI.readSoundfont(id))
       _synthReady = true
+      updateAgcLoop()
       onProgress(1)
       console.log('[Praxiano Samples] spessasynth ready')
 
@@ -801,8 +772,8 @@ function refillSchedule() {
       // still requires visibility. ─────────────────────────────────────────
       if (showVisuals) schedulePlayback(() => {
         const color = liveHandColor(note, defaultColor, homogeneousTrack)
-        if (ts.showOnKeyboard) lightKey(midiNum, color, Math.min(durMs + 30, 2500))
-        else pushHitEffect(midiNum, color)
+        if (ts.showOnKeyboard) lightKey(midiNum, color, Math.min(durMs + 30, 2500), true, note.velocity * 127)
+        else pushHitEffect(midiNum, color, false, undefined, note.velocity * 127)
       }, delay + getOutputLatencySec() * 1000)
     }
     _noteCursor.set(track.index, cursor)
@@ -929,30 +900,23 @@ export function getMasterCompReduction(): number {
   return _compNode?.reduction ?? 0
 }
 
-// ── startAgcLoop — the closed-loop auto-gain poll (see the AGC block
-// comment near the module-level declarations for why this exists). Started
-// once at init and left running for the app's lifetime, same as every other
-// node here — when the compressor's off it just eases _agcGainNode back to
-// unity every tick rather than stopping, so there's no separate start/stop
-// wiring to keep in sync with setMasterCompressor. ──────────────────────────
-function startAgcLoop(): void {
-  if (_agcTimer || !_analyserNode || !_agcGainNode) return
+// AudioParam continues its ramp without a JS timer. Poll only while the
+// SoundFont engine is using compression, including after an engine switch.
+function updateAgcLoop(): void {
+  const state = useStore.getState()
+  if (state.audioEngine !== 'samples' || !state.masterCompEnabled) {
+    if (_agcTimer !== null) {
+      clearInterval(_agcTimer)
+      _agcTimer = null
+      if (_agcGainNode) moveAgcGain(_agcGainNode, 1)
+    }
+    return
+  }
+  if (_agcTimer !== null || !_synthReady || !_analyserNode || !_agcGainNode) return
   const buf = new Float32Array(_analyserNode.fftSize)
   _agcTimer = setInterval(() => {
-    const analyser = _analyserNode, agc = _agcGainNode, ctx = _ctx
-    if (!analyser || !agc || !ctx) return
-    const now = ctx.currentTime
-    // Direction is current gain vs. where we're headed, not the sign of the
-    // correction alone — e.g. easing off an existing boost is still a "down"
-    // move even though the passage is still quieter than target.
-    const moveTo = (targetGain: number) => {
-      const tc = targetGain > agc.gain.value ? AGC_TIME_CONSTANT_UP : AGC_TIME_CONSTANT_DOWN
-      agc.gain.setTargetAtTime(targetGain, now, tc)
-    }
-    if (!useStore.getState().masterCompEnabled) {
-      moveTo(1)
-      return
-    }
+    const analyser = _analyserNode, agc = _agcGainNode
+    if (!analyser || !agc || agc.context.state !== 'running') return
     analyser.getFloatTimeDomainData(buf)
     let sumSquares = 0
     for (let i = 0; i < buf.length; i++) sumSquares += buf[i] * buf[i]
@@ -961,8 +925,13 @@ function startAgcLoop(): void {
     const rmsDb = 20 * Math.log10(rms)
     if (rmsDb < AGC_NOISE_FLOOR_DB) return // rest/near-silence — don't chase noise floor
     const correctionDb = Math.max(-AGC_MAX_CUT_DB, Math.min(AGC_MAX_BOOST_DB, AGC_TARGET_DB - rmsDb))
-    moveTo(dbToGain(correctionDb))
+    moveAgcGain(agc, dbToGain(correctionDb))
   }, AGC_POLL_MS)
+}
+
+function moveAgcGain(agc: GainNode, target: number) {
+  const tc = target > agc.gain.value ? AGC_TIME_CONSTANT_UP : AGC_TIME_CONSTANT_DOWN
+  agc.gain.setTargetAtTime(target, agc.context.currentTime, tc)
 }
 
 // ── setChannelChorus — CC93 on a single MIDI channel (Samples engine only) ────
@@ -1115,30 +1084,25 @@ export function useSamplesEngine() {
     return () => unsub()
   }, [])
 
-  // ── Live master volume changes via GainNode ───────────────────────────────
+  // Apply changes made while another output was active on returning to SoundFont.
   useEffect(() => {
-    let prevVol = useStore.getState().masterVolume
-    const unsub = useStore.subscribe((state) => {
+    updateAgcLoop()
+    const unsub = useStore.subscribe((state, previous) => {
+      const switched = state.audioEngine !== previous.audioEngine
+      if (switched || state.masterCompEnabled !== previous.masterCompEnabled) updateAgcLoop()
       if (state.audioEngine !== 'samples') return
-      if (state.masterVolume === prevVol) return
-      prevVol = state.masterVolume
-      if (_gainNode) _gainNode.gain.value = state.masterVolume * SAMPLES_BOOST
-      if (_liveGainNode) _liveGainNode.gain.value = state.masterVolume * SAMPLES_BOOST
+      if (switched || state.masterVolume !== previous.masterVolume) {
+        if (_gainNode) _gainNode.gain.value = state.masterVolume * SAMPLES_BOOST
+        if (_liveGainNode) _liveGainNode.gain.value = state.masterVolume * SAMPLES_BOOST
+      }
+      if (switched || state.masterCompEnabled !== previous.masterCompEnabled ||
+          state.masterCompPreset !== previous.masterCompPreset)
+        setMasterCompressor(state.masterCompEnabled, state.masterCompPreset)
     })
-    return () => unsub()
-  }, [])
-
-  // ── Live master compressor on/off + preset changes ────────────────────────
-  useEffect(() => {
-    let prevEnabled = useStore.getState().masterCompEnabled
-    let prevPreset  = useStore.getState().masterCompPreset
-    const unsub = useStore.subscribe((state) => {
-      if (state.audioEngine !== 'samples') return
-      if (state.masterCompEnabled === prevEnabled && state.masterCompPreset === prevPreset) return
-      prevEnabled = state.masterCompEnabled
-      prevPreset  = state.masterCompPreset
-      setMasterCompressor(prevEnabled, prevPreset)
-    })
-    return () => unsub()
+    return () => {
+      unsub()
+      if (_agcTimer !== null) clearInterval(_agcTimer)
+      _agcTimer = null
+    }
   }, [])
 }

@@ -1,3 +1,4 @@
+import { useWaiting } from '../practice/waitState'
 import { useEffect, useMemo } from 'react'
 import { useStore } from '../store'
 import { runLyricsScan } from '../utils/lyricsScan'
@@ -36,7 +37,7 @@ export function useLyricsScan() {
       getIndex: () => S().lyricsIndex,
       save: (entries) => S().setLyricsEntries(entries),
       isActive: () => alive && S().showLyricsMark,
-      isBusy: () => S().playbackState === 'playing',
+      isBusy: () => document.hidden || S().playbackState === 'playing' || useWaiting.getState().holding,
       pause: (ms) => new Promise(r => setTimeout(r, ms)),
     }).catch(() => {})
     return () => { alive = false }

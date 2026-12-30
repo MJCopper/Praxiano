@@ -10,9 +10,12 @@ export interface KeyLights { keys: Set<number>; colors: Map<number, string> }
 const NONE: KeyLights = { keys: new Set(), colors: new Map() }
 
 /** Live input stays visible when a playback or preview light for that pitch ends. */
-export function mergeKeyLights(o: { active: KeyLights; held?: ReadonlySet<number>; heldColors?: ReadonlyMap<number, string>; song: KeyLights; explorer: KeyLights; locked: KeyLights }): KeyLights {
+export function mergeKeyLights(o: { active: KeyLights; held?: ReadonlySet<number>; heldColors?: ReadonlyMap<number, string>; song: KeyLights; explorer: KeyLights; locked: KeyLights }, scratch?: KeyLights): KeyLights {
   const song = o.locked.keys.size > 0 ? NONE : o.song
-  const keys = new Set<number>(), colors = new Map<number, string>()
+  const keys = scratch?.keys ?? new Set<number>()
+  const colors = scratch?.colors ?? new Map<number, string>()
+  keys.clear()
+  colors.clear()
   for (const part of [o.active, song, o.explorer, o.locked]) {
     part.keys.forEach(k => keys.add(k))
     part.colors.forEach((c, k) => colors.set(k, c))
@@ -21,5 +24,5 @@ export function mergeKeyLights(o: { active: KeyLights; held?: ReadonlySet<number
     keys.add(key)
     colors.set(key, o.heldColors?.get(key) ?? o.active.colors.get(key) ?? song.colors.get(key) ?? 'var(--text-amber)')
   })
-  return { keys, colors }
+  return scratch ?? { keys, colors }
 }

@@ -1,3 +1,4 @@
+import { base64ToBytes } from './base64'
 // ── The save badge's brain: what's unsaved in the open song, and how to save
 // or undo each part ──────────────────────────────────────────────────────────
 // Saving itself is unchanged: every save is a new _PRAXIANO_vN through the same
@@ -105,9 +106,7 @@ function sendMix(index: number, v: Pick<TrackState, Mix>) {
 }
 
 function loadSavedVersion(base64: string, fileName: string, filePath: string, timeScale = 1) {
-  const b = atob(base64)
-  const bytes = new Uint8Array(b.length)
-  for (let i = 0; i < b.length; i++) bytes[i] = b.charCodeAt(i)
+  const bytes = base64ToBytes(base64)
   const parsed = parseMidiBuffer(bytes.buffer, fileName, filePath)
   const s = useStore.getState()
   const moved = carryCorrection(s.tempoCorrections, s.songKey, songKey(bytes.buffer), timeScale)

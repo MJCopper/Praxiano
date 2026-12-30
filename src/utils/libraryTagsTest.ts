@@ -9,6 +9,12 @@ export function runLibraryTagsTest(): number {
   const check = (c: boolean, m: string) => { c ? pass++ : (fail++, console.error('FAIL:', m)) }
   const base: TagState = { tags: ['Jazz', 'Beginner'], songTags: { '/a.mid': ['Jazz'], '/b.mid': ['Jazz', 'Beginner'] }, pinned: ['Jazz', 'Beginner'] }
 
+  const accented = restoreTagState({ libraryTags: ['Café', 'CAFÉ', 'Cafe'], songTags: {
+    a: ['CAFÉ', 'missing'], b: ['CAFÉ', 'Cafe', 'missing'],
+  } })
+  check(accented.tags.length === 2 && accented.songTags.a.join() === 'CAFÉ' &&
+    accented.songTags.b.join() === 'CAFÉ,Cafe', 'repeated spellings preserve accents and ignore case')
+
   // Making tags
   const added = addTag(base, '  Hands   separate ')
   check(added?.tags.at(-1) === 'Hands separate' && !added.pinned.includes('Hands separate'), 'a new tag is tidied and added at the end, but not put in the tags row')

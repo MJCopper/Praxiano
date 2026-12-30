@@ -16,7 +16,8 @@ export const DEFAULT_TAGS = ['Classical', 'Pop', 'Piano']
 export const STARTER_ROW = [...DEFAULT_TAGS]
 export const MAX_TAG_LENGTH = 24
 
-export const sameTag = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'accent' }) === 0
+const tagCollator = new Intl.Collator(undefined, { sensitivity: 'accent' })
+export const sameTag = (a: string, b: string) => a === b || tagCollator.compare(a, b) === 0
 
 export function cleanTagName(raw: string): string {
   return raw.replace(/\s+/g, ' ').trim().slice(0, MAX_TAG_LENGTH).trim()
@@ -70,7 +71,8 @@ export function setSongsTag(songTags: Record<string, string[]>, paths: string[],
 
 /** How many of `paths` carry the tag: none, some or all (for the tick in the picker). */
 export function tagCoverage(songTags: Record<string, string[]>, paths: string[], tag: string): 'none' | 'some' | 'all' {
-  const n = paths.filter(p => has(songTags[p], tag)).length
+  let n = 0
+  for (const path of paths) if (has(songTags[path], tag)) n++
   return n === 0 ? 'none' : n === paths.length ? 'all' : 'some'
 }
 
@@ -94,17 +96,36 @@ export function remapSongTags(songTags: Record<string, string[]>, pairs: { oldPa
 
 /** Saved tags, checked. The very first start gets the ready-made set, the first four in the tags row. */
 export function restoreTagState(saved: { libraryTags?: unknown; songTags?: unknown; pinnedTags?: unknown }): TagState {
-  const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!cleanTagName(x)).map(cleanTagName) : null)
+  const strings = (v: unknown) => {
+    if (!Array.isArray(v)) return null
+    const names: string[] = []
+    for (const value of v) {
+      if (typeof value !== 'string') continue
+      const name = cleanTagName(value)
+      if (name) names.push(name)
+    }
+    return names
+  }
   const tags = strings(saved.libraryTags) ?? [...DEFAULT_TAGS]
-  const unique = tags.filter((t, i) => tags.findIndex(u => sameTag(u, t)) === i)
+  const unique: string[] = []
+  for (const tag of tags) if (!has(unique, tag)) unique.push(tag)
+  // A saved tag is typically repeated across many songs. Resolve each spelling once.
+  const spellings = new Map<string, boolean>()
+  const isKnown = (tag: string) => {
+    const cached = spellings.get(tag)
+    if (cached !== undefined) return cached
+    const known = has(unique, tag)
+    spellings.set(tag, known)
+    return known
+  }
   const songTags: Record<string, string[]> = {}
   if (saved.songTags && typeof saved.songTags === 'object') {
     for (const [path, list] of Object.entries(saved.songTags as Record<string, unknown>)) {
-      const known = (strings(list) ?? []).filter(t => has(unique, t))
+      const known = (strings(list) ?? []).filter(isKnown)
       if (known.length) songTags[path] = known
     }
   }
   const firstStart = saved.libraryTags === undefined && saved.pinnedTags === undefined
-  const pinned = (strings(saved.pinnedTags) ?? (firstStart ? STARTER_ROW : [])).filter(t => has(unique, t))
+  const pinned = (strings(saved.pinnedTags) ?? (firstStart ? STARTER_ROW : [])).filter(isKnown)
   return { tags: unique, songTags, pinned }
 }

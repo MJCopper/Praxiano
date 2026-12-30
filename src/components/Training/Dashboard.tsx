@@ -2,7 +2,7 @@ import { handText, modeText, passageText } from '../Practice/progressLabels'
 import { dateAgo, totals, type History } from '../Workspace/DailyGoal'
 import { Segments, Meter, FilterActions } from '../Workspace/Controls'
 import { Routine } from './Routine'
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import ResumeLesson from '../Practice/ResumeLesson'
 import { dayOf } from '../../practice/progress'
 import { completedTake, progressPassage, waitedForNotes } from '../../practice/progressByHand'
@@ -14,6 +14,95 @@ import { useStore } from '../../store'
 import { openSongByPath } from '../../utils/queueControl'
 import { play } from '../../hooks/usePlayback'
 import { t } from '../../utils/i18n'
+
+type Rows = History['takes']
+
+function groupSongs(selected: Rows) {
+  const groups = new Map<string, History['takes']>()
+  for (const row of selected) {
+    const k = row.take
+    if (
+      k.input === 'mic' ||
+      !completedTake(k) ||
+      progressPassage(k).kind !== 'song' ||
+      !(k.counts.hit + k.counts.missed + k.counts.extra)
+    )
+      continue
+    const key = JSON.stringify([
+      row.path,
+      k.hand,
+      waitedForNotes(k),
+      k.assisted,
+      k.speed,
+      k.keyboard?.low,
+      k.keyboard?.high,
+    ])
+    const group = groups.get(key)
+    if (group) group.push(row)
+    else groups.set(key, [row])
+  }
+  return groups
+}
+
+function troubleBars(selected: Rows, dismissed: Set<string>) {
+  const trouble = new Map<
+    string,
+    {
+      id: string
+      row: History['takes'][number]
+      bar: number
+      count: number
+      attempts: number
+      errors: number
+      notes: number
+      delays: number
+    }
+  >()
+  for (const row of selected) {
+    const k = row.take
+    if (k.input === 'mic' || !['L', 'R', 'B'].includes(k.hand) || dismissed.has(row.path)) continue
+    const waiting = waitedForNotes(k)
+    const context = JSON.stringify([
+      row.path,
+      k.hand,
+      waiting,
+      k.assisted,
+      k.speed,
+      progressPassage(k).key,
+      k.keyboard?.low,
+      k.keyboard?.high,
+    ])
+    for (const [bar, hit, missed, extra, waits, seconds] of k.bars) {
+      const key = context + '/' + bar
+      if (dismissed.has(key)) continue
+      const item = trouble.get(key) ?? {
+        id: key,
+        row,
+        bar,
+        count: 0,
+        attempts: 0,
+        errors: 0,
+        notes: 0,
+        delays: 0,
+      }
+      const delayed = waiting && waits > 0 && seconds > waits * 0.75
+      item.attempts++
+      if (missed || extra || delayed) item.count++
+      item.notes += hit + missed + extra
+      item.errors += missed + extra
+      if (delayed) item.delays++
+      trouble.set(key, item)
+    }
+  }
+  return [...trouble.values()]
+    .filter((item) => item.count > 1)
+    .map((item) => ({
+      ...item,
+      rank: (item.count + item.delays) / (item.attempts + 2) + item.errors / (item.notes + 2),
+    }))
+    .sort((a, b) => b.rank - a.rank || b.row.take.at - a.row.take.at)
+    .slice(0, 3)
+}
 
 export function Dashboard({
   modes,
@@ -48,9 +137,14 @@ export function Dashboard({
       setHelp('')
     }
   }
-  const catalogue = useCourse((s) => s.items)
-  const indexed = useCourse((s) => s.ready && !s.busy)
+  const catalogue = useCourse(s => tab === 'overview' && s.ready && !s.busy ? s.items : null)
   const rules = useCourse((s) => s.rules)
+  const mastered = useMemo(() => {
+    let count = 0
+    if (catalogue) for (const item of catalogue)
+      if (!item.edit?.exclude && item.progress.passes >= rules.passes) count++
+    return count
+  }, [catalogue, rules.passes])
   const [day, setDay] = useState('')
   const [busy, setBusy] = useState(false)
   const today = dateAgo(0)
@@ -123,119 +217,64 @@ export function Dashboard({
       setBusy(false)
     }
   }
-  if (!data) return <p>{error ? t`History unavailable` : t`Loading progress…`}</p>
-  const rows = data.takes.filter(
-    ({ take: k }) =>
+  const rows = useMemo(() => {
+    if (!data || skillView) return []
+    if (!hand && !wait && !kind && !help) return data.takes
+    return data.takes.filter(({ take: k }) =>
       (!hand || k.hand === hand) &&
       (!wait || String(+waitedForNotes(k)) === wait) &&
       (!kind || progressPassage(k).kind === kind) &&
-      (!help || String(k.assisted) === help),
-  )
-  const byDay = new Map<string, History['takes']>()
-  for (const row of rows) {
-    const key = dayOf(row.take.at)
-    if (!byDay.has(key)) byDay.set(key, [])
-    byDay.get(key)!.push(row)
-  }
-  const days = Array.from({ length: 28 }, (_, i) => dateAgo(i + calendar * 28))
-  const daily = totals(byDay.get(today) ?? []).minutes
-  const week = totals(
-    Array.from({ length: 7 }, (_, i) => dateAgo(i)).flatMap((key) => byDay.get(key) ?? []),
-  ).minutes
-  let streak = 0
-  const start = byDay.has(today) ? 0 : 1
-  while (byDay.has(dateAgo(start + streak))) streak++
+      (!help || String(k.assisted) === help))
+  }, [data, skillView, hand, wait, kind, help])
+  const byDay = useMemo(() => {
+    const days = new Map<string, Rows>()
+    for (const row of rows) {
+      const key = dayOf(row.take.at)
+      const existing = days.get(key)
+      if (existing) existing.push(row)
+      else days.set(key, [row])
+    }
+    return days
+  }, [rows])
   const selected = day ? (byDay.get(day) ?? []) : rows
-  const stats = totals(selected)
-  const frequencies = new Map<string, number>()
-  if (tab === 'overview')
+  const stats = useMemo(() => totals(selected), [selected])
+  const groups = useMemo(() => groupSongs(tab === 'songs' ? selected : []), [selected, tab])
+  const showSuggestions = tab === 'songs' || tab === 'overview'
+  const suggestions = useMemo(() => showSuggestions ? troubleBars(selected, new Set(dismissed)) : [],
+    [selected, dismissed, showSuggestions])
+  const frequent = useMemo(() => {
+    if (tab !== 'overview') return []
+    const frequencies = new Map<string, number>()
     for (const row of selected) frequencies.set(row.path, (frequencies.get(row.path) ?? 0) + 1)
-  const frequent = [...frequencies].sort((a, b) => b[1] - a[1]).slice(0, 5)
-  const groups = new Map<string, History['takes']>()
-  for (const row of selected) {
-    const k = row.take
-    if (
-      k.input === 'mic' ||
-      !completedTake(k) ||
-      progressPassage(k).kind !== 'song' ||
-      !(k.counts.hit + k.counts.missed + k.counts.extra)
-    )
-      continue
-    const key = JSON.stringify([
-      row.path,
-      k.hand,
-      waitedForNotes(k),
-      k.assisted,
-      k.speed,
-      k.keyboard?.low,
-      k.keyboard?.high,
-    ])
-    const group = groups.get(key)
-    if (group) group.push(row)
-    else groups.set(key, [row])
-  }
-  const trouble = new Map<
-    string,
-    {
-      id: string
-      row: History['takes'][number]
-      bar: number
-      count: number
-      attempts: number
-      errors: number
-      notes: number
-      delays: number
+    return [...frequencies].sort((a, b) => b[1] - a[1]).slice(0, 5)
+  }, [selected, tab])
+  const { daily, week, streak } = useMemo(() => {
+    if (!showSuggestions) return { daily: 0, week: 0, streak: 0 }
+    const daily = totals(byDay.get(today) ?? []).minutes
+    const week = totals(Array.from({ length: 7 }, (_, i) => dateAgo(i)).flatMap(key => byDay.get(key) ?? [])).minutes
+    let streak = 0
+    const start = byDay.has(today) ? 0 : 1
+    while (byDay.has(dateAgo(start + streak))) streak++
+    return { daily, week, streak }
+  }, [showSuggestions, byDay, today])
+  const { attempts, roundsByExercise } = useMemo(() => {
+    const attempts: History['attempts'] = []
+    const roundsByExercise = new Map<Exercise, History['attempts']>()
+    if (skillView && data) for (const attempt of data.attempts) {
+      if (hand && attempt.hand !== hand) continue
+      attempts.push(attempt)
+      const mode = attempt.exercise as Exercise
+      if (!Object.hasOwn(modes, mode)) continue
+      const rounds = roundsByExercise.get(mode)
+      if (rounds) rounds.push(attempt)
+      else roundsByExercise.set(mode, [attempt])
     }
-  >()
-  for (const row of selected) {
-    const k = row.take
-    if (k.input === 'mic' || !['L', 'R', 'B'].includes(k.hand) || dismissed.includes(row.path)) continue
-    const context = JSON.stringify([
-      row.path,
-      k.hand,
-      waitedForNotes(k),
-      k.assisted,
-      k.speed,
-      progressPassage(k).key,
-      k.keyboard?.low,
-      k.keyboard?.high,
-    ])
-    for (const [bar, hit, missed, extra, waits, seconds] of k.bars) {
-      const key = context + '/' + bar
-      if (dismissed.includes(key)) continue
-      const item = trouble.get(key) ?? {
-        id: key,
-        row,
-        bar,
-        count: 0,
-        attempts: 0,
-        errors: 0,
-        notes: 0,
-        delays: 0,
-      }
-      const delayed = waitedForNotes(k) && waits > 0 && seconds > waits * 0.75
-      item.attempts++
-      if (missed || extra || delayed) item.count++
-      item.notes += hit + missed + extra
-      item.errors += missed + extra
-      if (delayed) item.delays++
-      trouble.set(key, item)
-    }
-  }
-  const suggestions = [...trouble.values()]
-    .filter((item) => item.count > 1)
-    .map((item) => ({
-      ...item,
-      rank: (item.count + item.delays) / (item.attempts + 2) + item.errors / (item.notes + 2),
-    }))
-    .sort((a, b) => b.rank - a.rank || b.row.take.at - a.row.take.at)
-    .slice(0, 3)
+    return { attempts, roundsByExercise }
+  }, [data, hand, skillView, modes])
+  if (!data) return <p>{error ? t`History unavailable` : t`Loading progress…`}</p>
+  const days = tab === 'history' ? Array.from({ length: 28 }, (_, i) => dateAgo(27 - i + calendar * 28)) : []
+  const exercises = [...roundsByExercise.keys()]
   const filename = (path: string) => path.split(/[\\/]/).at(-1)
-  const byHand = data.attempts.filter((a) => !hand || a.hand === hand)
-  const attempts = byHand.filter((a) => !day || dayOf(a.at) === day)
-  const exercises = [...new Set(attempts.map((a) => a.exercise as Exercise))].filter((mode) =>
-    Object.hasOwn(modes, mode),
-  )
   return (
     <div className="training-dashboard">
       <div className="ws-progress-toolbar">
@@ -294,11 +333,11 @@ export function Dashboard({
       </div>
       {tab === 'overview' && (
         <div className="course-card ws-goals">
-          {indexed && catalogue.length > 0 && (
+          {catalogue && catalogue.length > 0 && (
             <details>
               <summary>
                 {t`Mastered arrangements`} ·{' '}
-                {catalogue.filter((i) => !i.edit?.exclude && i.progress.passes >= rules.passes).length}
+                {mastered}
               </summary>
               <small>
                 {t`Library goal`} · {rules.passes} {t`complete unassisted passes`} · {rules.accuracy}%{' '}
@@ -340,7 +379,7 @@ export function Dashboard({
               }}
             >{t`Earlier dates`}</button>
             <span>
-              {days[27]} – {days[0]}
+              {days[0]} – {days[27]}
             </span>
             <button
               disabled={!calendar}
@@ -352,7 +391,7 @@ export function Dashboard({
             {data.more && <button disabled={busy} onClick={older}>{t`Load older history`}</button>}
           </div>
           <div className="practice-calendar">
-            {days.reverse().map((key) => {
+            {days.map((key) => {
               const summary = totals(byDay.get(key) ?? [])
               return (
                 <button
@@ -528,7 +567,7 @@ export function Dashboard({
           {!exercises.length && <small>{t`No matching takes yet.`}</small>}
           <div className="training-row">
             {exercises.map((mode) => {
-              const rounds = attempts.filter((a) => a.exercise === mode)
+              const rounds = roundsByExercise.get(mode)!
               return (
                 <button key={mode} onClick={() => train(mode, rounds[0])}>
                   {modes[mode]} · {rounds.filter((a) => a.clean).length}/{rounds.length}
@@ -566,14 +605,14 @@ export function Dashboard({
           <h3>{t`Skills due for review`}</h3>
           {exercises
             .filter((mode) => {
-              const recent = byHand.filter((a) => a.exercise === mode).slice(0, 5)
+              const recent = roundsByExercise.get(mode)!.slice(0, 5)
               return (
                 dayOf(recent[0].at) <= dateAgo(recent.every((a) => a.clean) ? 7 : 2) &&
                 !dismissed.includes('exercise.' + mode)
               )
             })
             .map((mode) => {
-              const latest = byHand.find((a) => a.exercise === mode)!
+              const latest = roundsByExercise.get(mode)![0]
               return (
                 <div key={mode} className="training-row">
                   <button onClick={() => train(mode, latest)}>

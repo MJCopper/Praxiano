@@ -171,7 +171,7 @@ function flush() {
 
 let _scheduled = false
 function schedule() {
-  if (_scheduled) return
+  if (_scheduled || (!_lit.size && !useMidiSettings.getState().keyLightsEnabled)) return
   _scheduled = true
   // one update for every note that changes at the same moment; not tied to
   // screen redraws, which stop while Praxiano's window is in the background

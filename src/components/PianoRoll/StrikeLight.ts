@@ -7,7 +7,42 @@ export class StrikeLight {
   private haze?: { ctx: CanvasRenderingContext2D; pixels: ImageData; frame: number }
   private key = ''
 
-  constructor(private readonly stage: Container, private readonly index: number) {}
+  // A single outstanding job keeps a slow device from queuing stale frames.
+  // Cache only opacity, shared by all colours. At 30 Hz the loop uses 10.6 MiB.
+  private frames: Uint8Array[] = []
+  private worker?: Worker
+  private pending = false
+  private failed = false
+  private frozen = false
+  constructor(private readonly stage: Container, private readonly index: number,
+              private readonly asyncMist = false) {}
+
+  private generate(frame: number) {
+    if (this.pending) return
+    try {
+      if (!this.worker) {
+        this.worker = new Worker(new URL('./mist.worker.ts', import.meta.url), { type: 'module' })
+        this.worker.onmessage = ({ data }) => {
+          this.pending = false
+          this.frames[data.frame] = data.alpha
+          // A slow worker may finish after the next tick. Display its newest
+          // result unless a cached frame or reduced motion has superseded it.
+          if (this.moving && !this.frozen && this.haze &&
+              (this.haze.frame === data.frame || !this.frames[this.haze.frame])) this.paint(data.alpha)
+        }
+        this.worker.onerror = () => this.fallback()
+      }
+      this.pending = true
+      this.worker.postMessage(frame)
+    } catch { this.fallback() }
+  }
+
+  private fallback() {
+    this.worker?.terminate()
+    this.worker = undefined
+    this.failed = true
+    if (this.haze) this.haze.frame = -1
+  }
 
   show(width: number, y: number, left: number, right: number, neon: boolean, mist: boolean) {
     const key = left + '/' + right + '/' + neon + '/' + mist
@@ -36,7 +71,7 @@ export class StrikeLight {
         }
       }
       ctx.putImageData(pixels, 0, 0)
-      this.destroy()
+      this.clearSprites()
       this.sprite = new Sprite(Texture.from(canvas, true))
       this.sprite.anchor.set(0, 0.8)
       this.sprite.blendMode = 'add'
@@ -83,13 +118,25 @@ export class StrikeLight {
     this.stage.addChildAt(this.veil, this.index + 1)
   }
 
-  update(now: number) {
+  update(now: number, step = 1) {
     if (!this.veil?.visible || !this.haze) return
-    const frame = Math.floor((now % MIST_PERIOD) * MIST_FRAMES / MIST_PERIOD)
+    this.frozen = now === 0
+    const frame = Math.floor((now % MIST_PERIOD) * MIST_FRAMES / MIST_PERIOD / step) * step
     if (frame === this.haze.frame) return
     this.haze.frame = frame
+    const cached = this.frames[frame]
+    if (cached) this.paint(cached)
+    else if (this.asyncMist && !this.failed && now !== 0) this.generate(frame)
+    else {
+      paintMist(this.haze.pixels.data, frame)
+      this.paint()
+    }
+  }
+
+  private paint(alpha?: Uint8Array) {
+    if (!this.haze || !this.veil) return
     const { ctx, pixels } = this.haze
-    paintMist(pixels.data, frame)
+    if (alpha) for (let i = 0; i < alpha.length; i++) pixels.data[i * 4 + 3] = alpha[i]
     ctx.putImageData(pixels, 0, 0)
     this.veil.texture.source.update()
   }
@@ -100,6 +147,14 @@ export class StrikeLight {
   }
 
   destroy() {
+    this.worker?.terminate()
+    this.worker = undefined
+    this.pending = false
+    this.frames = []
+    this.clearSprites()
+  }
+
+  private clearSprites() {
     this.veil?.destroy({ texture: true, textureSource: true })
     this.veil = undefined
     this.haze = undefined

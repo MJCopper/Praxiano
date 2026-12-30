@@ -1,4 +1,5 @@
 import { build } from 'vite'
+import PNG from 'png-js'
 import { readFileSync, readdirSync } from 'node:fs'
 import { createServer } from 'node:http'
 import pkg from '@tonejs/midi'
@@ -27,7 +28,9 @@ import {createRoot} from 'react-dom/client'
 const android = location.hash === '#android'
 if (android) {document.documentElement.classList.add('praxiano-android');await import('/src/platform/android/android.css')}
 window.electronAPI=new Proxy({
-syncLocal:async (action,input)=>action==='meta'&&input.key==='config'
+syncLocal:async (action,input)=>action==='counts' ? {song:12,take:3,checkpoint:1,attempt:0}
+ : action==='meta'&&input.key==='cursor' ? JSON.stringify({snapshot:{at:Date.now(),counts:{song:15,take:4,checkpoint:2,attempt:0}}})
+ : action==='meta'&&input.key==='config'
  ? JSON.stringify({url:'https://sync.invalid',folder:'',paused:true,wifi:true,progressOnly:false}) : null,
 nativeSoundfontPaths:async id=>[id],
 connectNativeAudio:async()=>{
@@ -71,6 +74,11 @@ window.endTestPractice=leavePractice
 const {startWaiting}=await import('/src/practice/waiting')
 const {currentMatcher,useWaiting}=await import('/src/practice/listen')
 const {playTouchNote}=await import('/src/hooks/useMidiInput')
+window.surface = (await import('/src/components/PianoRoll/sharedSurface')).useSurface
+window.testMeter = (await import('/src/utils/frameDiagnostics')).meterStats
+window.testStats = (await import('/src/utils/frameDiagnostics')).frameStats
+window.playTestNote = playTouchNote
+window.liveKeys = (await import('/src/store/liveKeys')).useLiveKeys
 window.checkWaitScroll=async()=>{
  const s=useStore.getState()
  useStore.setState({bpm:s.originalBpm*0.5})
@@ -81,7 +89,7 @@ window.checkWaitScroll=async()=>{
  if(keys.length<2)throw Error('Expected a chord, got '+keys)
  const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve))
  await frame();await frame()
- const cues=[...document.querySelectorAll('.praxiano-wait-pulse')]
+ const cues=[...document.querySelectorAll('.praxiano-wait-pulse:not([hidden])')]
  if(!cues.length || cues.some(el=>{
    const style=getComputedStyle(el)
    return style.pointerEvents!=='none'||style.boxShadow==='none'||!style.backgroundImage.includes('radial-gradient')
@@ -93,12 +101,37 @@ window.checkWaitScroll=async()=>{
    await window.capturePulse()
    for(const animation of animations)animation.play()
  }
+ const labels=document.querySelector('canvas[data-roll-labels]')
+ const { changeLayout, currentLayout }=await import('/src/components/Workspace/pianoLayout')
+ const savedLabels=currentLayout().labels
+ const savedBars=useStore.getState().showBarNumbers
+ useStore.setState({showBarNumbers:true})
+ changeLayout({labels:'none'})
+ await frame();await frame()
+ if(labels?.dataset.labelRenderer!=='atlas'||labels.width!==1)throw Error('Bar numbers allocated a canvas overlay')
+ changeLayout({labels:'notes'})
+ await frame();await frame()
+ if(labels.width!==1)throw Error('Note labels allocated a full-size canvas')
+ useStore.setState({showBarNumbers:false})
+ changeLayout({labels:'none'})
+ await frame();await frame()
+ if(labels.width!==1)throw Error('Disabled label canvas retained full size')
+ useStore.setState({showBarNumbers:savedBars})
+ changeLayout({labels:savedLabels})
+ await frame();await frame()
  const top=()=>document.querySelector('[data-loop-end]')?.getBoundingClientRect().top
  const first=top()
  if(!Number.isFinite(first))throw Error('Missing loop marker')
- const spawn=HitEffectsRenderer.prototype.spawn
+ const renderer = document.querySelector('canvas[data-waterfall]')?.dataset.waterfall
+ if(renderer!=='webgl2')throw Error('Expected WebGL2 for Wait, got '+renderer)
+ const lighting=document.querySelector('[data-key-lighting="webgl2"]')
+ if(!lighting||getComputedStyle(lighting).pointerEvents!=='none')
+   throw Error('Unexpected keyboard lighting backend')
+ useStore.setState({showFrameStats:true,graphicsQuality:'High'})
+ await frame();await frame()
+ const spawn=GpuWaterfall.prototype.spawn
  let sustained=0
- HitEffectsRenderer.prototype.spawn=function(...args){
+ GpuWaterfall.prototype.spawn=function(...args){
    if(args[6]===true)sustained++
    return spawn.apply(this,args)
  }
@@ -111,20 +144,45 @@ window.checkWaitScroll=async()=>{
  for(const key of keys.slice(0,-1))playTouchNote(key,false)
  const atRelease=sustained
  await new Promise(resolve=>setTimeout(resolve,250))
- HitEffectsRenderer.prototype.spawn=spawn
+ GpuWaterfall.prototype.spawn=spawn
  if(sustained!==atRelease)throw Error('Sustained strikes continued after release')
+ await new Promise(resolve=>setTimeout(resolve,1500))
+ const meter=window.testMeter()
+ if(!meter.release?.peakMs || !meter.fps || performance.now()-meter.lastActive>500)
+   throw Error('Release or mist frame missing '+JSON.stringify(meter))
+ useStore.setState({showFrameStats:s.showFrameStats,graphicsQuality:s.graphicsQuality})
  await frame();await frame()
  if(useWaiting.getState().at!==wait.at||top()!==first)throw Error('Wrong key or partial chord advanced the roll')
+ const advance=GpuWaterfall.prototype.advanceTime
+ let clockFrames=0
+ GpuWaterfall.prototype.advanceTime=function(time){clockFrames++;return advance.call(this,time)}
  const start=performance.now()
  press(keys.at(-1))
  const next=useWaiting.getState().at
  if(!(next>wait.at))throw Error('Chord did not advance Wait: '+keys)
  const points=new Set()
  while(performance.now()-start<800){await frame(); points.add(top())}
+ GpuWaterfall.prototype.advanceTime=advance
+ if(clockFrames<points.size/2)throw Error('Wait rebuilt geometry during scrolling '+JSON.stringify({clockFrames,positions:points.size}))
  const last=top()
  if(points.size<4||!(last>first)||useWaiting.getState().at!==next)throw Error('Wait failed to scroll then hold '+JSON.stringify([first,last,[...points]]))
  await frame();await frame()
  if(top()!==last)throw Error('Waterfall moved past the next cue')
+ // No queued hit or held key should be needed to wake a resting roll.
+ useStore.setState({hitEffectsEnabled:false})
+ await frame();await frame()
+ await new Promise(resolve=>setTimeout(resolve,180))
+ const still=top()
+ const pending=[...new Set(useWaiting.getState().step.map(i=>currentMatcher().expected[i].midi))]
+ const writes=[]
+ const stop=useStore.subscribe((state,prev)=>{
+   if(state.currentTime!==prev.currentTime)writes.push(state.currentTime)
+ })
+ try { for(const pitch of pending)press(pitch) } finally {stop()}
+ if(writes.length!==1)throw Error('Expected one playhead update for the entire chord '+JSON.stringify(writes))
+ await new Promise(resolve=>setTimeout(resolve,750))
+ if(!(top()>still))throw Error('Sleeping Wait roll missed effects-off chord')
+ useStore.setState({hitEffectsEnabled:true})
  return points.size
 }
 const {useMidiSettings}=await import('/src/store/midiSettings')
@@ -136,12 +194,16 @@ const {default:App}=await import('/src/App')
 const {HitEffectsRenderer}=await import('/src/components/PianoRoll/HitEffects')
 const {Container}=await import('pixi.js')
 const {StrikeLight}=await import('/src/components/PianoRoll/StrikeLight')
-window.effectsFixture={HitEffectsRenderer,Container,StrikeLight}
+const {GpuWaterfall}=await import('/src/components/PianoRoll/GpuWaterfall')
+const {BarSprites}=await import('/src/components/PianoRoll/BarSprites')
+window.effectsFixture={HitEffectsRenderer,Container,StrikeLight,BarSprites,GpuWaterfall}
 const {useTraining}=await import('/src/practice/training')
 useStore.setState({settingsPanelOpen:!android,libraryFolder:android?null:'Pop',libraryFiles:['Simple','Easy'].map(name=>({path:'Pop/Exercise - '+name+'.mid',name}))})
 useTraining.setState({open:true})
 let mobile
 if(android){
+const {installTouchShim}=await import('/src/platform/android/touchShim')
+installTouchShim()
 const {installTouchKeyboard}=await import('/src/platform/android/touchKeyboard')
 installTouchKeyboard()
 const {default:Transport,AndroidControls:Controls,AndroidOctaveControls:OctaveControls}=await import('/src/platform/android/AndroidTransport')
@@ -179,6 +241,11 @@ await build({
   },
 })
 const server = createServer((req, res) => {
+  if (process.env.PRAXIANO_AUDIO_ONLY && ['/spessasynth_processor.min.js', '/GeneralUser-GS.sf2'].includes(req.url)) {
+    res.setHeader('Content-Type', req.url.endsWith('.js') ? 'text/javascript' : 'application/octet-stream')
+    res.end(readFileSync('public' + req.url))
+    return
+  }
   if (req.url === '/favicon.ico') {
     res.writeHead(204)
     res.end()
@@ -217,10 +284,11 @@ const browser = await chromium.launch({
   args: ['--disable-gpu', '--disable-background-networking'],
 })
 try {
-  for (const android of [false, true]) {
+  for (const android of process.env.PRAXIANO_ANDROID_ONLY ? [true] : [false, true]) {
+    const rotate = android && !!process.env.PRAXIANO_ROTATE
     const page = await browser.newPage(
       android
-        ? { hasTouch: true, viewport: { width: 812, height: 375 } }
+        ? { hasTouch: true, deviceScaleFactor: Number(process.env.PRAXIANO_PHONE_DPR || 1), viewport: rotate ? {width:375,height:812} : { width: 812, height: 375 } }
         : {
             userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
             hasTouch: true,
@@ -228,12 +296,21 @@ try {
           },
     )
     const errors = []
+    const profile = process.env.PRAXIANO_PROFILE_KEYS ? (await import('./profile-keyboard.mjs')).profileKeyboard : null
     page.on('pageerror', (e) => {
       errors.push(e.message)
       console.error(e.stack?.slice(0, 500))
     })
     page.on('console', (m) => {
       if (m.type() === 'error') console.log(m.text().slice(0, 180))
+    })
+    if (process.env.PRAXIANO_AUDIO_ONLY) await page.addInitScript(() => {
+      window.gainReads = 0
+      const read = AnalyserNode.prototype.getFloatTimeDomainData
+      AnalyserNode.prototype.getFloatTimeDomainData = function(data) {
+        window.gainReads++
+        return read.call(this, data)
+      }
     })
     await page.goto('http://127.0.0.1:' + server.address().port + (android ? '#android' : ''))
     page.setDefaultTimeout(10000)
@@ -244,16 +321,149 @@ try {
         .first()
         .click()
     await page.locator('.ws-hero').waitFor()
+    if (process.env.PRAXIANO_PROGRESS_ONLY) {
+      await page.evaluate(() => {
+        window.electronAPI.practiceDashboard = async () => ({
+          takes: [1, 2].map(i => ({ path: 'Exercise.mid', take: {
+            at: Date.now() - i, realSec: 600, speed: 100, hand: 'R', wait: true, end: 'end',
+            counts: { hit: 9, missed: 1, extra: 0 }, bars: [[1, 9, 1, 0, 0, 0]],
+          } })),
+          attempts: [true, false].map(clean => ({ exercise: 'pitch', at: Date.now(), clean })),
+        })
+      })
+      await click('Progress')
+      const dashboard = page.locator('.training-dashboard')
+      const tab = name => dashboard.getByRole('button', {name, exact:true}).click()
+      await dashboard.getByText('Worth revisiting').waitFor()
+      await tab('Songs')
+      await dashboard.getByText('Daily goal reached').waitFor()
+      await dashboard.getByText(/Exercise.mid · 90%/).waitFor()
+      await tab('Skills')
+      await dashboard.getByText(/Match a note · 1\/2/).waitFor()
+      await tab('History')
+      await dashboard.getByText('Recent takes').waitFor()
+      await tab('Overview')
+      await dashboard.getByText('Worth revisiting').waitFor()
+      if (!android) {
+        await click('Library')
+        await page.evaluate(() => window.store.setState({libraryFavourites:new Set(['Pop/Exercise - Easy.mid'])}))
+        const header = page.locator('[data-tour="library-header"]')
+        await header.getByPlaceholder('Search your library').fill('Simple')
+        await header.getByRole('button', {name:'★ 1'}).click()
+        await page.getByText(/No files matching/).waitFor()
+        await header.getByPlaceholder('Search your library').fill('Easy')
+        await page.locator('[data-tour="library-song"]').filter({hasText:'Easy'}).first().waitFor()
+      }
+      if (errors.length) throw Error(errors.join(' '))
+      console.log('Progress checks passed', android ? 'Android' : 'desktop')
+      await page.close()
+      continue
+    }
+    if (process.env.PRAXIANO_AUDIO_ONLY) {
+      await click('Play')
+      await page.evaluate(() => window.store.setState({ audioEngine: 'samples', masterCompEnabled: true }))
+      await page.waitForFunction(() => window.gainReads >= 2)
+      for (const change of [{masterCompEnabled:false}, {audioEngine:'gm'}]) {
+        const before = await page.evaluate(change => {
+          window.store.setState(change)
+          return window.gainReads
+        }, change)
+        await page.waitForTimeout(350)
+        if (await page.evaluate(() => window.gainReads) !== before) throw Error('Inactive compressor still polling')
+        await page.evaluate(() => window.store.setState({audioEngine:'samples', masterCompEnabled:true}))
+        await page.waitForFunction(n => window.gainReads > n, before)
+      }
+      if (errors.length) throw Error(errors.join(' '))
+      console.log('SoundFont gain control passed', android ? 'Android' : 'desktop')
+      await page.close()
+      continue
+    }
+    if (process.env.PRAXIANO_SCORE_ONLY) {
+      await click('Play')
+      await page.evaluate(() => {
+        window.showTestSong()
+        window.testPractice.setState({view:'score'})
+      })
+      const highlighted = page.locator('.score-sheet .score-now').first()
+      await highlighted.waitFor({state:'attached'})
+      const first = await highlighted.elementHandle()
+      await page.evaluate(() => window.store.setState({ currentTime: 0.3 }))
+      await page.waitForFunction(el => !el.classList.contains('score-now'), first)
+      await highlighted.waitFor({state:'attached'})
+      await page.evaluate(() => window.store.setState({ currentTime: 0 }))
+      await page.waitForFunction(el => el.classList.contains('score-now'), first)
+      if (errors.length) throw Error(errors.join(' '))
+      console.log('Score forward and reverse seek passed', android ? 'Android' : 'desktop')
+      await page.close()
+      continue
+    }
+    if (rotate) {
+      await page.evaluate(async () => {
+        const proto = window.effectsFixture.GpuWaterfall.prototype
+        const warm = proto.warmUp
+        window.warmScreens = []
+        proto.warmUp = function(...args) {
+          warm.apply(this,args)
+          window.warmScreens.push([innerWidth, innerHeight, this.count])
+        }
+      })
+      await click('Play')
+      await page.locator('[data-shared-keys]').waitFor()
+      await page.waitForTimeout(350)
+      await page.setViewportSize({ width:812, height:375 })
+      await page.waitForFunction(()=>window.warmScreens.some(([w,h,n])=>w>h && n===0))
+      await page.waitForTimeout(350)
+      await page.evaluate(() => {
+        window.coldKeys = []
+        document.addEventListener('pointerdown', event => {
+          const pitch = event.target.closest('[data-android-note]')?.dataset.androidNote
+          if (!pitch) return
+          const start = performance.now()
+          requestAnimationFrame(() => {
+            const next = performance.now()
+            requestAnimationFrame(() => window.coldKeys.push({
+              pitch, firstMs: +(next-start).toFixed(1), followingMs: +(performance.now()-next).toFixed(1),
+            }))
+          })
+        }, true)
+      })
+      const touch = await page.context().newCDPSession(page)
+      try {
+        let count = 0
+        for (const pitch of [60,61,60,61]) {
+          const key = page.locator('[data-android-note="'+pitch+'"]').first()
+          const box = await key.boundingBox()
+          await touch.send('Input.dispatchTouchEvent',{type:'touchStart', touchPoints:[{x:box.x+box.width/2,y:box.y+box.height*.8}]})
+          await page.waitForFunction(p=>window.liveKeys.getState().midiHeldKeys.has(p),pitch)
+          await page.waitForFunction(n => window.coldKeys.length >= n, ++count)
+          if (!await key.evaluate(el=>el.hasAttribute('data-key-glow') && getComputedStyle(el,'::before').content==='none'))
+            throw Error('Duplicate CSS glow or missing key light')
+          await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+          await page.waitForFunction(()=>!window.liveKeys.getState().midiHeldKeys.size)
+        }
+      } finally { await touch.detach() }
+      console.log('Portrait launch and landscape first touches passed', await page.evaluate(()=>[window.warmScreens,window.coldKeys]))
+      if (errors.length) throw Error(errors.join(' '))
+      await page.close()
+      continue
+    }
     await page.locator('.sync-indicator:visible').first().click()
     const syncSettings = page.getByRole('dialog', { name: 'Settings', exact: true })
     await syncSettings.getByRole('button', { name: 'Resume sync' }).waitFor()
+    const storage = syncSettings.getByRole('table')
+    await storage.getByRole('cell', { name: '15', exact: true }).waitFor()
+    const midiCounts = await storage.getByRole('row', { name: /MIDI files/ }).getByRole('cell').allTextContents()
+    if (midiCounts.join(',') !== '12,15') throw Error('Device and server counts out of order')
+    if (await storage.evaluate(el => el.scrollWidth > el.parentElement.clientWidth + 1))
+      throw Error('Sync counts overflow')
     await syncSettings.getByRole('button', { name: 'Close', exact: true }).click()
     await syncSettings.waitFor({ state: 'hidden' })
-    await page.evaluate(() => {
+    await page.evaluate(async () => {
       const { HitEffectsRenderer, Container } = window.effectsFixture
       const stage = new Container()
       const effects = new HitEffectsRenderer(stage)
       const layer = stage.children[0]
+      const allocated = new Set()
       const random = Math.random
       const check = (ok, label) => {
         if (!ok) throw Error(label)
@@ -298,6 +508,36 @@ try {
         check(!light.moving && stage.children.length === 2, 'Neon alone has no mist')
         light.destroy()
         check(stage.children.length === 1, 'Strike cleanup')
+        const asyncLight = new window.effectsFixture.StrikeLight(stage, 1, true)
+        asyncLight.show(812, 200, 0x2288ff, 0xff8800, true, true)
+        asyncLight.update(1000)
+        const start = performance.now()
+        while (!asyncLight.frames[30] && performance.now() - start < 4000)
+          await new Promise(resolve => setTimeout(resolve, 20))
+        const cached = asyncLight.frames[30]
+        check(cached?.some(a => a > 0), 'Missing worker-generated mist')
+        asyncLight.update(0)
+        asyncLight.update(16000)
+        check(!asyncLight.pending && asyncLight.frames[30] === cached, 'Mist loop regenerated')
+        asyncLight.destroy()
+        const bars = new window.effectsFixture.BarSprites()
+        const moveBar = (y, h) => {
+          bars.begin()
+          bars.draw(false, 12, y, 20, h, 0x318aff, 0x318aff, true, false, 2, .55, 1)
+          bars.end()
+          return bars.white.children[0]
+        }
+        const sprite = moveBar(20, 60)
+        const texture = sprite.texture
+        const halo = bars.whiteGlow.children[0]
+        const lightTexture = halo.texture
+        check(moveBar(30, 260) === sprite && sprite.texture === texture && sprite.y === 25, 'Bar artwork reuse')
+        check(halo.texture === lightTexture && halo.y === 25 && lightTexture !== texture, 'Independent halo reuse')
+        bars.begin()
+        bars.end()
+        check(!sprite.visible && !halo.visible, 'Old bar remained visible')
+        bars.destroy()
+        check(texture.destroyed && lightTexture.destroyed, 'Cached bar texture leaked')
         Math.random = () => 0.5
         for (const [pattern, count, end] of [
           ['neonGlow', 2, 430],
@@ -314,8 +554,10 @@ try {
           effects.spawn(pattern, 40, 80, 0x579fe4, 0)
           effects.update(0)
           const children = [...layer.children]
+          children.forEach(g => allocated.add(g))
           check(layer.visible && children.length === count, pattern + ' initial strike')
           effects.update(140)
+          if (pattern === 'colorAura') check(children[0].filters[0].strength === 10, 'Reused stale blur')
           if (pattern === 'particleBurst') {
             check(Math.abs(children[0].y - (80 - 85 * 0.14 + 110 * 0.14 ** 2)) < 0.001, 'Particle trajectory')
           }
@@ -326,13 +568,14 @@ try {
             !effects.animating && !layer.visible && !layer.children.length,
             pattern + ' retained graphics',
           )
-          check(
-            children.every((g) => g.destroyed),
-            pattern + ' leaked graphic',
-          )
+          const filtered = pattern === 'smokePlume' || pattern === 'colorAura'
+          check(children.every(g => !g.destroyed && !g.parent),
+            pattern + ' incorrect disposal')
           for (let i = 0; i < 150; i++) effects.spawn(pattern, i, 80, 0x579fe4, 0)
           effects.update(10)
-          const limit = pattern === 'smokePlume' || pattern === 'colorAura' ? 30 : 96
+          check(children.every(g => layer.children.includes(g)), pattern + ' failed reuse')
+          layer.children.forEach(g => allocated.add(g))
+          const limit = filtered ? 30 : 96
           check(layer.children.length === Math.floor(limit / count) * count, pattern + ' load limit')
           effects.clear()
           effects.update(5000)
@@ -343,6 +586,7 @@ try {
         effects.destroy()
         effects.destroy()
         check(!stage.children.length, 'Effects layer retained')
+        check([...allocated].every(g=>g.destroyed), 'Pooled effects leaked on teardown')
         stage.destroy()
       }
     })
@@ -382,13 +626,23 @@ try {
         for (const black of [1, 3, 6, 8, 10, 13, 15, 18, 20]) {
           const codes = [black - 1, black + 1, black].map(i => layout[i].toLowerCase())
           for (const code of codes) await page.keyboard.down(code)
-          await page.waitForFunction(n => [n-1, n, n+1].every(k => window.store.getState().midiHeldKeys.has(k)), 60 + black)
+          await page.waitForFunction(n => [n-1, n, n+1].every(k => window.liveKeys.getState().midiHeldKeys.has(k)), 60 + black)
           for (const code of codes.reverse()) await page.keyboard.up(code)
-          await page.waitForFunction(() => !window.store.getState().midiHeldKeys.size)
+          await page.waitForFunction(() => !window.liveKeys.getState().midiHeldKeys.size)
         }
       }
       await page.evaluate(() => window.computer.useComputerPiano.setState({ enabled: false, layout: window.computer.defaultLayout }))
       console.log('QWERTY adjacent chords passed')
+    }
+    async function checkBlackRow(mode) {
+      const white = page.locator('[data-white-key-row]').first()
+      await white.waitFor()
+      if (await white.evaluate(el => getComputedStyle(el).transform !== 'none'))
+        throw Error(mode + ' forced extra white keyboard layer')
+      const row = page.locator('[data-black-key-row]').first()
+      await row.waitFor()
+      if (await row.evaluate(el => getComputedStyle(el).transform === 'none'))
+        throw Error(mode + ' missing shared black key transform')
     }
     async function checkBlackKeyChord() {
       const session = await page.context().newCDPSession(page)
@@ -400,13 +654,35 @@ try {
           touchPoints.push({ id: note, x: rect.x + rect.width / 2, y: rect.y + rect.height * 0.8 })
           await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints })
         }
-        await page.waitForFunction(() => [60, 61, 62].every(n => window.store.getState().midiHeldKeys.has(n)))
+        await page.waitForFunction(() => [60, 61, 62].every(n => window.liveKeys.getState().midiHeldKeys.has(n)))
+        const slide = async (id, target) => {
+          const box = await page.locator('[data-android-note="' + target + '"]').first().boundingBox()
+          Object.assign(touchPoints.find(p=>p.id===id), {x:box.x+box.width/2,y:box.y+box.height*.8})
+          await page.evaluate(() => {
+            window.keyReads=0
+            window.originalBounds=Element.prototype.getBoundingClientRect
+            Element.prototype.getBoundingClientRect=function(){
+              if(this.hasAttribute('data-android-note'))window.keyReads++
+              return window.originalBounds.call(this)
+            }
+          })
+          await session.send('Input.dispatchTouchEvent', {type:'touchMove',touchPoints})
+          const reads=await page.evaluate(()=>{
+            Element.prototype.getBoundingClientRect=window.originalBounds
+            return window.keyReads
+          })
+          if(reads)throw Error('Slide measured '+reads+' individual keys')
+        }
+        await slide(61,62)
+        await page.waitForFunction(() => !window.liveKeys.getState().midiHeldKeys.has(61))
+        await slide(61,61)
+        await page.waitForFunction(() => [60,61,62].every(n=>window.liveKeys.getState().midiHeldKeys.has(n)))
       } finally {
         await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
         if (!android) await session.send('Emulation.setTouchEmulationEnabled', { enabled: false })
         await session.detach()
       }
-      await page.waitForFunction(() => !window.store.getState().midiHeldKeys.size)
+      await page.waitForFunction(() => !window.liveKeys.getState().midiHeldKeys.size)
     }
     async function checkFreePlay() {
       if (await page.evaluate(() => window.store.getState().hitEffectPattern !== 'neonMist'))
@@ -414,6 +690,7 @@ try {
       await page.waitForTimeout(200)
       const canvas = page.locator('canvas.free-play-trails')
       await canvas.waitFor()
+      await checkBlackRow('Free Play')
       const key = page.locator('[data-android-note="60"]').first()
       const mistBounds = await canvas.boundingBox()
       const clip = { x: mistBounds.x, y: mistBounds.y + mistBounds.height - 68, width: mistBounds.width, height: 60 }
@@ -435,7 +712,7 @@ try {
           let prev = await frame()
           for (let i = 0; i < 60; i++) {
             const start = performance.now()
-            window.store.setState({ midiHeldKeys: new Set(i % 2 ? [] : [48, 52, 55, 60, 64, 67, 72, 76]) })
+            window.liveKeys.setState({ midiHeldKeys: new Set(i % 2 ? [] : [48, 52, 55, 60, 64, 67, 72, 76]) })
             const stamp = await frame()
             frames.push(stamp - prev)
             prev = stamp
@@ -451,17 +728,110 @@ try {
         console.log('Simulated frame sample', JSON.stringify(timing))
         await page.locator('canvas.free-play-trails[data-playing]').waitFor({ state: 'detached' })
       }
+      // Add a second note after the first is already sustaining.
+      await page.evaluate(async () => {
+        const playTouchNote = window.playTestNote
+        const lit = pitch => document.querySelector('[data-android-note="' + pitch + '"][data-key-glow]')
+        const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+        try {
+          window.store.setState({showFrameStats:true})
+          await frame()
+          await frame()
+          let writes = 0
+          const stop = window.store.subscribe(() => writes++)
+          try { playTouchNote(64, true) } finally { stop() }
+          if (writes) throw Error('Single live note woke the global store ' + writes + ' times')
+          await frame()
+          await frame()
+          const attack = window.testMeter().attack
+          if (!attack || attack.handlerMs < attack.soundMs || attack.followingMs === null || !(attack.peakMs >= attack.nextMs && attack.peakMs >= attack.followingMs))
+            throw Error('Missing single note timings ' + JSON.stringify(attack))
+          console.log('Single attack', attack)
+          const first = lit(64)
+          if (!first) throw Error('First key did not light')
+          const proto=window.effectsFixture.GpuWaterfall.prototype
+          const {draw, releaseTrail}=proto
+          let added=0, released=0
+          proto.draw=function(...args){added++;return draw.apply(this,args)}
+          proto.releaseTrail=function(...args){released++;return releaseTrail.apply(this,args)}
+          try {
+            playTouchNote(66, true)
+            await frame()
+            await frame()
+            if (lit(64) !== first || !lit(66)) throw Error('Second attack interrupted the held key')
+            playTouchNote(66, false)
+            await frame()
+            await frame()
+            if(added!==1 || released!==1)throw Error('Expected a single trail append and release '+JSON.stringify({added,released}))
+          } finally {
+            proto.draw=draw
+            proto.releaseTrail=releaseTrail
+          }
+          if (lit(64) !== first || lit(66)) throw Error('Second release changed the held key')
+          playTouchNote(64, false)
+          await frame()
+          for (const down of [true,false]) {
+            playTouchNote(60, down)
+            playTouchNote(61, down)
+            await frame()
+          }
+          const times = window.testStats().releaseToNextAnimationCallback
+          if (!times.white || !times.black || !times.chord) throw Error('Incomplete release timings '+JSON.stringify(times))
+        } finally {
+          window.store.setState({showFrameStats:false})
+          playTouchNote(66, false)
+          playTouchNote(64, false)
+        }
+      })
+      // Exercise the shared WebGL path, then the independent fallback used
+      // when a shared surface isn't available. Read pixels only in tests.
+      await page.evaluate(async () => {
+        const canvas = document.querySelector('[data-shared-surface] canvas[data-waterfall]')
+        const key = document.querySelector('[data-android-note="60"]')
+        if (!canvas || !document.querySelector('[data-trail-renderer="webgl2"]') ||
+            !document.querySelector('[data-shared-keys]')) throw Error('Missing shared GPU surface')
+        const rect = canvas.getBoundingClientRect()
+        const keys = key.getBoundingClientRect()
+        const roll = document.querySelector('canvas.free-play-trails').getBoundingClientRect()
+        if (rect.bottom < keys.bottom-2) throw Error('Shared surface ends above keys')
+        const gl = canvas.getContext('webgl2')
+        const pixel = new Uint8Array(4)
+        const alpha = (x,y) => {
+          gl.readPixels(Math.floor((x-rect.left)*canvas.width/rect.width),
+            Math.floor((rect.bottom-y)*canvas.height/rect.height),1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel)
+          return pixel[3]
+        }
+        const x = keys.left + keys.width/2
+        window.playTestNote(60,true)
+        await new Promise(resolve=>setTimeout(resolve,450))
+        await new Promise(resolve=>requestAnimationFrame(resolve))
+        const bar = alpha(x,roll.bottom-20)
+        const glow = alpha(keys.left+1,keys.top+5)
+        const clear = alpha(keys.left-keys.width*3, keys.top+5)
+        window.playTestNote(60,false)
+        if (bar < 240 || glow < 5 || clear > 1)
+          throw Error('Shared bar/keyboard glow or clipping failed ' + JSON.stringify({bar,glow,clear,rect,keys,roll}))
+        window.savedSurface = window.surface.getState().current
+        window.surface.setState({current:null})
+      })
+      await page.locator('[data-trail-renderer="canvas"]').waitFor()
       const box = await key.boundingBox()
       if (!box) throw Error('Missing free play keyboard')
       const x = box.x + box.width / 2,
         y = box.y + box.height * 0.85
+      const base = await key.evaluate(el => getComputedStyle(el).background)
+      if (await page.locator('.praxiano-wait-pulse').count()) throw Error('Idle pulses in Free Play')
       const touch = android ? await page.context().newCDPSession(page) : null
+      if (touch) await page.evaluate(() => {
+        window.keyClicks=0
+        document.addEventListener('click',e=>{if(e.target.closest('[data-android-note]'))window.keyClicks++},true)
+      })
       if (touch) await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
       else {
         await page.mouse.move(x, y)
         await page.mouse.down()
       }
-      await page.waitForFunction(() => window.store.getState().midiHeldKeys.has(60))
+      await page.waitForFunction(() => window.liveKeys.getState().midiHeldKeys.has(60))
       await page.waitForTimeout(500)
       const pixels = () =>
         canvas.evaluate((el) => {
@@ -512,31 +882,34 @@ try {
           [60, 48, 67, 63],
           [60, 48, 67, 63, 72],
         ]) {
-          await page.evaluate((keys) => window.store.setState({ midiHeldKeys: new Set(keys) }), notes)
+          await page.evaluate((keys) => window.liveKeys.setState({ midiHeldKeys: new Set(keys) }), notes)
           await page.waitForTimeout(900)
         }
         await page.screenshot({ path: tmp + '/' + (android ? 'phone' : 'desktop') + '.png' })
-        await page.evaluate(() => window.store.setState({ midiHeldKeys: new Set([60]) }))
+        await page.evaluate(() => window.liveKeys.setState({ midiHeldKeys: new Set([60]) }))
       }
       if (touch) {
         await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
         await touch.detach()
       } else await page.mouse.up()
-      await page.waitForFunction(() => !window.store.getState().midiHeldKeys.size)
+      await page.waitForFunction(() => !window.liveKeys.getState().midiHeldKeys.size)
       await page.waitForTimeout(300)
       const released = await pixels()
+      if (!await key.evaluate((el,base)=>getComputedStyle(el).background===base,base))
+        throw Error('White key did not return to idle on release')
+      if (touch && await page.evaluate(()=>window.keyClicks)) throw Error('Duplicate key click after touch release')
       if (released.below < 3) throw Error('Glow missing below released note')
       // Track the solid bar even when its fading light still touches the keyboard.
       if (released.bodyEnd >= held.bodyEnd || (held.bodyStart > 0 && released.bodyStart >= held.bodyStart))
         throw Error('Note did not rise after release')
       await page.locator('canvas.free-play-trails[data-playing]').waitFor({ state: 'detached' })
-      await page.evaluate(() => window.store.setState({ midiHeldKeys: new Set([60]) }))
+      await page.evaluate(() => window.liveKeys.setState({ midiHeldKeys: new Set([60]) }))
       await page.locator('canvas.free-play-trails[data-playing]').waitFor()
-      await page.evaluate(() => window.store.setState({ midiHeldKeys: new Set() }))
+      await page.evaluate(() => window.liveKeys.setState({ midiHeldKeys: new Set() }))
       await page.waitForTimeout(300)
       const tap = await pixels()
       if (tap.above < 3 || tap.below < 3) throw Error('Short note lost its glow ' + JSON.stringify(tap))
-      await page.evaluate(() => window.store.setState({ midiHeldKeys: new Set([60]) }))
+      await page.evaluate(() => window.liveKeys.setState({ midiHeldKeys: new Set([60]) }))
       const prompt = page.locator('.free-play-prompt button')
       await prompt.focus()
       await page.waitForFunction(() => {
@@ -545,10 +918,13 @@ try {
       })
       await page.evaluate(() => {
         document.activeElement.blur()
-        window.store.setState({ midiHeldKeys: new Set() })
+        window.liveKeys.setState({ midiHeldKeys: new Set() })
       })
       if (android) await checkBlackKeyChord()
       else await checkTypingChords()
+      await page.evaluate(() => window.surface.setState({current:window.savedSurface}))
+      await page.locator('[data-shared-keys]').waitFor()
+      if (profile) await profile(page,'Free Play')
       console.log('Free play passed', android ? 'Android' : 'desktop')
     }
     await click('Learning preferences')
@@ -587,6 +963,16 @@ try {
     await closeSettings()
     await page.evaluate(() => window.store.setState({ hitEffectsEnabled: false }))
     await openGroup('piano-roll')
+    const quality = setting('graphicsQuality')
+    for (const mode of ['Performance', 'Balanced', 'High', 'Ultra', 'Automatic']) {
+      await quality.getByRole('button', { name: mode, exact: true }).click()
+      await page.waitForFunction(q => window.store.getState().graphicsQuality === q, mode)
+    }
+    const meter = quality.getByRole('switch', { name: 'Performance meter' })
+    await meter.click()
+    await page.locator('[data-frame-meter]').first().waitFor({ state: 'attached' })
+    await meter.click()
+    await page.locator('[data-frame-meter]').first().waitFor({ state: 'detached' })
     const effects = setting('visualEffects').getByRole('combobox', { name: 'Pattern' })
     for (const pattern of ['mist', 'neonGlow', 'neonMist']) {
       await effects.selectOption(pattern)
@@ -602,6 +988,17 @@ try {
     await page.waitForFunction(() => !window.store.getState().hitEffectsEnabled)
     await preset.selectOption({label:'Neon Mist'})
     await page.waitForFunction(() => window.store.getState().hitEffectsEnabled && window.store.getState().hitEffectBloomSpread === 4)
+    const scope = setting('visualEffects').getByRole('combobox', { name: 'Apply to' })
+    await scope.selectOption('all')
+    await page.waitForFunction(() => window.store.getState().hitEffectScope === 'all')
+    await scope.selectOption('keyboard')
+    for (const name of ['Octave guides', 'Live notation']) {
+      const toggle = setting('musicalInfo').getByRole('switch', { name })
+      const initial = await toggle.isChecked()
+      await toggle.click()
+      if (await toggle.isChecked() === initial) throw Error(name + ' toggle failed')
+      await toggle.click()
+    }
     const distance = setting('playbarDistance').getByRole('slider', { name: 'Distance above keys' })
     if ((await distance.inputValue()) !== '0') throw Error('Playbar default distance')
     await distance.press('End')
@@ -784,12 +1181,13 @@ try {
       await openGroup('piano-roll')
       await dock.getByRole('combobox', { name: 'Keyboard information' }).selectOption('input')
       await page.locator('.pf-info').waitFor()
-      await dock.getByRole('checkbox').last().check()
+      const notation = dock.getByRole('switch', { name: 'Live notation' })
+      if (!(await notation.isChecked())) await notation.click()
       await dock.locator('.pf-staff').waitFor()
-      await page.evaluate(() => window.store.setState({ midiHeldKeys: new Set([48, 60, 63, 67]) }))
+      await page.evaluate(() => window.liveKeys.setState({ midiHeldKeys: new Set([48, 60, 63, 67]) }))
       await page.locator('.pf-info .pf-staff ellipse').nth(3).waitFor()
       if (process.env.PRAXIANO_PREVIEW) await page.screenshot({ path: tmp + '/desktop-dock.png' })
-      await page.evaluate(() => window.store.setState({ midiHeldKeys: new Set() }))
+      await page.evaluate(() => window.liveKeys.setState({ midiHeldKeys: new Set() }))
       await dock.getByRole('button', { name: 'Reset layout' }).click()
       await closeSettings()
       await bar.getByRole('button', { name: 'Focus', exact: true }).click()
@@ -961,10 +1359,33 @@ try {
       await page.mouse.move(key.x + key.width / 2, key.y + key.height * 0.85)
       await page.mouse.down()
       await page.waitForTimeout(620)
-      if (!(await page.evaluate(() => window.store.getState().midiHeldKeys.has(60))))
+      if (!(await page.evaluate(() => window.liveKeys.getState().midiHeldKeys.has(60))))
         throw Error('Mouse note stopped before release')
       await page.mouse.up()
-      await page.waitForFunction(() => !window.store.getState().midiHeldKeys.has(60))
+      await page.waitForFunction(() => !window.liveKeys.getState().midiHeldKeys.has(60))
+    }
+    // DOM and WebGL checks alone cannot detect an opaque waterfall
+    // composited over otherwise healthy keys. Sample the final screenshot.
+    async function checkVisibleKeys(label) {
+      const bounds = await page.locator('[data-keyboard-keys]').first().evaluate(el => {
+        const area = el.getBoundingClientRect()
+        return [...el.querySelectorAll('[data-android-note]')].map(key => {
+          const r = key.getBoundingClientRect()
+          return { black: key.hasAttribute('data-black-key'), x: Math.floor(r.left+r.width/2),
+            y: Math.floor(r.top+r.height*.78) }
+        }).filter(k => k.x > area.left && k.x < area.right)
+      })
+      const png = new PNG(await page.screenshot({ scale: 'css' }))
+      const pixels = await new Promise(resolve => png.decode(resolve))
+      let white = 0, black = 0
+      for (const key of bounds) {
+        const i = (key.y * png.width + key.x) * 4
+        const brightness = (pixels[i] + pixels[i+1] + pixels[i+2]) / 3
+        if (!key.black && brightness > 160) white++
+        if (key.black && brightness < 110) black++
+      }
+      if (white < 3 || black < 2) throw Error(label + ' keys obscured: ' + JSON.stringify({white,black}))
+      console.log(label, 'visible keys', white, black)
     }
     const capture = async (name) => {
       if (process.env.PRAXIANO_PREVIEW)
@@ -997,6 +1418,7 @@ try {
       await page.locator('[data-tour="tracks-panel"]').waitFor({ state: 'detached' })
     }
     await capture('dense')
+    await checkBlackRow('Play')
     await checkBlackKeyChord()
     if (await page.locator('[data-keyboard-header]').count()) throw Error('Unexpected Play strip')
     await page.locator('.pf-chord [data-tour="chord-name"]').waitFor()
@@ -1014,6 +1436,7 @@ try {
     if (!state[0] || !state[1] || !state[2]) throw Error('Wait entry ' + state)
     await checkToolbarAlignment()
     await capture('wait')
+    await checkVisibleKeys('Practice')
     const dimArea = page.locator('[data-playbar-dim]')
     if (await dimArea.count()) throw Error('Empty gap should not need a dim layer')
     await openGroup('piano-roll')
@@ -1072,15 +1495,45 @@ try {
         ]) {
       await page.setViewportSize({ width, height })
       await page.waitForTimeout(300)
+      await checkBlackRow('Practice')
       if ((await readPassage()) !== originalPassage) throw Error('Resize changed practice at ' + width)
       if (width === 1024) await capture('tablet-wait')
       if (width === 640) await capture('compact-wait')
+      if (android && width === 812) {
+        const key = page.locator('[data-black-key][data-android-note="61"]').first()
+        const rect = await key.boundingBox()
+        if (!rect) throw Error('Missing landscape C sharp')
+        const base = () => key.evaluate(el => {
+          const style = getComputedStyle(el)
+          return [style.background, style.boxShadow, style.border].join('|')
+        })
+        const idle = await base()
+        const touch = await page.context().newCDPSession(page)
+        try {
+          for (let i = 0; i < 3; i++) {
+            await touch.send('Input.dispatchTouchEvent', {type:'touchStart',
+              touchPoints:[{x:rect.x+rect.width/2,y:rect.y+rect.height*.5}]})
+            await page.waitForFunction(()=>window.liveKeys.getState().midiHeldKeys.has(61))
+            await page.waitForFunction(()=>document.querySelector('[data-black-lit][data-android-note="61"]'))
+            if (!await key.evaluate(el=>getComputedStyle(el,'::after').backgroundImage.includes('linear-gradient')))
+              throw Error('Missing black key colour overlay')
+            if (await base() !== idle) throw Error('Black key base changed on attack')
+            await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+            await page.waitForFunction(()=>!window.liveKeys.getState().midiHeldKeys.size &&
+              !document.querySelector('[data-black-lit][data-android-note="61"]'))
+            if (await base() !== idle) throw Error('Black key base changed on release')
+          }
+        } finally { await touch.detach() }
+        if (profile) await profile(page,'Practice')
+        console.log('Landscape Practice black key releases passed')
+      }
       const row = page.locator(android ? '.android-transport-actions' : '.pf-bar')
       const overflow = await row.evaluate((el) => el.scrollWidth - el.clientWidth)
       if (overflow > 2) throw Error('Compact transport overflow ' + width + ' by ' + overflow)
     }
     await page.evaluate(() => window.store.setState({ hitEffectsEnabled: false }))
     await capture('effects-off')
+    await checkVisibleKeys('Practice effects off')
     if (android) {
       await openGroup('controls')
       await setting('playerControls').locator('[data-mobile-practice-controls]').first().waitFor()

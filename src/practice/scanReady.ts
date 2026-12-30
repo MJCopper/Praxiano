@@ -1,3 +1,4 @@
+import { base64ToBytes } from '../utils/base64'
 import { create } from 'zustand'
 import { useStore } from '../store'
 import { parseMidiBuffer } from '../utils/midiParser'
@@ -105,9 +106,7 @@ export async function scanForPracticeReady(): Promise<void> {
     try {
       const r = await window.electronAPI.loadMidiFromPath(f.path)
       if (r?.base64) {
-        const bin = atob(r.base64)
-        const buf = new Uint8Array(bin.length)
-        for (let k = 0; k < bin.length; k++) buf[k] = bin.charCodeAt(k)
+        const buf = base64ToBytes(r.base64)
         const a = readyAndFingerprint(buf.buffer, r.fileName, f.path)
         if (a.ready) found.push(idOf(f.path, a.fp))
       }

@@ -160,7 +160,7 @@ export function planSongHistory(path: string, data: unknown, options: HistorySav
 
 // Each payload is returned once. The Android bridge would otherwise serialize
 // the song header and session metadata again for every recorded take.
-export const readSongHistory = (path: string, key = songPathKey(path)) => statement(`
+export const readSongHistory = (path: string, key = songPathKey(path), includeReplay = true) => statement(`
   SELECT 0 AS kind, -1 AS session_position, -1 AS take_position, history AS data, has_sessions AS split,
     NULL AS played, fingerprint
   FROM songs WHERE path_key = ? AND history IS NOT NULL
@@ -168,7 +168,7 @@ export const readSongHistory = (path: string, key = songPathKey(path)) => statem
   SELECT 1, sessions.position, -1, sessions.data, sessions.has_takes, NULL, NULL
   FROM songs JOIN sessions ON sessions.song_id = songs.id WHERE songs.path_key = ? AND songs.history IS NOT NULL
   UNION ALL
-  SELECT 2, takes.session_position, takes.position, takes.data, 0, takes.played, NULL
+  SELECT 2, takes.session_position, takes.position, takes.data, 0, ${includeReplay ? 'takes.played' : 'NULL'}, NULL
   FROM songs JOIN takes ON takes.song_id = songs.id WHERE songs.path_key = ? AND songs.history IS NOT NULL
   ORDER BY session_position, take_position`, key, key, key)
 

@@ -1,7 +1,7 @@
 import { progressAfterTake, type LessonProgress } from './lessonProgress'
 import { Matcher, type Expected } from './matcher'
 import { buildTake, worthKeeping, cleanTake, rampAfterRound, loopRounds, type TakeRecord } from './take'
-import { howItWent, troubleBars, takesCsv } from './words'
+import { comparable, howItWent, troubleBars, takesCsv } from './words'
 import { withSession, allTakes, saveSession, loadHistory, cachedHistory, forgetHistory, type SongHistory } from './history'
 
 // A take made by hand: `bars` = [bar, hit, missed, extra, waits, waitSec]
@@ -114,6 +114,13 @@ export async function runTakeTest(): Promise<number> {
     check(ww.next?.startsWith('The song waited longest in bar 2') === true, 'where it waited longest')
     check(!ww.lines.some(l => l.includes('beat')), 'no timing talk when the song waited')
 
+    const latest = take({ at: 10 })
+    const prior = take({ at: 7 })
+    const older = take({ at: 2, counts: { hit: 8, missed: 8, extra: 0 } })
+    const history = [prior, take({ at: 9, hand: 'L' }), older, take({ at: 8, wait: true })]
+    check(comparable(latest, history) === prior, 'comparison follows timestamps across synced sessions and hand modes')
+    check(!howItWent(latest, { earlier: history }).lines.some(l => l.includes('last time')), 'no improvement claimed against an outdated take')
+    check(comparable(latest, [take({ at: 11 })]) === null, 'a later take cannot be the previous attempt')
     const before = take({ at: 0, bars: [[1, 2, 2, 0, 0, 0], [2, 2, 2, 0, 0, 0], [3, 4, 0, 0, 0, 0], [4, 4, 0, 0, 0, 0]] })
     const up = howItWent(take({ counts: { hit: 14, missed: 2, extra: 0 } }), { earlier: [{ ...before, counts: { hit: 12, missed: 4, extra: 0 } }] })
     check(up.lines.some(l => l.includes('than last time')) && up.situation === 'improving', 'better than last time: said')

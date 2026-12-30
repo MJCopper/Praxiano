@@ -2,6 +2,19 @@ import assert from 'node:assert/strict'
 import { WaitScroll } from './waitScroll'
 
 export function runWaitScrollTest() {
+  const waking = new WaitScroll()
+  waking.advance(0, 0.125, 1000, 1)
+  waking.update(1125, true)
+  assert.equal(waking.position.getState(), 0.016)
+  waking.update(1133)
+  assert.equal(waking.position.getState(), 0.024)
+  waking.update(1234)
+  assert.equal(waking.moving, false)
+  waking.advance(0, 1, 2000, 2)
+  waking.update(2008, true)
+  assert.equal(waking.position.getState(), 0.016)
+  waking.update(2133)
+  assert.equal(waking.position.getState(), 0.266)
   for (const rate of [0.5, 1, 1.5, 2]) {
     const roll = new WaitScroll()
     roll.advance(2, 3, 1000, rate)

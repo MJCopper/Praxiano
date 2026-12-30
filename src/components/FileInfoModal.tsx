@@ -12,7 +12,7 @@ import { DragGrip } from './DragGrip'
 import Tooltip from './Tooltip'
 import { t } from '../utils/i18n'
 import { likelySameSong, matchSongs, SAME_SONG } from '../utils/copyBars'
-import { base64ToBytes } from '../utils/foreignFormatImport'
+import { base64ToBytes } from '../utils/base64'
 import { parseMidiBuffer } from '../utils/midiParser'
 import { MarqueeText } from './MarqueeText'
 import { PENCIL_CURSOR } from '../utils/cursors'
@@ -42,13 +42,6 @@ function formatLogTime(ts: number): string {
 }
 function formatLogTimestamp(ts: number): string {
   return `${formatLogDate(ts)}\n${formatLogTime(ts)}`
-}
-
-function base64ToBuffer(base64: string): ArrayBuffer {
-  const binary = atob(base64)
-  const bytes = new Uint8Array(binary.length)
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-  return bytes.buffer
 }
 
 interface Props {
@@ -202,7 +195,7 @@ export default function FileInfoModal({ filePath, fileName, onClose, onRenamed, 
       try {
         const result = await window.electronAPI.loadMidiFromPath(currentPath)
         if (!result) throw new Error(t`Could not read file`)
-        const buffer = base64ToBuffer(result.base64)
+        const buffer = base64ToBytes(result.base64).buffer
         const parsed = parseMidiMetadata(buffer, currentName)
         if (!cancelled) {
           setMeta(parsed)

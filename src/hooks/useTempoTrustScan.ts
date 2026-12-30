@@ -1,15 +1,10 @@
+import { useWaiting } from '../practice/waitState'
+import { base64ToBytes } from '../utils/base64'
 import { useEffect, useRef } from 'react'
 import { useStore } from '../store'
 import { runTrustScan } from '../utils/tempoTrustScan'
 import { analyzeBuffer, analyzeParsed } from '../utils/tempoTrustAnalyze'
 import { songKey } from '../utils/songIdentity'
-
-function b64ToBuffer(b64: string): ArrayBuffer {
-  const bin = atob(b64)
-  const out = new Uint8Array(bin.length)
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
-  return out.buffer
-}
 
 // ── Library background scan (Settings → Tempo warnings). Restarts whenever
 // the Library list changes; a newer run cancels the older one. Never runs
@@ -23,7 +18,7 @@ export function useTempoTrustScan() {
     const S = () => useStore.getState()
     runTrustScan(files.map(f => f.path), {
       stat: (paths) => window.electronAPI.statFiles(paths),
-      read: async (p) => { const r = await window.electronAPI.loadMidiFromPath(p); if (!r) throw new Error('unreadable'); return b64ToBuffer(r.base64) },
+      read: async (p) => { const r = await window.electronAPI.loadMidiFromPath(p); if (!r) throw new Error('unreadable'); return base64ToBytes(r.base64).buffer },
       keyOf: songKey,
       analyze: analyzeBuffer,
       getIndex: () => S().libraryTrustIndex,
@@ -31,7 +26,7 @@ export function useTempoTrustScan() {
       getCorrection: (key) => S().tempoCorrections[key] ?? null,
       setEntry: (path, stat, key, result) => S().setTrustEntry(path, stat, key, result),
       isActive: () => alive && S().tempoWarningsEnabled,
-      isBusy: () => S().playbackState === 'playing',
+      isBusy: () => document.hidden || S().playbackState === 'playing' || useWaiting.getState().holding,
       pause: (ms) => new Promise(r => setTimeout(r, ms)),
     }).catch(() => {})
     return () => { alive = false }
@@ -47,14 +42,15 @@ export function useCurrentTempoTrust() {
   const key = useStore((s) => s.songKey)
   const tapping = useStore((s) => !!s.tapSession)
   const playing = useStore((s) => s.playbackState === 'playing')
+  const holding = useWaiting(s => s.holding)
   const last = useRef<{ midi: NonNullable<typeof midi>; key: string; result: ReturnType<typeof analyzeParsed> } | null>(null)
   useEffect(() => { if (tapping) useStore.getState().setCurrentTrust(null) }, [tapping])
   useEffect(() => {
     if (last.current?.midi !== midi) last.current = null
-    if (!enabled || !midi || !key || tapping || playing) return
+    if (!enabled || !midi || !key || tapping || playing || holding) return
     const id = setTimeout(() => {
       const s = useStore.getState()
-      if (s.midi !== midi || s.songKey !== key || !s.tempoWarningsEnabled || s.tapSession || s.playbackState === 'playing') return
+      if (s.midi !== midi || s.songKey !== key || !s.tempoWarningsEnabled || s.tapSession || s.playbackState === 'playing' || useWaiting.getState().holding) return
       const cached = last.current
       if (cached?.midi === midi && cached.key === key) {
         if (s.currentTrust !== cached.result) s.setCurrentTrust(cached.result)
@@ -66,5 +62,5 @@ export function useCurrentTempoTrust() {
       s.setTrustEntry(null, null, key, result)
     }, 300)
     return () => clearTimeout(id)
-  }, [enabled, midi, key, tapping, playing])
+  }, [enabled, midi, key, tapping, playing, holding])
 }

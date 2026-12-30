@@ -1,7 +1,8 @@
+import { lightKey, clearAllKeys } from '../audio/playbackLights'
 import {useInstrument} from '../audio/liveInstrument'
 import { scheduleVisualTimeline } from '../audio/visualTimeline'
 import type { ParsedNote } from '../types'
-import { filterPlaybackTracks } from '../audio/playbackTrackFilter'
+import { filterPlaybackTracks, playbackTrackChange } from '../audio/playbackTrackFilter'
 import { ExternalMidiNotes } from '../audio/externalMidi'
 // ── Combined audio engine dispatcher ─────────────────────────────────────────
 // Routes to the active backend (gm | samples). Each backend self-gates on its
@@ -17,7 +18,7 @@ import { liveHandColor } from '../audio/liveHandColor'
 import { NES } from '../utils/noteEditorState'
 import { editableCopyToBuffer } from '../utils/noteEditorCommands'
 import { useMidiSettings, latencyOffsetSec, midiPrefsReady } from '../store/midiSettings'
-import { useNativeEngine, nativeLightKey, nativeLivePiano } from '../audio/useNativeEngine'
+import { useNativeEngine, nativeLivePiano } from '../audio/useNativeEngine'
 import { nativeCall } from '../audio/nativeClient'
 import { isShown } from '../utils/trackShown'
 
@@ -199,33 +200,6 @@ function ensureHardwareChannel() {
   }
 }
 
-const _keyTimers = new Map<number, ReturnType<typeof setTimeout>>()
-
-function lightKey(midiNum: number, color: string, durMs: number, effect = true) {
-  const existing = _keyTimers.get(midiNum)
-  if (existing) clearTimeout(existing)
-  const { activeKeys, activeKeyColors } = useStore.getState()
-  const nk = new Set(activeKeys); nk.add(midiNum)
-  const nc = new Map(activeKeyColors); nc.set(midiNum, color)
-  useStore.setState({ activeKeys: nk, activeKeyColors: nc })
-  if (effect) pushHitEffect(midiNum, color)
-  const timer = setTimeout(() => {
-    _keyTimers.delete(midiNum)
-    const { activeKeys: k, activeKeyColors: c } = useStore.getState()
-    const nk2 = new Set(k); nk2.delete(midiNum)
-    const nc2 = new Map(c); nc2.delete(midiNum)
-    useStore.setState({ activeKeys: nk2, activeKeyColors: nc2 })
-  }, Math.max(50, durMs))
-  _keyTimers.set(midiNum, timer)
-}
-
-function clearAllKeys() {
-  _keyTimers.forEach(t => clearTimeout(t))
-  _keyTimers.clear()
-  const { activeKeys, activeKeyColors } = useStore.getState()
-  if (activeKeys.size || activeKeyColors.size) useStore.setState({ activeKeys: new Set(), activeKeyColors: new Map() })
-}
-
 let cancelLightTimeline: (() => void) | undefined
 function clearLightSchedule() {
   cancelLightTimeline?.()
@@ -292,8 +266,8 @@ function refreshPlaybackLights(startSec = useStore.getState().currentTime) {
   cancelLightTimeline = scheduleVisualTimeline(events, event => {
     const color = liveHandColor(event.note, event.color, event.homogeneous)
     const midi = event.note.midi + transpose
-    if (event.keyboard) lightKey(midi, color, Math.min(Math.max(event.note.duration / ratio * 1000, 40) + 30, 2500))
-    else pushHitEffect(midi, color)
+    if (event.keyboard) lightKey(midi, color, Math.min(Math.max(event.note.duration / ratio * 1000, 40) + 30, 2500), true, event.note.velocity * 127)
+    else pushHitEffect(midi, color, false, undefined, event.note.velocity * 127)
   }, anchor)
 }
 
@@ -568,9 +542,6 @@ export function useAudioEngine() {
   useNativeEngine()
 
   const prevStateRef = useRef('stopped')
-  const prevBpmRef = useRef(120)
-  const prevTransposeRef = useRef(0)
-  const prevTracksRef = useRef<any>(null)
   const prevVolumeRef = useRef<number>(useStore.getState().masterVolume)
   const schedulingRef = useRef(false)
   // ── Track audioEngine so we can react to engine switches ────────────────
@@ -588,7 +559,7 @@ export function useAudioEngine() {
         // channel undefined = the live/preview channel (16), as in Samples
         if (channel === undefined) nativeLivePiano()
         nativeCall('noteFor', channel ?? 15, midiNum, Math.max(1, Math.round(vel * 127)), durMs / 1000)
-        if (visual) nativeLightKey(midiNum, color ?? amberHex(), durMs + 100, effect)
+        if (visual) lightKey(midiNum, color ?? amberHex(), durMs + 100, effect)
         return
       }
       if (audioEngine === 'samples') {
@@ -647,7 +618,7 @@ export function useAudioEngine() {
   }, [])
 
   useEffect(() => {
-    const unsub = useStore.subscribe((state) => {
+    const unsub = useStore.subscribe((state, previous) => {
       const engineChanged = state.audioEngine !== prevAudioEngineRef.current
       const prevEngine = prevAudioEngineRef.current
       prevAudioEngineRef.current = state.audioEngine
@@ -668,30 +639,13 @@ export function useAudioEngine() {
       // audioEngine === 'gm' from here
       const ps = state.playbackState
       const pp = prevStateRef.current
-      const bpmChanged = state.bpm !== prevBpmRef.current
-      const transposeChanged = (state.detectedKey?.transpose ?? 0) !== prevTransposeRef.current
-      const tracksChanged = state.tracks !== prevTracksRef.current
-      const trackRoutingChanged = tracksChanged && state.tracks.some((track, i) =>
-        track.muted !== prevTracksRef.current?.[i]?.muted || track.solo !== prevTracksRef.current?.[i]?.solo)
-
       prevStateRef.current = ps
-      prevBpmRef.current = state.bpm
-      prevTransposeRef.current = state.detectedKey?.transpose ?? 0
-      prevTracksRef.current = state.tracks
 
-      if (engineChanged && ps === 'playing') {
-        // Engine just switched TO gm while playback is active — rebuild player
+      if (ps === 'playing' && (engineChanged || pp !== 'playing')) {
         if (schedulingRef.current) return
         schedulingRef.current = true
         initJZZ()
-          .then(() => buildPlayer(state.currentTime))
-          .catch(console.error)
-          .finally(() => { schedulingRef.current = false })
-      } else if (ps === 'playing' && pp !== 'playing') {
-        if (schedulingRef.current) return
-        schedulingRef.current = true
-        initJZZ()
-          .then(() => buildPlayer(state.currentTime))
+          .then(() => buildPlayer(useStore.getState().currentTime))
           .catch(console.error)
           .finally(() => { schedulingRef.current = false })
       } else if (ps === 'paused' && pp === 'playing') {
@@ -700,16 +654,15 @@ export function useAudioEngine() {
         clearLightSchedule(); clearAllKeys()
       } else if (ps === 'stopped' && pp !== 'stopped') {
         stopAudio()
-      } else if (ps === 'playing' && (bpmChanged || transposeChanged)) {
-        // BPM/transpose change requires a full rebuild (tempo/pitch affects note timing)
-        if (schedulingRef.current) return
-        schedulingRef.current = true
-        buildPlayer(state.currentTime)
-        schedulingRef.current = false
-      } else if (ps === 'playing' && tracksChanged) {
-        // Only mute/solo changes require a new player; visibility changes refresh lights.
-        if (trackRoutingChanged) buildPlayer(state.currentTime)
-        else refreshPlaybackLights()
+      } else if (ps === 'playing' && !schedulingRef.current) {
+        const change = playbackTrackChange(previous.tracks, state.tracks)
+        if (change === 'player' || state.bpm !== previous.bpm || state.originalBpm !== previous.originalBpm ||
+            (state.detectedKey?.transpose ?? 0) !== (previous.detectedKey?.transpose ?? 0)) {
+          schedulingRef.current = true
+          try { buildPlayer(state.currentTime) } finally { schedulingRef.current = false }
+        } else if (change === 'lights' || state.hitEffectScope !== previous.hitEffectScope) {
+          refreshPlaybackLights()
+        }
       }
     })
     return () => { unsub(); stopAudio() }
@@ -723,6 +676,7 @@ export function useAudioEngine() {
         allExternalNotesOff()
         if (useStore.getState().playbackState === 'playing') useStore.getState().setPlaybackState('paused')
       }
+      if (state.externalOutput === previous.externalOutput && state.outputs === previous.outputs) return
       const wanted = state.externalOutput
       const wasPresent = previous.outputs.some(output => output.port === wanted)
       const present = state.outputs.some(output => output.port === wanted)

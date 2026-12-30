@@ -1,3 +1,5 @@
+import { base64ToBytes, bytesToBase64 } from './base64'
+export { base64ToBytes, bytesToBase64 }
 import { t } from './i18n'
 // ── Foreign Format Import ─────────────────────────────────────────────────
 // Converts MusicXML, Guitar Pro, and Capella files to Standard MIDI File
@@ -271,23 +273,6 @@ export async function convertForeignFileToMidiBuffer(
     bytes_out.byteOffset,
     bytes_out.byteOffset + bytes_out.byteLength
   ) as ArrayBuffer;
-}
-
-// ── Small base64 <-> bytes helpers ───────────────────────────────────────
-export function base64ToBytes(b64: string): Uint8Array {
-  const binary = atob(b64);
-  const out    = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
-  return out;
-}
-
-export function bytesToBase64(bytes: Uint8Array): string {
-  let result = '';
-  const CHUNK = 0x8000;
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    result += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
-  }
-  return btoa(result);
 }
 
 // ── Compute cache path inside the library's Praxiano/ subfolder ─────────────

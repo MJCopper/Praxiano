@@ -4,6 +4,7 @@ type Strike = {
   source: number
   live: boolean
   matchedTime?: number
+  velocity: number
   color: number
   last: number
   touching: boolean
@@ -17,10 +18,23 @@ type Strike = {
 export class StrikeContacts {
   private readonly strikes = new Map<number, Strike>()
 
+  // One reusable contact per displayed MIDI pitch. A later strike
+  // replaces the source even when several folded octaves share a key.
+  private readonly byPitch: Strike[] = []
+
   clear() { this.strikes.clear() }
 
-  start(pitch: number, source: number, live: boolean, matchedTime: number | undefined, color: number, now: number) {
-    this.strikes.set(pitch, { source, live, matchedTime, color, last: now, touching: false, x: 0, y: 0, width: 0 })
+  start(pitch: number, source: number, live: boolean, matchedTime: number | undefined, color: number, now: number, velocity = 90) {
+    const strike = this.byPitch[pitch] ??= {} as Strike
+    strike.source = source
+    strike.live = live
+    strike.matchedTime = matchedTime
+    strike.color = color
+    strike.velocity = velocity
+    strike.last = now
+    strike.touching = false
+    strike.x = strike.y = strike.width = 0
+    this.strikes.set(pitch, strike)
   }
 
   beginFrame() {

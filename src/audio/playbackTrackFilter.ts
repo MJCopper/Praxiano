@@ -87,3 +87,26 @@ export function filterPlaybackTracks(raw: ArrayBuffer, tracks: readonly TrackSwi
   prepared.filtered = { flags, bytes }
   return bytes
 }
+
+// Rebuilding the light timeline walks every remaining note. Mixer faders
+// and track labels affect neither that timeline nor the filtered MIDI.
+type PlaybackTrack = TrackSwitch & {
+  visible: boolean
+  showOnKeyboard: boolean
+  practicePart?: boolean
+  color: string
+}
+
+export function playbackTrackChange(previous: readonly PlaybackTrack[], next: readonly PlaybackTrack[]) {
+  if (previous === next) return 'none'
+  if (previous.length !== next.length) return 'player'
+  let lights = false
+  for (let i = 0; i < next.length; i++) {
+    const a = previous[i], b = next[i]
+    if (a === b) continue
+    if (a.index !== b.index || a.muted !== b.muted || a.solo !== b.solo) return 'player'
+    if (a.visible !== b.visible || a.showOnKeyboard !== b.showOnKeyboard ||
+        a.practicePart !== b.practicePart || a.color !== b.color) lights = true
+  }
+  return lights ? 'lights' : 'none'
+}

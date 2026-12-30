@@ -51,6 +51,11 @@ export class HitEffectsRenderer {
   private readonly clock = new EffectClock()
   private destroyed = false
   private softTexture?: Texture
+  // Filtered shapes retain their private filter. Never share a blur
+  // between simultaneous plumes, which can have different strengths.
+  private readonly blurred: { shape: Graphics; filter: BlurFilter }[] = []
+  private readonly shapes: Graphics[] = []
+  private readonly lights: Sprite[] = []
   private bloom: AdvancedBloomFilter
 
   constructor(stage: Container) {
@@ -73,6 +78,13 @@ export class HitEffectsRenderer {
     if (this.bloom.blur !== params.spread) this.bloom.blur = params.spread
   }
 
+  private limit = 96
+  setBudget(limit: number, bloom: boolean) {
+    this.limit = limit
+    if (this.bloom.enabled !== bloom) this.bloom.enabled = bloom
+  }
+
+  get count() { return this.clock.count }
   get animating(): boolean { return this.clock.count > 0 }
 
   update(now: number): void {
@@ -85,17 +97,31 @@ export class HitEffectsRenderer {
               ease: (t: number) => number,
               draw: (g: Graphics, t: number, ms: number) => void,
               blur = 0): Graphics {
-    const g = new Graphics()
+    const filtered = blur > 0 && this.bloom.enabled
+    const cached = filtered ? this.blurred.pop() : undefined
+    const g = filtered ? cached?.shape ?? new Graphics() : this.shapes.pop() ?? new Graphics()
+    g.alpha = 1
     g.x = x
     g.y = y
-    const filter = blur ? new BlurFilter({ strength: blur }) : undefined
-    if (filter) g.filters = [filter]
+    const filter = filtered ? cached?.filter ?? new BlurFilter({ strength: blur }) : undefined
+    if (cached) cached.filter.strength = blur
+    else if (filter) g.filters = [filter]
     else g.blendMode = 'add'
     this.container.addChild(g)
     this.clock.add({
       start, duration, ease,
       draw: (t, ms) => draw(g, t, ms),
-      dispose: () => { g.destroy(); filter?.destroy() },
+      dispose: () => {
+        if (filter ? this.blurred.length >= 30 : this.shapes.length >= 96) {
+          g.destroy()
+          filter?.destroy()
+          return
+        }
+        g.removeFromParent()
+        g.clear()
+        if (filter) this.blurred.push(cached ?? { shape: g, filter })
+        else this.shapes.push(g)
+      },
     })
     return g
   }
@@ -118,7 +144,8 @@ export class HitEffectsRenderer {
       ctx.fillRect(0, 0, 96, 96)
       this.softTexture = Texture.from(canvas, true)
     }
-    const sprite = new Sprite(this.softTexture)
+    const sprite = this.lights.pop() ?? new Sprite(this.softTexture)
+    sprite.rotation = 0
     sprite.anchor.set(0.5)
     sprite.blendMode = 'add'
     sprite.tint = color
@@ -127,7 +154,11 @@ export class HitEffectsRenderer {
     this.clock.add({
       start, duration, ease: curves.linear,
       draw: t => draw(sprite, t),
-      dispose: () => sprite.destroy(),
+      dispose: () => {
+        sprite.removeFromParent()
+        if (this.lights.length < 96) this.lights.push(sprite)
+        else sprite.destroy()
+      },
     })
   }
 
@@ -163,8 +194,8 @@ export class HitEffectsRenderer {
     }
   }
 
-  spawn(pattern: HitEffectPattern, x: number, y: number, color: number, now = performance.now(), keyWidth = 24, sustained = false): void {
-    if (sustained && this.clock.count >= 64) return // Reserve room for fresh attacks.
+  spawn(pattern: HitEffectPattern, x: number, y: number, color: number, now = performance.now(), keyWidth = 24, sustained = false, _velocity?: number): void {
+    if (sustained && this.clock.count >= Math.floor(this.limit * 2 / 3)) return // Reserve room for fresh attacks.
     if (pattern === 'neonGlow' || pattern === 'mist' || pattern === 'neonMist') {
       if (sustained && !this.destroyed) {
         const width = Math.max(10, Math.min(36, keyWidth))
@@ -183,7 +214,7 @@ export class HitEffectsRenderer {
         return
       }
       const count = pattern === 'neonMist' ? 5 : pattern === 'mist' ? 3 : 2
-      if (this.destroyed || this.clock.count + count > 96) return
+      if (this.destroyed || this.clock.count + count > this.limit) return
       const width = Math.max(10, Math.min(36, keyWidth))
       if (pattern !== 'mist') this.neon(x, y, color, now, width)
       if (pattern !== 'neonGlow') this.mist(x, y, color, now, width)
@@ -191,8 +222,8 @@ export class HitEffectsRenderer {
     }
     // Admit whole strikes only. Leave room for a ten-finger chord of eight
     // particles per key. Individually blurred graphics cost extra GPU passes.
-    const limit = pattern === 'smokePlume' || pattern === 'colorAura' ? 30 : 96
-    const count = sustained ? 1 : pattern === 'particleBurst' ? 4 + Math.floor(Math.random() * 5)
+    const limit = Math.min(this.limit, pattern === 'smokePlume' || pattern === 'colorAura' ? 30 : 96)
+    const count = sustained ? 1 : pattern === 'particleBurst' ? Math.ceil((4 + Math.floor(Math.random() * 5)) * this.limit / 96)
       : pattern === 'smokePlume' || pattern === 'rippleRing' ? 3 : 1
     if (this.destroyed || this.clock.count + count > limit) return
 
@@ -303,6 +334,15 @@ export class HitEffectsRenderer {
     this.destroyed = true
     this.container.destroy()
     this.bloom.destroy()
+    for (const { shape, filter } of this.blurred) {
+      shape.destroy()
+      filter.destroy()
+    }
+    this.blurred.length = 0
+    for (const shape of this.shapes) shape.destroy()
+    this.shapes.length = 0
+    for (const sprite of this.lights) sprite.destroy()
+    this.lights.length = 0
     this.softTexture?.destroy(true)
   }
 }

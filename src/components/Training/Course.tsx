@@ -206,70 +206,52 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
     resize.observe(node)
     return () => resize.disconnect()
   }, [!!drill])
-  const all = useMemo(() => groups(items), [items])
-  const categories = useMemo(() => [...new Set(items.map((i) => i.category))].sort(), [items])
+  const browsing = page === 'learn' || wideLibrary
+  const needsGroups = browsing || page === 'practice'
+  const all = useMemo(() => groups(needsGroups ? items : []), [items, needsGroups])
+  const categories = useMemo(() => browsing ? [...new Set(items.map(i => i.category))].sort() : [], [items, browsing])
   const ranked = useMemo(
-    () => (page === 'today' ? recommend(items, range, rules, clock, favourites) : []),
+    () => (page === 'today' ? recommend(items, range, rules, clock, favourites, 6) : []),
     [page, items, range.low, range.high, rules, clock, favourites],
   )
+  // The clock affects membership only when a progress filter is selected.
+  const filterTime = status ? clock : 0
   const visible = useMemo(() => {
-    if (page !== 'learn' && !wideLibrary) return []
+    if (!browsing) return []
     const term = search.trim().toLowerCase()
-    return [
-      ...groups(
-        items.filter(
-          (i) =>
-            (!term || i.title.toLowerCase().includes(term) || i.path.toLowerCase().includes(term)) &&
-            (!folder ||
-              i.path
-                .toLowerCase()
-                .replaceAll('\\', '/')
-                .includes(folder.toLowerCase().replaceAll('\\', '/') + '/')) &&
-            (!tag || songTags[i.path]?.includes(tag)) &&
-            (!category || i.category === category) &&
-            matchesLesson(i.path, i.level, i.analysis ?? songs[i.path], { level, hands, fit }, range) &&
-            (!stars || isFavourite(i, favourites)) &&
-            (!status || stateOf(i.progress, rules, clock) === status),
-        ),
-      ).values(),
-    ].sort((left, right) => {
-      const a = left[0],
-        b = right[0]
-      const rank =
-        orderBy === 'difficulty'
-          ? a.level - b.level
-          : orderBy === 'recent'
-            ? Math.max(...right.map((x) => x.progress.last)) - Math.max(...left.map((x) => x.progress.last))
-            : orderBy === 'progress'
-              ? Math.max(...right.map((x) => x.progress.best ?? -1)) -
-                Math.max(...left.map((x) => x.progress.best ?? -1))
-              : orderBy === 'title'
-                ? 0
-                : a.category.localeCompare(b.category) || a.order - b.order
+    const prefix = folder && folder.toLowerCase().replaceAll('\\', '/') + '/'
+    const filters = { level, hands, fit }
+    const filtered = term || prefix || tag || category || level || hands || fit || stars || status
+    const matches = filtered ? groups(items.filter(i =>
+      (!term || i.title.toLowerCase().includes(term) || i.path.toLowerCase().includes(term)) &&
+      (!prefix || i.path.toLowerCase().replaceAll('\\', '/').includes(prefix)) &&
+      (!tag || songTags[i.path]?.includes(tag)) &&
+      (!category || i.category === category) &&
+      matchesLesson(i.path, i.level, i.analysis ?? songs[i.path], filters, range) &&
+      (!stars || isFavourite(i, favourites)) &&
+      (!status || stateOf(i.progress, rules, filterTime) === status),
+    )) : all
+    const results = [...matches.values()]
+    // Compute each arrangement group's best value once, outside the sort.
+    const scores = new Map<Item[], number>()
+    if (orderBy === 'recent' || orderBy === 'progress') {
+      for (const group of results) {
+        let best = -Infinity
+        for (const item of group)
+          best = Math.max(best, orderBy === 'recent' ? item.progress.last : item.progress.best ?? -1)
+        scores.set(group, best)
+      }
+    }
+    return results.sort((left, right) => {
+      const a = left[0], b = right[0]
+      const rank = orderBy === 'difficulty' ? a.level - b.level
+        : scores.size ? scores.get(right)! - scores.get(left)!
+        : orderBy === 'title' ? 0
+        : a.category.localeCompare(b.category) || a.order - b.order
       return rank || a.title.localeCompare(b.title)
     })
-  }, [
-    page,
-    wideLibrary,
-    songs,
-    favourites,
-    items,
-    orderBy,
-    search,
-    category,
-    level,
-    hands,
-    stars,
-    tag,
-    folder,
-    songTags,
-    fit,
-    range.low,
-    range.high,
-    status,
-    rules,
-    clock,
-  ])
+  }, [browsing, all, songs, favourites, items, orderBy, search, category, level, hands, stars,
+    tag, folder, songTags, fit, range.low, range.high, status, rules, filterTime])
   // Home shows only recent lessons. Look up every visible arrangement here,
   // including checkpoints older than the twenty most recent ones.
   const pagePaths = JSON.stringify(visible.slice(offset, offset + 30).flatMap(rows => rows.map(i => i.path)))
@@ -300,36 +282,39 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
         : [],
     [items, page],
   )
-  const mastered = useMemo(() => items.filter((i) => i.progress.passes >= rules.passes), [items, rules])
+  const mastered = useMemo(() => page === 'today'
+    ? items.reduce((count, i) => count + Number(i.progress.passes >= rules.passes), 0)
+    : 0, [items, page, rules.passes])
   const selected =
     page === 'learn'
       ? visible[offset]?.[0]
       : state.selected
         ? byPath.get(state.selected)
         : byPath.get(current ?? '') || ranked[0]?.i || items[0]
+  const inspect = page === 'practice' || wideLibrary
   const weak = useMemo(
     () =>
-      items
+      (inspect ? items : [])
         .filter((i) => i.progress.weak && !i.edit?.exclude)
         .sort((a, b) => b.progress.last - a.progress.last),
-    [items],
+    [items, inspect],
   )
   const exams = useMemo(
     () =>
-      items.filter(
+      (page === 'today' ? items : []).filter(
         (i) => i.progress.due && i.progress.due <= clock && !i.edit?.exclude && (i.edit?.later ?? 0) <= clock,
       ),
-    [items, clock],
+    [items, clock, page],
   )
   const next = ranked[0]
-  const deferred = items.find(
+  const deferred = useMemo(() => page === 'today' ? items.find(
     (i) =>
       i.progress.last > 0 &&
       !i.edit?.exclude &&
       !i.error &&
       !fits(i.analysis, range) &&
       (fits(i.analysis?.left, range) || fits(i.analysis?.right, range)),
-  )
+  ) : undefined, [page, items, range.low, range.high])
   function focus(i: Item) {
     if (replace && state.page === 'learn') {
       dismissTimer()
@@ -787,7 +772,7 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
             })}
           </div>
           <div className="course-card">
-            {t`${mastered.length} arrangements mastered · ${exams.length} due for review`}
+            {t`${mastered} arrangements mastered · ${exams.length} due for review`}
             {exams.slice(0, 4).map((i) => (
               <div className="training-row" key={i.path}>
                 <button onClick={() => focus(i)}>

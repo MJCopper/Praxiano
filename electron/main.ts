@@ -1045,14 +1045,8 @@ ipcMain.handle('library:removeVersion', async (_e, versionPath: string) => {
 })
 // ── Size + modified time for many files at once (no reads) — lets the
 // tempo-warning Library scan skip files it has already checked. ─────────
-ipcMain.handle('fs:statFiles', async (_e, paths: string[]) => {
-  const out: { path: string; size: number; mtime: number }[] = []
-  for (const p of Array.isArray(paths) ? paths : []) {
-    const st = library().info(p)
-    if (st) out.push({ path: p, size: st.size, mtime: st.mtime })
-  }
-  return out
-})
+ipcMain.handle('fs:statFiles', (_e, paths: string[]) =>
+  library().stats(Array.isArray(paths) ? paths : []))
 
 // External folder changes no longer move imported songs.
 ipcMain.handle('library:findMoved', () => [])

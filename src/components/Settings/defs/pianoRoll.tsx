@@ -1,13 +1,15 @@
+import { graphicsModes } from '../../../utils/graphicsQuality'
 import { MAX_PLAYBAR_DISTANCE } from '../../../utils/rollGeometry'
 import { PlayerControls } from '../PlayerControls'
-import { InfoOptions } from '../../Workspace/MusicalInfo'
+import { changeLayout, useLayoutChoice } from '../../Workspace/pianoLayout'
+import { LiveStaff } from '../../Workspace/MusicalInfo'
 import { SlidersHorizontal, Music2 } from 'lucide-react'
 import type { CSSProperties } from 'react'
-import { ZoomIn, Grid3x3, Minus, Sparkles, ToggleLeft, ToggleRight, Undo2 } from 'lucide-react'
+import { ZoomIn, Grid3x3, Minus, Sparkles, Undo2 } from 'lucide-react'
 import { useStore } from '../../../store'
 import { VisualPresets, EffectPicker, HIT_EFFECT_DESCRIPTIONS } from '../../PianoRoll/EffectPicker'
 import Tooltip from '../../Tooltip'
-import { Switch, OptionBtn, RollZoomStepper, GlanceLine, SubLabel, HelpText, HitEffectColorSwatch } from '../controls'
+import { Switch, OptionBtn, RollZoomStepper, GlanceLine, HitEffectColorSwatch } from '../controls'
 import type { SettingDef } from '../types'
 import { t } from '../../../utils/i18n'
 import { NES } from '../../../utils/noteEditorState'
@@ -27,8 +29,8 @@ function Slider({ label, value, min, max, step, onChange, digits, unit = '' }: {
   label: string; value: number; min: number; max: number; step: number; onChange: (v: number) => void; digits: number; unit?: string
 }) {
   return (
-    <>
-      <SubLabel>{`${label} — ${value.toFixed(digits)}${unit}`}</SubLabel>
+    <div className="visual-field visual-slider">
+      <div>{label}<span>{value.toFixed(digits)}{unit}</span></div>
       <Tooltip title={t`Drag to change`} oneLine wrapperStyle={{ display: 'block', width: '100%' }}>
         <input
           type="range" aria-label={label} aria-valuetext={unit ? value + unit : undefined} min={min} max={max} step={step} value={value}
@@ -37,7 +39,7 @@ function Slider({ label, value, min, max, step, onChange, digits, unit = '' }: {
           style={{ '--fill': `${((value - min) / (max - min)) * 100}%` } as CSSProperties}
         />
       </Tooltip>
-    </>
+    </div>
   )
 }
 
@@ -51,62 +53,88 @@ function VisualEffectsExtra() {
   const intensity = useStore(s => s.hitEffectBloomIntensity)
   const spread = useStore(s => s.hitEffectBloomSpread)
   const threshold = useStore(s => s.hitEffectBloomThreshold)
-  if (!on) return <><VisualPresets /><EffectPicker /></>
   const st = useStore.getState()
-  // three columns: scope and colour | pattern | sliders; the closing note runs under all three
-  const col = { minWidth: 0 } as const
   return (
-    <>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 195px), 1fr))', gap: 16, alignItems: 'start' }}>
-      <div style={col}>
-      <SubLabel>{t`Scope & Color`}</SubLabel>
-      <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'stretch' }}>
-        <Tooltip
-          title={scope === 'keyboard' ? t`Piano tracks only` : t`All tracks`}
-          description={scope === 'keyboard'
-            ? t`Effects on keyboard tracks only — click to include every track in the file.`
-            : t`Effects on every track in the file — click to limit to keyboard tracks only.`}
-          wrapperStyle={{ width: 116, flexShrink: 0 }}
-        >
-          <button
-            onClick={() => setScope(scope === 'keyboard' ? 'all' : 'keyboard')}
-            style={{ width: 116, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6, padding: 0, border: 'none', background: 'none', fontSize: 'var(--text-xs)', fontFamily: 'var(--font-ui)', cursor: 'pointer' }}
+    <div className="visual-effects">
+      <div className="visual-options">
+        <VisualPresets />
+        <label className="visual-field">{t`Pattern`}<EffectPicker /></label>
+        {on && <label className="visual-field">{t`Apply to`}
+          <select value={scope} onChange={e => setScope(e.target.value === 'all' ? 'all' : 'keyboard')}>
+            <option value="keyboard">{t`Piano only`}</option>
+            <option value="all">{t`All tracks`}</option>
+          </select>
+        </label>}
+      </div>
+      {on && <>
+        <div className="visual-detail">
+          <span>{HIT_EFFECT_DESCRIPTIONS[pattern]}</span>
+          <div className="visual-color">
+            <HitEffectColorSwatch color={color} onChange={setColor} />
+            {color && <button aria-label={t`Use track colors`} title={t`Use track colors`} onClick={() => setColor(null)}>
+              <Undo2 size={15} />
+            </button>}
+          </div>
+        </div>
+        <div className="visual-options">
+          <Slider label={t`Intensity`} value={intensity} min={0} max={4} step={0.1} digits={1} onChange={st.setHitEffectBloomIntensity} />
+          <Slider label={t`Spread`} value={spread} min={0} max={12} step={0.5} digits={1} onChange={st.setHitEffectBloomSpread} />
+          <Slider label={t`Threshold`} value={threshold} min={0} max={1} step={0.05} digits={2} onChange={st.setHitEffectBloomThreshold} />
+        </div>
+        <div className="visual-hint">{t`Lower the threshold for more glow. Raise it to highlight only the brightest areas.`}</div>
+      </>}
+    </div>
+  )
+}
+
+function InfoOptions() {
+  const layout = useLayoutChoice()
+  return (
+    <div className="visual-info">
+      <div className="visual-options">
+        <label className="visual-field">
+          {t`Keyboard information`}
+          <select
+            value={layout.info}
+            onChange={(e) => changeLayout({ info: e.target.value as typeof layout.info })}
           >
-            {scope === 'keyboard'
-              ? <ToggleLeft size={16} strokeWidth={1.5} style={{ flexShrink: 0, color: 'var(--text-amber)' }} />
-              : <ToggleRight size={16} strokeWidth={1.5} style={{ flexShrink: 0, color: 'var(--text-amber)' }} />}
-            <span style={{ color: 'var(--text-faint)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textAlign: 'left' }}>
-              {scope === 'keyboard' ? t`Piano only` : t`All tracks`}
-            </span>
-          </button>
-        </Tooltip>
-        <HitEffectColorSwatch color={color} onChange={setColor} />
-        {color && (
-          <Tooltip title={t`Use each track's own color again`} wrapperStyle={{ flexShrink: 0 }}>
-            <button
-              onClick={() => setColor(null)}
-              style={{ display: 'flex', alignItems: 'center', color: 'var(--text-dimmest)', background: 'none', border: 'none', cursor: 'pointer', padding: '0 2px', flexShrink: 0 }}
-              onMouseEnter={e => e.currentTarget.style.color = 'var(--text-amber)'}
-              onMouseLeave={e => e.currentTarget.style.color = 'var(--text-dimmest)'}
-            ><Undo2 size={11} /></button>
-          </Tooltip>
-        )}
+            <option value="chords">{t`Chords`}</option>
+            <option value="pedals">{t`Pedals`}</option>
+            <option value="input">{t`Live input`}</option>
+            <option value="practice">{t`Practice accuracy`}</option>
+            <option value="none">{t`Hidden`}</option>
+          </select>
+        </label>
+        <label className="visual-field">
+          {t`Waterfall labels`}
+          <select
+            value={layout.labels}
+            onChange={(e) => changeLayout({ labels: e.target.value as typeof layout.labels })}
+          >
+            <option value="none">{t`None`}</option>
+            <option value="notes">{t`Note names`}</option>
+            <option value="fingers">{t`Fingering`}</option>
+            <option value="computer">{t`Computer keyboard`}</option>
+          </select>
+        </label>
+        <label className="visual-field">{t`Hide controls after`}
+          <select value={layout.idleSeconds ?? 0} onChange={e => changeLayout({idleSeconds: Number(e.target.value)})}>
+            <option value={0}>{t`Never`}</option>
+            {[5,10,20,30].map(n => <option key={n} value={n}>{n} s</option>)}
+          </select>
+        </label>
       </div>
+      <div className="visual-options">
+        <label className="visual-toggle">{t`Octave guides`}
+          <Switch label={t`Octave guides`} value={layout.guides} onChange={guides => changeLayout({ guides })} />
+        </label>
+        <label className="visual-toggle">{t`Live notation`}
+          <Switch label={t`Live notation`} value={layout.staff} onChange={staff => changeLayout({ staff })} />
+        </label>
+        <OptionBtn active={false} onClick={() => changeLayout({}, true)}>{t`Reset layout`}</OptionBtn>
+        {layout.staff && <LiveStaff />}
       </div>
-      <div style={col}>
-      <VisualPresets />
-      <SubLabel>{t`Pattern`}</SubLabel>
-      <EffectPicker />
-      <HelpText>{HIT_EFFECT_DESCRIPTIONS[pattern]}</HelpText>
-      </div>
-      <div style={col}>
-      <Slider label={t`Intensity`} value={intensity} min={0} max={4} step={0.1} digits={1} onChange={st.setHitEffectBloomIntensity} />
-      <Slider label={t`Spread`} value={spread} min={0} max={12} step={0.5} digits={1} onChange={st.setHitEffectBloomSpread} />
-      <Slider label={t`Threshold`} value={threshold} min={0} max={1} step={0.05} digits={2} onChange={st.setHitEffectBloomThreshold} />
-      </div>
-      </div>
-      <HelpText>{t`Lower values make more of the effect glow; higher values only bloom the brightest parts.`}</HelpText>
-    </>
+    </div>
   )
 }
 
@@ -173,6 +201,23 @@ export const PIANO_ROLL_DEFS: SettingDef[] = [
   {
     id: 'dimBelowPlaybar', icon: Minus, kind: 'switch',
     Control: () => { const v = useStore(s => s.dimBelowPlaybar); return <Switch value={v} onChange={useStore.getState().setDimBelowPlaybar} label={t`Dim below playbar`} /> },
+  },
+  {
+    id: 'graphicsQuality', icon: SlidersHorizontal, kind: 'choice',
+    Control: () => {
+      const quality = useStore(s => s.graphicsQuality)
+      const visible = useStore(s => s.showFrameStats)
+      return <>
+        <div className="visual-quality">
+          {graphicsModes.map(mode => <OptionBtn key={mode} active={quality === mode}
+            onClick={() => useStore.setState({ graphicsQuality: mode })}>{mode}</OptionBtn>)}
+        </div>
+        <label className="visual-toggle">
+          {t`Performance meter`}
+          <Switch value={visible} onChange={showFrameStats => useStore.setState({ showFrameStats })} label={t`Performance meter`} />
+        </label>
+      </>
+    },
   },
   {
     id: 'visualEffects', icon: Sparkles, kind: 'switch', Extra: VisualEffectsExtra,

@@ -1,3 +1,4 @@
+import { base64ToBytes } from './base64'
 import { useStore } from '../store'
 import { parseMidiBuffer } from './midiParser'
 import { detectKeyFromTracks, parseKeySignature, formatKey } from './keyDetection'
@@ -68,9 +69,7 @@ export async function saveTempoKeyChanges(): Promise<boolean> {
     }
 
     if (result.base64 && result.fileName && result.filePath) {
-      const b   = atob(result.base64)
-      const arr = new Uint8Array(b.length)
-      for (let i = 0; i < b.length; i++) arr[i] = b.charCodeAt(i)
+      const arr = base64ToBytes(result.base64)
       const parsed = parseMidiBuffer(arr.buffer, result.fileName, result.filePath)
       // Carry this song's tap-tempo correction to the new version; baking a
       // speed change rescales file time by 1/bpmRatio.

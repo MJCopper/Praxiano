@@ -33,10 +33,6 @@ export function EffectPicker() {
         if (value === 'off') useStore.getState().setHitEffectsEnabled(false)
         else useStore.setState({ hitEffectsEnabled: true, hitEffectPattern: value as HitEffectPattern })
       }}
-      style={{
-        width: '100%', minHeight: 'var(--pf-hit, 36px)', font: 'inherit', color: 'var(--text-active)',
-        background: 'var(--bg-tile)', border: '1px solid var(--border2)', borderRadius: 6,
-      }}
     >
       {!enabled && <option value="off">{t`Off`}</option>}
       {(Object.keys(names) as HitEffectPattern[]).map(p => (
@@ -58,7 +54,7 @@ export function VisualPresets() {
     {name:t`Cinematic`, hitEffectPattern:'neonMist', hitEffectBloomIntensity:2.4, hitEffectBloomSpread:7, hitEffectBloomThreshold:0.25},
   ] as const
   const selected = presets.findIndex(p => p.hitEffectPattern === pattern && p.hitEffectBloomIntensity === intensity && p.hitEffectBloomSpread === spread && p.hitEffectBloomThreshold === threshold)
-  return <label className="pf-options">{t`Visual preset`}
+  return <label className="visual-field">{t`Visual preset`}
     <select value={!enabled ? 'off' : selected} onChange={e => {
       if (e.target.value === 'off') return useStore.getState().setHitEffectsEnabled(false)
       const {name, ...settings} = presets[Number(e.target.value)]

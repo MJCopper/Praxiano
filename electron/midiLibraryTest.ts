@@ -29,6 +29,7 @@ export async function runMidiLibraryTest() {
     await lib.importFolder(source, true)
     assert.ok(!lib.needsImport())
     assert.equal(lib.files().length, 1)
+    assert.deepEqual((await lib.stats([empty, song, song.toUpperCase()])).map(r => r.path), [song, song.toUpperCase()])
     assert.equal(lib.write(song, bytes), song)
     const other = Buffer.from(bytes)
     other[13] = 128
@@ -71,10 +72,13 @@ export async function runMidiLibraryTest() {
   const db = new DatabaseSync(':memory:')
   try {
     for (const q of [...historySchema, ...midiLibrarySchema]) db.prepare(q.sql).run(...q.args)
-    const mobile = mobileMidiLibrary(async q => db.prepare(q.sql).all(...q.args).map(row =>
-      Object.fromEntries(Object.entries(row).map(([key,v]) =>
-        [key, v instanceof Uint8Array ? Buffer.from(v).toString('base64') : v])) as SqlRow),
-    async commands => {
+    let queries = 0
+    const mobile = mobileMidiLibrary(async q => {
+      queries++
+      return db.prepare(q.sql).all(...q.args).map(row =>
+        Object.fromEntries(Object.entries(row).map(([key,v]) =>
+          [key, v instanceof Uint8Array ? Buffer.from(v).toString('base64') : v])) as SqlRow)
+    }, async commands => {
       db.exec('BEGIN')
       try {
         for (const q of commands) db.prepare(q.sql).run(...q.args.map((v,i) =>
@@ -88,6 +92,15 @@ export async function runMidiLibraryTest() {
     assert.ok((await mobile.save(path, large)).existing)
     const alt = await mobile.save(path, bytes.toString('base64'))
     assert.equal(alt.path, '/Library/A (2).mid')
+    queries = 0
+    assert.equal(await mobile.read(alt.path), bytes.toString('base64'))
+    assert.equal(queries, 1)
+    queries = 0
+    const requested = [alt.path, path.toLowerCase(), ...Array(128).fill(path)]
+    const stats = await mobile.stats(requested)
+    assert.equal(queries, 2)
+    assert.deepEqual(stats.map(row => row.path), [alt.path, ...Array(128).fill(path)])
+    assert.equal(stats[0].size, bytes.length)
     await mobile.move(path, dest)
     await mobile.remove(alt.path)
     assert.equal(await mobile.read(dest), large)
