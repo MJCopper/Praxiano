@@ -1,6 +1,6 @@
 # Sync your devices
 
-Start the [personal server](../server/README.md) and keep your token private. Sync starts disabled.
+Start the [personal server](SERVER.md) and keep your token private. Sync starts disabled.
 
 1. On the device with your music, open **Settings → Sync**. Enter the server address and API token.
 2. Leave the folder blank for your whole library, or enter one folder such as `Lessons/Classical`. Folder names are relative to your library.

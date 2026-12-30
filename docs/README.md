@@ -2,6 +2,8 @@
 
 [Install the app](INSTALLATION.md) · [Practise a song](LIBRARY_TRAINING.md) · [Choose your sound](EXTERNAL_MIDI.md) · [Keyboard shortcuts](SHORTCUTS.md)
 
+[Sync your devices](PERSONAL_SYNC.md) · [Set up the Docker server](SERVER.md)
+
 ## Choose how to play
 
 - **On screen** — tap or click the piano keys. You can use them in Practice too.
