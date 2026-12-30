@@ -102,6 +102,7 @@ async function flushSessions(song: string): Promise<SongHistory> {
     const saved = await api()?.practiceSave?.(song, history, latest)
     if (saved === false) throw new Error('Practice history write failed')
     if (unsaved.get(k) === pending) unsaved.delete(k)
+    if(typeof window!=='undefined')window.dispatchEvent?.(new Event('praxiano-progress-saved'))
   } catch (error) {
     console.warn('[Praxiano] Practice history will be retried', error)
   }
@@ -149,4 +150,9 @@ export function forgetHistory(song: string): Promise<void> {
     unsaved.delete(k)
     memory.set(k, empty())
   })
+}
+
+export function invalidateSyncedHistory(song:string){
+  const k=key(song)
+  if(!unsaved.has(k)){memory.delete(k);reading.delete(k)}
 }

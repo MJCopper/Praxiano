@@ -1,3 +1,4 @@
+import {localSync,syncSchema} from '../../sync/local'
 import { mobileMidiLibrary } from './midiLibrary'
 import { midiLibrarySchema } from '../../practice/midiLibrarySql'
 import {migrateCatalogue,catalogSchema,courseYear,catalogue,type Request as CatalogRequest} from '../../practice/catalogSql'
@@ -29,7 +30,7 @@ export function androidPracticeDatabase(legacy: () => { path: string; data: unkn
   }
   function initialize() {
     return ready ??= (async () => {
-      await sqlite.batch({ statements: [...historySchema, ...librarySchema, ...catalogSchema, ...midiLibrarySchema] })
+      await sqlite.batch({ statements: [...syncSchema,...historySchema, ...librarySchema, ...catalogSchema, ...midiLibrarySchema] })
       const applied = new Set((await sqlite.query(statement('SELECT name FROM migrations'))).rows.map(row => row.name))
       async function migrate(marker: string, commands: () => SqlStatement[]) {
         if (applied.has(marker)) return
@@ -68,8 +69,13 @@ export function androidPracticeDatabase(legacy: () => { path: string; data: unkn
   }
 
   const library = mobileMidiLibrary(query, batch)
+  const sync=localSync(query,batch)
   return {
     initialize,
+    sync: (action:string,input:unknown)=>mutate(async()=>{
+      if(action==='apply') recentHistory=undefined
+      return sync(action,input)
+    }),
     legacySongsImported: async () => (await query(statement("SELECT name FROM migrations WHERE name='ios-midi-v1'"))).length > 0,
     markLegacySongsImported: () => batch([statement("INSERT OR IGNORE INTO migrations VALUES ('ios-midi-v1')")]),
     songs: library.files,
@@ -78,6 +84,7 @@ export function androidPracticeDatabase(legacy: () => { path: string; data: unkn
     importSong: (path: string, data: string, modified?: number) => mutate(() => library.save(path, data, modified)),
     deleteSong: (path: string) => mutate(async () => {
       recentHistory = undefined
+      await sync('unpin',{path})
       await library.remove(path)
     }),
     async index(songs: readonly { path: string; name: string }[]) {

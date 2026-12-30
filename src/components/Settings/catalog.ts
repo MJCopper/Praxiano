@@ -24,7 +24,7 @@ export interface GroupInfo { id: SettingsGroupId; name: string; intro: string; m
 
 export type SettingId =
   | 'playerControls' | 'musicalInfo' | 'vstInstrument' | 'soundEngine' | 'soundFonts' | 'autoLevel' | 'exportAudio'
-  | 'chordTranscription' | 'openWith' | 'showLyrics' | 'tags' | 'practiceQueue'
+  | 'sync' | 'chordTranscription' | 'openWith' | 'showLyrics' | 'tags' | 'practiceQueue'
   | 'noteEditor' | 'unsavedWarning' | 'saveTrackChanges' | 'tapTempo' | 'tempoWarnings' | 'countIn' | 'skipEmptyBars' | 'maxFingers' | 'loopRegion' | 'focusMode'
   | 'scoreWriting' | 'scoreChords' | 'scoreTriplets' | 'scoreSwing' | 'scoreVoices' | 'scorePedal'
   | 'learningPreferences' | 'practiceMode' | 'practiceWaitOnEntry' | 'practiceAutoStartWait' | 'practiceAutoLeftHand' | 'practiceSummary' | 'practicePlaybar' | 'practiceFingering' | 'scoreFingering' | 'fingerHints' | 'handsApart' | 'octaveIn' | 'handSize' | 'toPlayShows' | 'stepThrough' | 'chordPrompter' | 'closePanels' | 'handTags' | 'trackVu'
@@ -59,6 +59,7 @@ export const GROUPS: GroupInfo[] = [
       { name: t`Touch & pedals`, ids: ['touchResponse', 'pedalsControls', 'duplicateFilter'] },
       { name: t`Key lights`, ids: ['keyLights'] },
     ] },
+  { id: 'sync', name: t`Sync`, intro: t`Connect your devices`, manualUrl: 'https://github.com/MJCopper/Praxiano/tree/HEAD/docs/PERSONAL_SYNC.md', stack:[['sync']] },
   { id: 'midi-files-library', name: t`MIDI Files & Library`, intro: t`Organise your library`, manualUrl: 'https://github.com/MJCopper/Praxiano/tree/HEAD/docs',
     stack: [['tags', 'practiceQueue', 'openWith', 'chordTranscription', 'showLyrics']] },
   { id: 'playback-editing', name: t`Playback`, intro: t`Shape playback`, manualUrl: 'https://github.com/MJCopper/Praxiano/tree/HEAD/docs',
@@ -116,6 +117,8 @@ export const SETTINGS: SettingInfo[] = [
     description: t`Adds Export to audio… to a song's right-click menu in the Library. Choose the version (the song as written, Focus, or as you hear it now), the sound and the format. Files go to Praxiano’s Exports folder in Music.`,
     keywords: 'export audio mp3 wav save render bounce file listen' },
   // ── MIDI Files & Library
+  { id: 'sync', group:'sync', name:t`Personal sync`, summary:t`Keep songs and practice progress on your devices.`,
+    description:t`Connect to your private Praxiano server. Preview changes before the first sync. Close an active song to receive its progress. Disconnecting keeps your local library.`, keywords:'API token docker backup server sync'},
   { id: 'openWith', group: 'midi-files-library', name: t`Open with Praxiano`, summary: t`Double-click a MIDI file anywhere to open it in Praxiano.`,
     description: t`To make Praxiano your default MIDI player, right-click a file, choose Open with › Choose another app, pick Praxiano and click Always. Switch on to copy the song into your Library, same as when you drop a file onto Praxiano.`,
     keywords: 'double click default app open with file association explorer finder mid midi kar add copy library' },

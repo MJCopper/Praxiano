@@ -1,6 +1,8 @@
 # praxiano-server · Personal sync implementation plan
 
-**Implementation plan · proposed, not yet available**
+**Design and acceptance targets** · [Run the server](../server/README.md) · [Connect devices](PERSONAL_SYNC.md)
+
+The current build uses a single-process Node service with SQLite and a versioned event log. It derives pending changes by comparing saved records against the last synchronised versions. It syncs while the app is open. Folder selection accepts one relative subtree or the full library. Device-wide deletions and history resets are not exposed in the app. The sections below include longer-term targets.
 
 Practise on the desktop, close the lesson, then pick up the phone and continue from the last saved bar. Either device can work offline. The server keeps a private copy of the selected music and learning records for one player. Playback, scoring and recording never wait for the server.
 

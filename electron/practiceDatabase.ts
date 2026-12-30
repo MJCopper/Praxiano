@@ -1,3 +1,4 @@
+import {localSync,syncSchema} from '../src/sync/local'
 import { midiLibrary } from './midiLibrary'
 import {migrateCatalogue,catalogSchema,courseYear,catalogue,type Request as CatalogRequest} from '../src/practice/catalogSql'
 import { DatabaseSync, backup } from 'node:sqlite'
@@ -79,7 +80,7 @@ export function practiceDatabase(dir: string, options: DatabaseOptions = {}) {
 
   let clientPrefsImported = false
   try {
-    batch([...historySchema, ...librarySchema,...catalogSchema, statement('CREATE TABLE IF NOT EXISTS translation_values (key TEXT PRIMARY KEY, data TEXT NOT NULL)')])
+    batch([...syncSchema,...historySchema, ...librarySchema,...catalogSchema, statement('CREATE TABLE IF NOT EXISTS translation_values (key TEXT PRIMARY KEY, data TEXT NOT NULL)')])
     const applied = new Set(rows(statement('SELECT name FROM migrations')).map(row => row.name))
     clientPrefsImported = applied.has('desktop-renderer-prefs-v1')
     function migrate(marker: string, commands: () => SqlStatement[]) {
@@ -113,6 +114,7 @@ export function practiceDatabase(dir: string, options: DatabaseOptions = {}) {
   }
   return {
     library,
+    sync:localSync(rows,batch),
     index(songs: readonly { path: string; name: string }[]) {
       batch(indexSongs(songs))
     },

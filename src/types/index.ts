@@ -284,6 +284,7 @@ declare global {
       importSheet: (bytes:Uint8Array)=>Promise<string>
       lessonCheckpoints: (path?: string | string[]) => Promise<{ path: string; progress: import('../practice/lessonProgress').LessonProgress }[]>
       saveLessonCheckpoint: (path: string, progress: import('../practice/lessonProgress').LessonProgress) => Promise<void>
+      syncLocal: import('../sync/local').SyncCall
       practiceLoad: (song: string) => Promise<unknown | null>
       practiceSave: (song: string, data: unknown, checkpoint?: import('../practice/historySql').TimedCheckpoint) => Promise<boolean>
       practiceForget: (song: string) => Promise<void>
@@ -412,7 +413,7 @@ export interface TapSession {
 // ── Settings window group ids
 export type SettingsGroupId =
   // 'playback-editing' is the Playback group (its id kept so saved choices still apply)
-  | 'audio' | 'midi-files-library' | 'playback-editing' | 'practice' | 'editing'
+  | 'audio' | 'sync' | 'midi-files-library' | 'playback-editing' | 'practice' | 'editing'
   | 'notation' | 'keyboard' | 'piano-roll' | 'appearance' | 'controls' | 'midi' | 'language' | 'reset'
   // dev mode only (simAvailable): every test tool
   | 'devtools'

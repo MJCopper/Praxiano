@@ -1,3 +1,5 @@
+import { SyncPanel } from '../../../sync/SyncPanel'
+import { Cloud } from 'lucide-react'
 import { useMemo, useState, type CSSProperties } from 'react'
 import { FileMusic, MousePointerClick, MicVocal, Tags, X, ListOrdered } from 'lucide-react'
 import type { QueueEndAction } from '../../../utils/practiceQueue'
@@ -208,6 +210,7 @@ export function OpenWithTestPanel() {
 }
 
 export const LIBRARY_DEFS: SettingDef[] = [
+  {id:'sync',icon:Cloud,kind:'choice',Control:SyncPanel},
   {
     id: 'chordTranscription', icon: FileMusic, kind: 'switch', badge: 'beta',
     Control: () => { const v = useStore(s => s.chordTranscriptionEnabled); return <Switch value={v} onChange={x => { const skipped = useStore.getState().skipEmptyBars; useStore.getState().setChordTranscriptionEnabled(x); if (skipped && !useStore.getState().skipEmptyBars) void applySkipEmptyBarsChange() }} label={t`Chord Transcription`} /> },

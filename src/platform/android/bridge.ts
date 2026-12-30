@@ -170,7 +170,23 @@ export async function installAndroidBridge() {
       updateCloseListener?.()
     }
   })
+  const vault=registerPlugin<{wifi():Promise<{connected:boolean}>;credential(input:{value?:string;clear?:boolean}):Promise<{value?:string}>}>('PraxianoPracticeDb')
   window.electronAPI = {
+    async syncLocal(action,input){
+      if(action==='wifi')return ios?(navigator as any).connection?.type==='wifi':(await vault.wifi()).connected
+      if(action==='credential') return (await vault.credential({value:input})).value
+      if(action==='disconnect')await vault.credential({clear:true})
+      if(action==='read')return practice.readSong(input.path)
+      if(action==='import'||action==='rename'){
+        const path=library+'/'+(action==='import'?input.path:input.to)
+        fileOptions(path)
+        if(action==='import')return practice.importSong(path,input.bytes)
+        return move(input.path,path)
+      }
+      const result=await practice.sync(action,input)
+      if(action==='inventory')return result.map((r:any)=>({...r,absolute:r.path,path:r.path.slice(library.length+1)}))
+      return result
+    },
     async openMidiFile() {
       const result = await collectImports((await withAndroidSystemBars(() => files.importFiles())).paths)
       if (result.failed) throw Error('Could not store the song in the library')

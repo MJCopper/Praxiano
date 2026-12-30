@@ -9,7 +9,7 @@ import { installVstHost } from './vstHost'
 import { clientPrefKeys, clientPrefsFrom } from '../src/utils/clientPrefs'
 import { libraryPrefsFrom, startupPrefsFrom, prefKeys, type LegacyLibrary, type FileEvent as FileLogEvent } from '../src/practice/librarySql'
 import { freshLaunch, dataHome } from './freshLaunch'
-import { app, BrowserWindow, ipcMain, dialog, shell, Menu, utilityProcess, MessageChannelMain, type UtilityProcess } from 'electron'
+import { safeStorage, app, BrowserWindow, ipcMain, dialog, shell, Menu, utilityProcess, MessageChannelMain, type UtilityProcess } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { join, basename, dirname, extname, resolve } from 'path'
 import { execFile, spawn } from 'child_process'
@@ -578,6 +578,27 @@ function practice() {
     })(),
   })
 }
+ipcMain.handle('sync:local',async (_e,action:string,input:any)=>{
+  const lib=library()
+  if(action==='credential'){
+    if(!safeStorage.isEncryptionAvailable() || (process.platform==='linux' && safeStorage.getSelectedStorageBackend()==='basic_text')) throw Error('Secure storage unavailable')
+    if(input!==undefined)return practice().sync('set',{key:'secret',value:safeStorage.encryptString(input).toString('base64')})
+    const secret=await practice().sync('meta',{key:'secret'})
+    return secret?safeStorage.decryptString(Buffer.from(secret,'base64')):null
+  }
+  if(action==='read')return lib.read(input.path).toString('base64')
+  if(action==='import'||action==='rename'){
+    const path=join(lib.root(),action==='import'?input.path:input.to)
+    if(!lib.inside(path)||!/[.](midi?|kar)$/i.test(path))throw Error('Invalid song')
+    if(action==='import')return lib.write(path,Buffer.from(input.bytes,'base64'))
+    if(lib.info(input.path)?.digest!==input.digest)throw Error('Song changed')
+    return lib.move([{oldPath:input.path,newPath:path}])
+  }
+  const result=await practice().sync(action,input)
+  if(action==='inventory')return result.map((r:any)=>({...r,absolute:r.path,path:relative(lib.root(),r.path).replace(/\\/g,'/')}))
+  return result
+})
+
 function library() { return practice().library }
 function libraryNames(dir: string) {
   return library().names(dir)

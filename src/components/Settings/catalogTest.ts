@@ -7,14 +7,14 @@ export function runCatalogTest(): number {
   const check = (c: boolean, m: string) => { c ? pass++ : (fail++, console.error('FAIL:', m)) }
 
   // 1. 14 groups in order, each with intro + GitHub manual link
-  check(GROUPS.map(g => g.id).join() === 'audio,controls,piano-roll,midi,midi-files-library,playback-editing,practice,editing,notation,keyboard,appearance,language,reset,devtools', 'group order')
+  check(GROUPS.map(g => g.id).join() === 'audio,controls,piano-roll,midi,sync,midi-files-library,playback-editing,practice,editing,notation,keyboard,appearance,language,reset,devtools', 'group order')
   check(GROUPS.every(g => g.intro.length > 5 && g.intro.length <= 40 && !g.intro.includes('Praxiano') && g.manualUrl.startsWith('https://github.com/MJCopper/Praxiano/tree/HEAD/docs')), 'short heading (no "Praxiano") + manual url on every group')
 
   // 2. unique ids, every setting in a known group, every group non-empty, sizes per spec §4
   const ids = SETTINGS.map(s => s.id)
   check(new Set(ids).size === ids.length, 'unique setting ids')
   const count = (g: string) => SETTINGS.filter(s => s.group === g).length
-  check([5, 1, 7, 11, 5, 10, 27, 4, 5, 4, 6, 5, 1, 23].join() === GROUPS.map(g => count(g.id)).join(), `group sizes ${GROUPS.map(g => count(g.id))}`)
+  check([5, 1, 7, 11, 1, 5, 10, 27, 4, 5, 4, 6, 5, 1, 23].join() === GROUPS.map(g => count(g.id)).join(), `group sizes ${GROUPS.map(g => count(g.id))}`)
   check(SETTINGS.every(s => s.name && s.summary && s.description), 'name/summary/description on every setting')
   check(SETTINGS.every(s => s.summary.split('\n').length <= 2 && s.summary.length <= 90), 'summaries are short (one line, or two at most)')
 

@@ -1,0 +1,140 @@
+import {
+  statement,
+  type SqlRow,
+  type SqlStatement,
+  readSongHistory,
+  unpackHistory,
+  saveSongHistory,
+  checkpointWrites,
+  trainingWrite,
+} from '../practice/historySql'
+import type { SongHistory, SessionRecord } from '../practice/history'
+
+export interface LocalSong {
+  absolute: string
+  path: string
+  digest: string
+  size: number
+  fingerprint: string
+  local: number
+  history: number
+  progress?: string
+  saved?: number
+  grade?: number
+}
+export interface Change {
+  kind: string
+  id: string
+  version: number
+  deleted?: number
+  data: any
+  seq: number
+}
+export type SyncCall = (action: string, input?: any) => Promise<any>
+type Query = (q: SqlStatement) => SqlRow[] | Promise<SqlRow[]>
+type Batch = (q: SqlStatement[]) => unknown
+export const syncSchema = [
+  'CREATE TABLE IF NOT EXISTS sync_meta (key TEXT PRIMARY KEY,data TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS sync_remote (kind TEXT,id TEXT,data TEXT,PRIMARY KEY(kind,id))',
+  'CREATE TABLE IF NOT EXISTS sync_base (key TEXT PRIMARY KEY,data TEXT)',
+].map((sql) => statement(sql))
+
+// The renderer can request these operations, never supply SQL.
+export function localSync(query: Query, batch: Batch): SyncCall {
+  return async (action, p = {}) => {
+    switch (action) {
+      case 'unpin':
+        return batch([
+          statement("INSERT OR REPLACE INTO sync_meta SELECT 'unpinned:'||id,'1' FROM songs WHERE path=?", p.path),
+        ])
+      case 'unpinned':
+        return (
+          await query(
+            statement(
+              "SELECT b.data FROM sync_base b JOIN sync_meta m ON m.key='unpinned:'||substr(b.key,6) WHERE b.key LIKE 'song:%'",
+            ),
+          )
+        ).map((r) => JSON.parse(String(r.data)).id)
+      case 'repin':
+        return batch([statement("DELETE FROM sync_meta WHERE key LIKE 'unpinned:%'")])
+      case 'disconnect':
+        return batch([
+          statement('DELETE FROM sync_meta'),
+          statement('DELETE FROM sync_remote'),
+          statement('DELETE FROM sync_base'),
+        ])
+      case 'inventory':
+        return (
+          await query(
+            statement(`SELECT f.path,f.digest,f.size,f.fingerprint,s.id AS local,
+        s.history IS NOT NULL AS history,v.data AS curriculum,c.data AS progress,c.saved_at AS saved
+        FROM midi_files f JOIN songs s USING(path_key) LEFT JOIN lesson_checkpoints c ON s.id=c.song_id
+        LEFT JOIN curriculum_versions v ON s.id=v.song_id`),
+          )
+        ).map(({ curriculum, ...row }) => ({
+          ...row,
+          grade: curriculum ? JSON.parse(String(curriculum)).edit?.level : undefined,
+        }))
+      case 'attempts':
+        return (await query(statement('SELECT data FROM training_attempts'))).map((r) => JSON.parse(String(r.data)))
+      case 'attempt':
+        return batch([trainingWrite(p)])
+      case 'meta':
+        return (await query(statement('SELECT data FROM sync_meta WHERE key=?', p.key)))[0]?.data
+      case 'set':
+        return batch([statement('INSERT OR REPLACE INTO sync_meta VALUES(?,?)', p.key, p.value)])
+      case 'bases':
+        return query(statement('SELECT key,data FROM sync_base'))
+      case 'base':
+        return batch(
+          p.map((r: any) =>
+            statement('INSERT OR REPLACE INTO sync_base VALUES(?,?)', r.key, JSON.stringify(r.data)),
+          ),
+        )
+      case 'remote':
+        return (await query(statement('SELECT data FROM sync_remote'))).map((r) => JSON.parse(String(r.data)))
+      case 'page': {
+        const commands = p.events.map((r: Change) =>
+          statement('INSERT OR REPLACE INTO sync_remote VALUES(?,?,?)', r.kind, r.id, JSON.stringify(r)),
+        )
+        if (p.clear) commands.unshift(statement('DELETE FROM sync_remote'))
+        commands.push(statement("INSERT OR REPLACE INTO sync_meta VALUES('cursor',?)", JSON.stringify(p.cursor)))
+        return batch(commands)
+      }
+      case 'history':
+      case 'apply': {
+        const row = (await query(statement('SELECT path,path_key,digest FROM midi_files WHERE path=?', p.path)))[0]
+        if (!row || row.digest !== p.digest) throw Error('Song changed during sync. Retry.')
+        const key = String(row.path_key)
+        const rows = await query(readSongHistory(p.path, key))
+        const h = (unpackHistory(rows) ?? { v: 1, sessions: [] }) as SongHistory
+        if (action === 'history') return h
+        const commands: SqlStatement[] = []
+        if (p.sessions?.length) {
+          const sessions = new Map(h.sessions.map((s) => [s.id, s]))
+          for (const session of p.sessions as SessionRecord[]) {
+            const local = sessions.get(session.id)
+            if (!local) sessions.set(session.id, session)
+            else {
+              const existing = new Set(local.takes.map((t) => (t as any).syncId))
+              for (const t of session.takes) if (!existing.has((t as any).syncId)) local.takes.push(t)
+            }
+          }
+          h.sessions = [...sessions.values()].sort((a, b) => a.id - b.id)
+          commands.push(
+            ...saveSongHistory(p.path, h, {
+              key,
+              previous: rows,
+              fingerprint: rows[0]?.fingerprint as string | null,
+            }),
+          )
+        }
+        if (p.checkpoint) commands.push(...checkpointWrites(p.path, p.checkpoint.progress, key, p.checkpoint.at))
+        if (commands.length) await batch(commands)
+        return
+      }
+      default:
+        throw Error('Unsupported sync request')
+    }
+  }
+}

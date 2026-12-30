@@ -4,7 +4,7 @@
 
 Learn a song at your own pace. Open a MIDI file, follow the falling notes and play along on a MIDI keyboard, your computer keyboard or the on-screen piano.
 
-[Install Praxiano](docs/INSTALLATION.md) · [Player guide](docs/README.md) · [What's new](docs/CHANGELOG.md)
+[Install Praxiano](docs/INSTALLATION.md) · [Player guide](docs/README.md) · [Personal sync](docs/PERSONAL_SYNC.md) · [What's new](docs/CHANGELOG.md)
 
 ## Play your first song
 

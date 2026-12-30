@@ -1,8 +1,8 @@
-import { SlidersHorizontal, RotateCcw, Wrench, Volume2, Files, Music, BookOpen, Music2, Columns3, Palette, KeyboardMusic, PenLine, Languages, MidiPort, type LucideIcon } from 'lucide-react'
+import { Cloud, SlidersHorizontal, RotateCcw, Wrench, Volume2, Files, Music, BookOpen, Music2, Columns3, Palette, KeyboardMusic, PenLine, Languages, MidiPort, type LucideIcon } from 'lucide-react'
 import type { SettingsGroupId } from '../../types'
 
 // Same icons the drawer's group headings have always used
 export const GROUP_ICONS: Record<SettingsGroupId, LucideIcon> = {
-  'controls': SlidersHorizontal, 'audio': Volume2, 'midi-files-library': Files, 'playback-editing': Music, 'practice': BookOpen, 'editing': PenLine,
+  sync:Cloud, 'controls': SlidersHorizontal, 'audio': Volume2, 'midi-files-library': Files, 'playback-editing': Music, 'practice': BookOpen, 'editing': PenLine,
   'notation': Music2, 'keyboard': KeyboardMusic, 'piano-roll': Columns3, 'appearance': Palette, 'midi': MidiPort, 'language': Languages, 'reset': RotateCcw, 'devtools': Wrench,
 }

@@ -1,6 +1,14 @@
 package com.squarebow.praxiano;
 
 import android.content.Context;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import java.security.KeyStore;
+import java.nio.charset.StandardCharsets;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 import android.util.Base64;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
@@ -19,6 +27,54 @@ import org.json.JSONObject;
 @CapacitorPlugin(name = "PraxianoPracticeDb")
 public class PraxianoPracticeDbPlugin extends Plugin {
     private SQLiteDatabase database;
+
+    @PluginMethod
+    public void wifi(PluginCall call) {
+        android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
+            getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+        android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(cm.getActiveNetwork());
+        JSObject result = new JSObject();
+        result.put("connected", caps != null && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI));
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public synchronized void credential(PluginCall call) {
+        final String alias = "praxiano.sync";
+        try {
+            KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+            store.load(null);
+            android.content.SharedPreferences prefs = getContext().getSharedPreferences(alias, Context.MODE_PRIVATE);
+            if (Boolean.TRUE.equals(call.getBoolean("clear"))) {
+                store.deleteEntry(alias);
+                prefs.edit().clear().apply();
+                call.resolve(new JSObject());
+                return;
+            }
+            String value = call.getString("value");
+            if (!store.containsAlias(alias) && value != null) {
+                KeyGenerator gen = KeyGenerator.getInstance("AES", "AndroidKeyStore");
+                gen.init(new KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
+                gen.generateKey();
+            }
+            SecretKey key = (SecretKey) store.getKey(alias, null);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            JSObject result = new JSObject();
+            if (value != null) {
+                cipher.init(Cipher.ENCRYPT_MODE, key);
+                byte[] encrypted = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
+                if (!prefs.edit().putString("iv", Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP))
+                    .putString("data", Base64.encodeToString(encrypted, Base64.NO_WRAP)).commit())
+                    throw new java.io.IOException();
+            } else if (prefs.contains("data")) {
+                cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, Base64.decode(prefs.getString("iv",""), Base64.DEFAULT)));
+                result.put("value", new String(cipher.doFinal(Base64.decode(prefs.getString("data",""), Base64.DEFAULT)), StandardCharsets.UTF_8));
+            }
+            call.resolve(result);
+        } catch (Exception error) { call.reject("Secure storage unavailable", error); }
+    }
 
     private SQLiteDatabase database() {
         if (database == null) {

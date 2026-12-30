@@ -1,3 +1,4 @@
+import Security
 import Capacitor
 import Foundation
 import SQLite3
@@ -7,9 +8,35 @@ public class PraxianoPracticeDb: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "PraxianoPracticeDb"
     public let jsName = "PraxianoPracticeDb"
     public let pluginMethods = [
+        CAPPluginMethod(name: "credential", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "batch", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "query", returnType: CAPPluginReturnPromise)
     ]
+    @objc func credential(_ call: CAPPluginCall) {
+        let item: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "praxiano.sync", kSecAttrAccount as String: "personal"]
+        if call.getBool("clear") == true {
+            let status = SecItemDelete(item as CFDictionary)
+            if status == errSecSuccess || status == errSecItemNotFound { call.resolve() }
+            else { call.reject("Could not clear credential") }
+        } else if let value = call.getString("value") {
+            let attrs: [String: Any] = [kSecValueData as String: Data(value.utf8),
+                kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
+            var status = SecItemUpdate(item as CFDictionary, attrs as CFDictionary)
+            if status == errSecItemNotFound {
+                status = SecItemAdd(item.merging(attrs) { _, new in new } as CFDictionary, nil)
+            }
+            if status == errSecSuccess { call.resolve() } else { call.reject("Secure storage unavailable") }
+        } else {
+            var query = item
+            query[kSecReturnData as String] = true
+            var result: CFTypeRef?
+            let status = SecItemCopyMatching(query as CFDictionary, &result)
+            if status == errSecItemNotFound { call.resolve([:]) }
+            else if status == errSecSuccess, let bytes = result as? Data { call.resolve(["value": String(decoding: bytes, as: UTF8.self)]) }
+            else { call.reject("Secure storage unavailable") }
+        }
+    }
     private let queue = DispatchQueue(label: "com.squarebow.praxiano.database")
     private var database: OpaquePointer?
     deinit { sqlite3_close(database) }

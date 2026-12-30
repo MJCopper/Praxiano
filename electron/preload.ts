@@ -104,6 +104,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   importSheet: (bytes:Uint8Array)=>ipcRenderer.invoke('sheet:import',bytes),
   lessonCheckpoints: (path?: string) => ipcRenderer.invoke('practice:checkpoints', path),
   saveLessonCheckpoint: (path: string, data: unknown) => ipcRenderer.invoke('practice:checkpoint', path, data),
+  syncLocal: (action:string,input?:unknown)=>ipcRenderer.invoke('sync:local',action,input),
   practiceLoad: (song: string) => ipcRenderer.invoke('practice:load', song),
   practiceSave: (song: string, data: unknown, checkpoint?: unknown) => ipcRenderer.invoke('practice:save', song, data, checkpoint),
   practiceForget: (song: string) => ipcRenderer.invoke('practice:forget', song),

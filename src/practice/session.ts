@@ -220,6 +220,7 @@ function closeTake(why: TakeEnd) {
       },350)
     }
   }
+  k.syncId ??= crypto.randomUUID()
   session.takes.push(k)
   useSession.setState({ hasLog: true })
   const checkpoint = k.lesson && usePractice.getState().lesson

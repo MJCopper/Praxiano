@@ -1,0 +1,116 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { service } from '../server.mts'
+import { synchronize } from '../../src/sync/client.ts'
+import { practiceDatabase } from '../../electron/practiceDatabase.ts'
+import { join, relative } from 'node:path'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { once } from 'node:events'
+import { randomUUID } from 'node:crypto'
+
+test('independent libraries sync songs, progress, checkpoints and renames', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'praxis-')),
+    token = randomUUID()
+  const server = service(join(dir, 'server.sqlite'), token).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const url = 'http://127.0.0.1:' + server.address().port
+  const options = { url, token, folder: '', progressOnly: false }
+  let sent = 0
+  const stores = []
+  t.after(async () => {
+    for (const s of stores) s.close()
+    server.close()
+    await once(server, 'close')
+    rmSync(dir, { recursive: true, force: true })
+  })
+  function create(device) {
+    const root = join(dir, device, 'songs'),
+      db = practiceDatabase(join(dir, device))
+    stores.push(db)
+    const lib = db.library
+    lib.initialize(root, false)
+    let marks = { tags: [], favourite: false }
+    const hooks = {
+      busy: () => false,
+      invalidate() {},
+      moved() {},
+      marks: (_song, value) => {
+        if (value) marks = { tags: value.tags, favourite: value.favourite }
+        return marks
+      },
+      async local(action, p) {
+        if (action === 'inventory')
+          return (await db.sync(action)).map((s) => ({ ...s, absolute: s.path, path: relative(root, s.path) }))
+        if (action === 'read') {
+          sent++
+          return lib.read(p.path).toString('base64')
+        }
+        if (action === 'import') return lib.write(join(root, p.path), Buffer.from(p.bytes, 'base64'))
+        if (action === 'rename') return lib.move([{ oldPath: p.path, newPath: join(root, p.to) }])
+        return db.sync(action, p)
+      },
+    }
+    return {
+      db,
+      lib,
+      path: join(root, 'Study.mid'),
+      marks: (value) => hooks.marks(null, value),
+      sync: (preview = false) => synchronize(options, hooks, preview),
+    }
+  }
+  const a = create('PC'),
+    b = create('Phone')
+  const bytes = Buffer.from('4d546864000000060000000101e04d54726b0000000400ff2f00', 'hex')
+  a.lib.write(a.path, bytes)
+  assert.match(await a.sync(true), /1 local/)
+  await b.sync()
+  assert.equal(b.lib.files().length, 0)
+  await a.sync()
+  await b.sync()
+  assert.deepEqual(b.lib.read(b.path), bytes)
+  for (const [app, hand] of [
+    [a, 'R'],
+    [b, 'L'],
+  ]) {
+    app.db.save(app.path, {
+      v: 1,
+      sessions: [{ id: 1, notes: 1, takes: [{ at: 3, hand, wait: true, played: [[0, 60]] }] }],
+    })
+  }
+  a.db.checkpoint(a.path, { cue: 4 })
+  a.marks({ favourite: true, tags: ['Test'] })
+  a.db.training({ id: 'scale', at: 100, exercise: 'scale' })
+  await a.sync()
+  await b.sync()
+  await a.sync()
+  await b.sync()
+  assert.deepEqual(b.marks(), a.marks())
+  assert.equal((await b.db.sync('attempts')).length, 1)
+  assert.equal(b.db.checkpoints(b.path)[0].progress.cue, 4)
+  for (const app of [a, b]) {
+    const takes = app.db.load(app.path).sessions.flatMap((s) => s.takes)
+    assert.deepEqual(takes.map((t) => t.hand).sort(), ['L', 'R'])
+    assert.equal(takes.filter((t) => t.played).length, 1)
+  }
+  a.lib.move([{ oldPath: a.path, newPath: a.path + '2.mid' }])
+  await a.sync()
+  await b.sync()
+  assert.equal(b.db.load(b.path + '2.mid').sessions[0].takes.length, 2)
+  assert.equal(sent, 1)
+  const c = create('Second')
+  const other = Buffer.from(bytes)
+  other[13] = 128
+  c.lib.write(c.path + '2.mid', other)
+  await c.sync()
+  assert.equal(c.lib.files().length, 2, 'keep different MIDI under the same name')
+  assert.deepEqual(c.lib.read(c.path + '2.mid'), bytes)
+  assert.deepEqual(c.lib.read(c.lib.files().find(f => f.name.includes('local')).path), other)
+  await b.db.sync('unpin', {path: b.path + '2.mid'})
+  b.lib.remove(b.path + '2.mid')
+  await b.sync()
+  assert.equal(b.lib.files().length, 0)
+  await b.db.sync('repin')
+  await b.sync()
+  assert.deepEqual(b.lib.read(b.path + '2.mid'), bytes)
+})

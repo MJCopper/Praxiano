@@ -1,3 +1,4 @@
+import { installSync } from './sync/SyncPanel'
 import { ShortcutHelp } from './components/Workspace/ShortcutHelp'
 import { useIdleControls } from './components/Workspace/useIdleControls'
 import {PianoBar, DesktopControls} from './components/Workspace/PianoControls'
@@ -107,6 +108,7 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
   const indexedFiles=useStore(s=>s.libraryFiles.length)
   useEffect(()=>{if(indexedFiles) libraryLoaded()},[indexedFiles])
   useEffect(installLessonCheckpoints, [])
+  useEffect(installSync, [])
   useEffect(() => {
     const saved = (event: Event) => void useStore.getState().notifyLibrarySaved((event as CustomEvent<string>).detail)
     window.addEventListener('praxiano-midi-saved', saved)
