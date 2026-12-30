@@ -1,0 +1,94 @@
+:is(.practice-numbers, .tempo-options, .passage-save) {
+  display: grid;
+  gap: 6px;
+  padding: 6px 12px;
+  font: 13px/1.4 var(--font-ui);
+  color: var(--text-default);
+}
+.tempo-options {
+  display: block;
+}
+.tempo-options summary {
+  cursor: pointer;
+  align-content: center;
+  color: var(--text-amber);
+  font-weight: 600;
+}
+.tempo-options > :is(button, small, .practice-number) {
+  display: flex;
+  margin-top: 6px;
+}
+.tempo-options > button {
+  width: 100%;
+}
+.practice-number,
+.passage-save {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+}
+.practice-number span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.practice-number > div {
+  display: flex;
+  gap: 3px;
+}
+:is(.practice-number, .passage-save, .tempo-options) :is(input, button),
+.passage-remove {
+  box-sizing: border-box;
+  border-radius: 8px;
+  border: 1px solid var(--border2);
+  color: var(--text-active);
+  background: var(--bg-tile);
+  font: 600 13px var(--font-ui);
+  padding: 5px 8px;
+}
+:is(.practice-number, .passage-save, .tempo-options) :is(button, input, summary),
+.passage-remove {
+  min-height: 36px;
+}
+:is(.practice-number, .passage-save, .tempo-options) button,
+.passage-remove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  cursor: pointer;
+}
+.practice-number input {
+  width: 58px;
+  appearance: textfield;
+  text-align: center;
+  font-family: var(--font-mono);
+  color: var(--text-amber);
+  padding: 2px;
+}
+.practice-number input::-webkit-inner-spin-button,
+.practice-number input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+.practice-number input[aria-invalid='true'] {
+  border-color: var(--flag-red, #d9606e);
+}
+:is(.practice-number, .passage-save, .tempo-options) button:disabled,
+.passage-remove:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+:is(.practice-number, .passage-save, .tempo-options) button:enabled:is(:hover, [data-primary]),
+.passage-remove:hover {
+  border-color: var(--accent-amber-strong);
+  background: var(--accent-amber-subtle);
+  color: var(--text-amber);
+}
+@media (pointer: coarse) {
+  :is(.practice-number, .passage-save, .tempo-options) :is(button, input, summary),
+  .passage-remove {
+    min-height: 48px;
+    min-width: 48px;
+  }
+}

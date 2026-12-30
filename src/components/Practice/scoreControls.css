@@ -1,0 +1,150 @@
+.score-controls,
+.score-tools {
+  --score-target: 36px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 5px 8px;
+  background: var(--bg-panel, #191b20);
+  color: var(--text-active, #eee);
+  border-bottom: 1px solid var(--border2, #555);
+  font: 13px/1.4 var(--font-ui, system-ui);
+}
+.score-tools[hidden] {
+  display: none;
+}
+.score-tools {
+  max-height: 42%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.score-stepper,
+.score-tools :is(label, form) {
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.score-stepper {
+  font-variant-numeric: tabular-nums;
+}
+.score-stepper span {
+  margin-right: 3px;
+}
+.score-close {
+  margin-left: auto;
+}
+:is(.score-controls, .score-tools) :is(button, input:not([type='checkbox']), select) {
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--score-target);
+  box-sizing: border-box;
+  padding: 5px 8px;
+  border: 1px solid var(--border2, #555);
+  border-radius: 8px;
+  font: 600 13px var(--font-ui, system-ui);
+  background: var(--bg-tile, #24262b);
+  color: inherit;
+}
+:is(.score-controls, .score-tools) button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--score-target);
+  cursor: pointer;
+}
+.score-controls .score-stepper input {
+  width: 46px;
+  text-align: center;
+  padding-inline: 2px;
+}
+.score-controls .score-stepper select {
+  padding-inline: 3px;
+}
+:is(.score-controls, .score-tools) button:is(:enabled:hover, [aria-pressed='true'], [aria-expanded='true']) {
+  color: var(--text-amber);
+  background: var(--accent-amber-subtle);
+  border-color: var(--accent-amber-strong);
+}
+:is(.score-controls, .score-tools) button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+:is(.score-controls, .score-tools) :focus-visible {
+  outline: 2px solid var(--text-amber);
+  outline-offset: 1px;
+}
+.score-tools label {
+  min-height: var(--score-target);
+}
+.score-tools input {
+  accent-color: var(--text-amber);
+}
+@media (pointer: coarse) {
+  .score-controls,
+  .score-tools {
+    --score-target: 48px;
+  }
+}
+.score-tools.finger-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding-top: 0;
+}
+.score-tools.finger-editor[hidden] {
+  display: none;
+}
+.finger-actions {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  flex-wrap: wrap;
+  position: sticky;
+  top: 0;
+  background: var(--bg-panel, #191b20);
+  padding-block: 5px;
+}
+.finger-actions button:last-child {
+  margin-left: auto;
+}
+.finger-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 5px;
+}
+.finger-fields label {
+  justify-content: space-between;
+  padding: 0 6px;
+  background: var(--bg-tile);
+  border-radius: 8px;
+}
+.finger-fields select {
+  flex: 1 1 72px;
+}
+.score-tools button[data-primary]:enabled {
+  color: var(--text-amber);
+  background: var(--accent-amber-subtle);
+  border-color: var(--accent-amber-strong);
+}
+.score-tools .bookmark-editor {
+  flex: 1 1 100%;
+  gap: 6px;
+}
+.bookmark-editor label {
+  flex: 1 1 200px;
+}
+.bookmark-editor input {
+  flex: 1 1 100px;
+}
+.bookmark-editor [role='alert'] {
+  flex-basis: 100%;
+  color: var(--text-amber);
+}

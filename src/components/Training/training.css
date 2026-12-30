@@ -1,0 +1,223 @@
+.training-panel {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: clamp(6px, 2vh, 20px);
+  background: var(--bg-deep);
+  color: var(--text-active);
+  padding: 8px;
+  font: 500 14px var(--font-ui);
+  text-align: center;
+}
+.training-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.training-panel button, .training-panel select {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 4px 10px;
+  font: inherit;
+  background: var(--bg-tile);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+  color: inherit;
+}
+.training-panel button:disabled { opacity: .5; }
+.training-panel [aria-current], .training-panel [aria-pressed=true],
+.training-panel button:hover { color: var(--text-amber); background: var(--accent-amber-subtle); }
+.training-row span { padding: 4px; border-radius: 4px; }
+.training-panel [aria-current] { font-weight: 700; }
+.training-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  width: min(100%, 720px);
+}
+.training-choices button { justify-content: center; }
+@media (max-height: 500px) {
+  .training-panel { gap: 4px; font-size: 12px; padding: 4px; }
+  .training-panel button, .training-panel select { padding: 2px 5px; min-height: 32px; }
+  .training-choices { grid-template-columns: repeat(auto-fit, minmax(94px, 1fr)); }
+}
+.training-staff { width: min(420px, 100%); background: #f6f4ed; border-radius: 6px; }
+.training-staff svg { display: block; width: 100%; height: auto; }
+.training-pulses span { min-width: 27px; border: 1px solid var(--border); }
+.training-pulses [data-target=true] { border-color: var(--text-amber); }
+.training-lanes { width: min(100%, 560px); }
+.training-runway { height: clamp(80px, 21vh, 220px); overflow: hidden; border-bottom: 2px solid var(--text-amber); background: var(--bg-tile); }
+.training-blocks { position: relative; height: 100%; transform: translateY(-100%); }
+.training-blocks i { position: absolute; height: 15%; border-radius: 4px; background: var(--text-amber); }
+.training-keynames { display: flex; }
+.training-keynames span { flex: 1; border-inline-start: 1px solid var(--border); padding: 4px 0; }
+.training-dashboard { display: grid; width: min(100%, 820px); gap: 10px; }
+.training-dashboard h3 { margin: 6px 0; }
+.training-dashboard button { overflow-wrap: anywhere; }
+.practice-calendar { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 3px; }
+.practice-calendar button { flex-direction: column; justify-content: center; padding: 4px; font-size: 12px; }
+.practice-calendar small { color: var(--text-muted); }
+.tutorial-key { border: 1px solid var(--border); }
+@media (prefers-reduced-motion: no-preference) {
+  .tutorial-key { animation: tutorial-press .65s linear; }
+}
+@keyframes tutorial-press { 0%, 90% { color: var(--text-amber); background: var(--accent-amber-subtle); } }
+.training-panel :is(button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--text-amber);
+  outline-offset: 2px;
+}
+.training-panel :is(input,textarea,select,fieldset,details) { max-width: 100%; box-sizing: border-box; }
+.training-panel > * { flex-shrink: 0; min-width: 0; max-width: 100%; }
+.training-panel [role=status] { overflow-wrap: anywhere; }
+.training-panel summary { cursor: pointer; padding: 6px; }
+.training-blocks i { display: grid; place-items: center; font-size: clamp(10px, 2.4vh, 16px); }
+@media (pointer: coarse) {
+  .training-panel :is(button,select,summary,input:not([type=checkbox])) { min-height: 42px; }
+  .training-panel label { display:inline-flex; gap:4px; flex-wrap:wrap; align-items:center; justify-content:center; }
+  .training-panel input[type=checkbox] { width:20px; height:20px; }
+  .training-panel .training-row { row-gap: 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .training-panel *, .training-panel *::after { transition: none !important; animation: none !important; }
+}
+.lanes-depth{perspective:440px}
+.lanes-depth .training-runway{transform:rotateX(40deg);transform-origin:bottom;background:linear-gradient(#131626,#354669);box-shadow:0 5px 12px #0008}
+.lanes-depth .training-blocks i{box-shadow:inset 0 -4px #0005,0 3px 8px #80d0ff88}
+
+.course {overflow:auto; flex:1; min-height:0; width:min(100%,960px);text-align:left;overscroll-behavior:contain;padding:4px;box-sizing:border-box}
+.course-card {padding:12px;background:var(--bg-tile);border:1px solid var(--state-hover-bg);border-radius:9px;margin:6px 0;overflow-wrap:anywhere;max-width:100%;box-sizing:border-box}
+.course .training-row {justify-content:flex-start;margin:5px 0}
+.course-card button {max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.course-card summary {cursor:pointer;padding:5px}
+.course-clock {position:fixed;right:8px;top:13%;z-index:1500;background:var(--bg-modal-header);color:var(--text-active);padding:6px;border-radius:10px;max-width:82vw}
+.course-clock span {max-width:24vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.course-clock button {min-height:32px;color:inherit;background:var(--bg-tile);border:1px solid var(--state-hover-bg);border-radius:5px}
+
+/* The available space depends on the drawers and keyboard, not just the viewport. */
+[data-piano-roll-area]:has(.training-browse) ~ [data-training-dock] {
+  display: none !important;
+}
+.course-clock:has(~ * .training-panel) {
+  position: static;
+  flex: none;
+  align-self: center;
+  padding: 2px 6px;
+  max-width: 100%;
+}
+.training-workspace {
+  container-type: inline-size;
+  justify-content: flex-start;
+  gap: 0;
+  box-sizing: border-box;
+}
+.training-nav, .training-content, .course {
+  width: min(100%, 960px);
+  box-sizing: border-box;
+}
+.training-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px 6px;
+  border-bottom: 1px solid var(--border);
+}
+.training-panel button {
+  justify-content: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  gap: 4px;
+}
+.training-panel :is(button, select, input, textarea, label, fieldset, details),
+.training-row > *, .training-dashboard > * {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.training-panel label {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.training-panel input:is([type=number],[type=search],[type=text]), .training-panel textarea {
+  background: var(--bg-deep);
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+  min-height: 36px;
+  padding: 4px 7px;
+}
+.training-panel input[type=checkbox] { accent-color: var(--text-amber); }
+.training-panel :is(summary, strong) { font-weight: 600; }
+.training-panel :is(small, .course-summary span) { color: var(--text-muted); }
+.training-panel :is(img, video, canvas, svg) { max-width: 100%; }
+.training-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 4px;
+  overflow-wrap: anywhere;
+}
+.training-content > * { flex: none; min-width: 0; max-width: 100%; }
+.training-content > .training-row:empty { display: none; }
+.exercise-options { width: 100%; border-bottom: 1px solid var(--border); }
+.training-dashboard { grid-template-columns: minmax(0, 1fr); }
+.course-summary button { margin-inline-start: auto; }
+.course-card > strong:first-child { margin-inline-end: 6px; }
+.course-card button, .course-card select { background-color: var(--bg-deep); }
+.course-card button[aria-pressed=true] { background-color: var(--accent-amber-subtle); }
+.course-card .lesson-version button { flex: 0 1 14em; justify-content: flex-start; }
+.routine-block, .lesson-filters, .library-lesson-filters {
+  display: grid;
+  align-items: center;
+  gap: 8px;
+}
+.routine-block {
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+  margin-top: 6px;
+}
+.routine-block > button:first-of-type { text-align: left; justify-content: flex-start; }
+.routine-block select, .lesson-filters select { width: 100%; }
+.lesson-filters { grid-template-columns: 2fr 1.6fr 1fr 1fr; margin: 8px 0; }
+.library-lesson-filters {
+  grid-template-columns: repeat(auto-fit,minmax(min(100%, 112px),1fr));
+  font-size: 12px;
+  gap: 5px;
+  min-width: 0;
+}
+.library-lesson-filters small { grid-column: 1/-1; }
+.library-lesson-filters select {
+  width: 100%; min-width: 0; min-height: 32px;
+  color: var(--text-active); background: var(--bg-tile);
+  border: 1px solid var(--border); border-radius: 6px; font: inherit;
+}
+@container (max-width: 790px) {
+  .lesson-filters { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .course-card { padding: 8px; }
+  .training-nav > button { padding-inline: 6px; }
+}
+@container (max-width: 520px) {
+  .training-nav > button { padding-inline: 2px; }
+  .course .lesson-version button { flex-basis: 100%; }
+}
+@media (pointer: coarse) {
+  .training-panel :is(button,select,summary,input:not([type=checkbox])),
+  .library-lesson-filters select, .course-clock button { min-height: 42px; }
+}

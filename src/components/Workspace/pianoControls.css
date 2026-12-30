@@ -1,0 +1,416 @@
+:root {
+  --pf-panel: var(--bg-modal-header);
+  --pf-edge: 1px solid var(--border);
+  --pf-curve: 8px;
+  --pf-hit: 36px;
+}
+@media (pointer: coarse) {
+  :root {
+    --pf-hit: 48px;
+  }
+}
+.pf-bar,
+.pf-dock,
+.pf-info,
+.pf-options,
+.pf-compact {
+  font: 500 13px/1.35 var(--font-ui);
+  color: var(--text-active);
+  background: var(--pf-panel);
+}
+.pf-bar,
+.pf-time,
+.pf-speed,
+.pf-info,
+.pf-tabs,
+.pf-options label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pf-bar {
+  flex: none;
+  min-height: 52px;
+  padding: 1px 10px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  border-bottom: var(--pf-edge);
+}
+.pf-bar > strong {
+  flex: 1 1 18%;
+  min-width: 65px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.pf-bar .toolbar-icon-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 52px;
+  height: 48px;
+  padding: 2px 6px;
+  flex: none;
+}
+.pf-bar button:not(.toolbar-icon-action) svg,
+.pf-dock button > svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+.pf-bar .toolbar-icon-action > span {
+  max-width: 104px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:is(.pf-bar, .pf-dock, .pf-options) :is(button, select, input[type='number']),
+.pf-compact {
+  font: inherit;
+  color: inherit;
+  background: var(--bg-tile);
+  border: var(--pf-edge);
+  border-radius: var(--pf-curve);
+  min-height: var(--pf-hit);
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.pf-bar .toolbar-icon-action {
+  background: transparent;
+  border-color: transparent;
+}
+:is(.pf-bar, .pf-dock, .pf-options) button:is(:hover, [aria-pressed='true']):not(:disabled),
+.pf-compact:hover {
+  color: var(--text-amber);
+  background: var(--state-hover-bg);
+  border-color: currentColor;
+}
+:is(.pf-bar, .pf-dock, .pf-options) button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+:is(.pf-bar, .pf-dock, .pf-options) :focus-visible {
+  outline: 2px solid var(--text-amber);
+  outline-offset: -2px;
+}
+.pf-bar select {
+  max-width: 125px;
+  flex: none;
+}
+.pf-bar .ws-stepper,
+.pf-dock .ws-stepper {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.pf-speed,
+.pf-time,
+.pf-info {
+  font-variant-numeric: tabular-nums;
+}
+:is(.pf-speed, .pf-dock) .ws-stepper button {
+  min-width: var(--pf-hit);
+  font-size: 17px;
+}
+:is(.pf-speed, .pf-dock) .ws-stepper input {
+  width: 48px;
+  text-align: center;
+  appearance: textfield;
+  padding: 2px;
+}
+.ws-stepper input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.pf-time {
+  flex: 1 1 220px;
+  min-width: 155px;
+  max-width: 480px;
+  font-size: 12px;
+}
+.pf-time input,
+.pf-dock input[type='range'] {
+  flex: 1;
+  min-width: 42px;
+  width: 100%;
+  accent-color: var(--text-amber);
+  height: var(--pf-hit);
+}
+.pf-dock .pf-time {
+  flex: none;
+}
+.pf-dock {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 12px;
+}
+.pf-dock,
+.pf-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pf-dock > * {
+  flex-shrink: 0;
+}
+.pf-dock button,
+.pf-options button {
+  display: inline-flex;
+  justify-content: center;
+  gap: 6px;
+  align-items: center;
+  min-width: var(--pf-hit);
+}
+.pf-tabs {
+  flex-wrap: wrap;
+}
+.pf-tabs button {
+  flex: 1;
+}
+.pf-options {
+  padding-block: 10px;
+  border-top: var(--pf-edge);
+}
+.pf-options label {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  min-height: var(--pf-hit);
+}
+.pf-options select {
+  max-width: 100%;
+}
+.pf-options input {
+  accent-color: var(--text-amber);
+}
+.pf-info {
+  height: 34px;
+  justify-content: center;
+  border-top: var(--pf-edge);
+  gap: 14px;
+  padding-inline: 6px;
+}
+.pf-info span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pf-info [data-down='true'] {
+  color: var(--text-amber);
+}
+.pf-staff {
+  display: block;
+  max-width: 100%;
+  width: 280px;
+  align-self: center;
+}
+.pf-compact {
+  align-self: flex-end;
+  flex: none;
+}
+@media (max-width: 1370px) {
+  .pf-bar .pf-speed {
+    display: none;
+  }
+}
+@media (max-width: 1060px) {
+  .pf-bar .pf-time {
+    display: none;
+  }
+  .pf-bar {
+    gap: 2px;
+    padding-inline: 3px;
+  }
+}
+@media (max-width: 759px), (max-height: 499px) {
+  .pf-dock {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+    align-content: start;
+  }
+  .pf-tabs {
+    grid-column: 1/-1;
+  }
+}
+
+.pf-logo {
+  display: flex;
+  align-items: center;
+  margin-inline: 4px 10px;
+}
+@media (max-width: 1150px) {
+  .pf-logo {
+    display: none;
+  }
+}
+.pf-bar .toolbar-compact-endpoint span {
+  max-width: 130px;
+}
+.pf-coach:empty {
+  display: none;
+}
+.pf-coach {
+  flex: none;
+  max-width: min(280px, 30vw);
+  font: 500 12px var(--font-ui);
+}
+.pf-coach .coach-live {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pf-coach button {
+  flex: none;
+  min-height: var(--pf-hit);
+  line-height: 1.2;
+  max-width: 115px;
+}
+.pf-bar:has(.pf-coach:not(:empty)) .pf-logo {
+  display: none;
+}
+.pf-bar[data-focus='true'] .pf-coach {
+  display: none;
+}
+.android-song-position input {
+  accent-color: var(--text-amber);
+}
+.android-song-position .pf-coach button {
+  min-height: 34px;
+}
+@media (max-width: 1130px) {
+  .pf-bar:has(.pf-coach:not(:empty)) > strong {
+    display: none;
+  }
+  .pf-bar:has(.pf-coach:not(:empty)) .pf-time {
+    display: none;
+  }
+}
+@media (max-width: 1020px) {
+  .pf-bar .pf-coach button {
+    max-width: 76px;
+  }
+  .pf-bar .pf-coach {
+    max-width: 110px;
+  }
+}
+
+@media (max-width: 1120px) {
+  .pf-bar .toolbar-compact-endpoint span {
+    max-width: 72px;
+  }
+  .pf-bar .toolbar-icon-action {
+    padding-inline: 3px;
+    min-width: 48px;
+  }
+  .pf-bar .toolbar-icon-action > span {
+    max-width: 72px;
+  }
+}
+@media (max-width: 960px) {
+  .pf-bar .toolbar-compact-endpoint span {
+    max-width: 54px;
+  }
+  .pf-bar select {
+    max-width: 94px;
+  }
+}
+.pf-options:has(.pf-staff) {
+  gap: 6px;
+}
+.pf-options .pf-staff {
+  max-height: 180px;
+}
+.android-song-position .pf-coach button {
+  font: 600 12px var(--font-ui);
+  color: var(--text-active);
+  background: var(--bg-tile);
+  border: var(--pf-edge);
+  border-radius: var(--pf-curve);
+  min-height: 48px;
+  padding: 3px 8px;
+}
+.android-song-position .pf-coach button[aria-expanded='true'] {
+  color: var(--text-amber);
+}
+.android-song-position .pf-coach {
+  max-width: 32vw;
+}
+.android-song-position .android-song-label {
+  min-width: 0;
+}
+@media (max-width: 720px) {
+  .android-song-position:has(.pf-coach) .android-song-label {
+    flex-basis: 92px;
+  }
+}
+
+.pf-chord {
+  max-width: 155px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.pf-chord:empty {
+  display: none;
+}
+#pf-piano-menu {
+  --menu-width: min(340px, 100vw - 16px);
+  position: fixed;
+  inset: var(--anchor-y) auto auto clamp(8px, var(--anchor-x) - var(--menu-width) / 2, 100vw - var(--menu-width) - 8px);
+  box-sizing: border-box;
+  margin: 0;
+  width: var(--menu-width);
+  max-height: calc(100dvh - var(--anchor-y) - 8px);
+  overflow: auto;
+  background: var(--pf-panel);
+  color: var(--text-active);
+  padding: 12px;
+  border: var(--pf-edge);
+  border-radius: var(--pf-curve);
+  box-shadow: 0 10px 30px #0009;
+}
+.pf-piano-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.pf-piano-options label,
+.pf-piano-row {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.pf-piano-options label {
+  justify-content: space-between;
+}
+.pf-piano-options > button,
+.pf-piano-options select {
+  background: var(--bg-tile);
+  color: inherit;
+  min-height: var(--pf-hit);
+  border: var(--pf-edge);
+  border-radius: 6px;
+  font: inherit;
+  padding: 5px 8px;
+  cursor: pointer;
+}
+.pf-piano-options button:is(:hover, [aria-pressed=true]):enabled {
+  color: var(--text-amber);
+  border-color: currentColor;
+}
+.pf-piano-options small {
+  color: var(--text-default);
+  text-align: center;
+}
+.pf-bar[data-free] > strong {
+  flex-grow: 0;
+  flex-basis: 36%;
+}
+.pf-bar[data-free] > [popovertarget='pf-piano-menu'] {
+  margin-right: auto;
+}
+#pf-piano-menu {
+  font: 500 13px/1.35 var(--font-ui);
+}

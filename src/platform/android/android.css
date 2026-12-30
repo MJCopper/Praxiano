@@ -1,0 +1,291 @@
+.praxiano-android #root {
+  box-sizing: border-box;
+  height: 100dvh;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+    env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  background: var(--bg-deep, #111216);
+}
+.praxiano-android .android-app {
+  width: 100% !important;
+  height: 100% !important;
+}
+.android-transport {
+  flex-shrink: 0;
+  background: var(--bg-deep);
+  color: var(--text-default);
+  padding: 2px 8px;
+}
+.android-transport-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+}
+.android-transport-actions button {
+  min-width: 44px;
+  min-height: 44px;
+  color: inherit;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  display: inline-grid;
+  place-items: center;
+}
+.android-transport-actions button:disabled { opacity: .4; }
+.android-transport-actions button[aria-pressed="true"] { color: var(--text-amber); }
+
+.praxiano-android [data-android-note] {
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: none !important;
+}
+.praxiano-android [data-android-desktop] { display: none !important; }
+@media (max-width: 700px) {
+  .praxiano-android .praxiano-modal-glow[aria-modal="true"] {
+    max-width: calc(100vw - 12px);
+    max-height: calc(100dvh - 12px);
+  }
+  .praxiano-android [data-android-settings] {
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+  }
+}
+
+
+.android-library {
+  width: min(36vw, 360px);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-modal);
+  color: var(--text-default);
+  border-right: 1px solid var(--border2);
+}
+.android-library-header, .android-song-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+}
+.android-library input { flex: 1; min-width: 0; }
+.android-library button {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  min-width: 44px;
+  min-height: 44px;
+}
+.android-song-title { flex: 1; min-width: 0; text-align: left; }
+.android-library-list { overflow: auto; min-height: 0; overflow-anchor: none; }
+.android-library h2 { margin: 10px 12px 4px; font-size: 1rem; }
+@media (max-width: 700px) {
+  .android-library { position: absolute; inset: 0; width: 100%; z-index: 30; }
+}
+@media (max-width: 700px) {
+  .praxiano-android [data-android-settings-frame] { inset: 0 !important; width: 100% !important; height: 100% !important; }
+  .praxiano-android [data-android-settings] { zoom: 1 !important; }
+  .praxiano-android [role="tablist"] { overflow-x: auto; }
+}
+.android-octave-controls {
+  display: inline-flex;
+  justify-content: flex-end;
+  background: var(--bg-deep);
+}
+.android-octave-controls button {
+  min-width: 44px;
+  min-height: 36px;
+  background: transparent;
+  border: 0;
+  color: var(--text-default);
+}
+
+/* SystemBars supplies the fallback variables on WebViews with incomplete inset support. */
+.praxiano-android #root {
+  padding: var(--safe-area-inset-top, env(safe-area-inset-top, 0px))
+    var(--safe-area-inset-right, env(safe-area-inset-right, 0px))
+    var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))
+    var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+}
+.android-player-body { container-type: size; }
+.android-transport { position: relative; z-index: 40; }
+.android-transport-actions { gap: 4px; justify-content: flex-start; }
+.android-settings-controls { min-width: 0; width: 100%; }
+.android-controls-grid {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+}
+.android-library-header { justify-content: space-between; }
+.android-controls-grid { flex-wrap: wrap; }
+.android-settings-controls button, .android-player-message button {
+  min-height: 40px;
+  color: inherit;
+}
+.android-controls-grid > button {
+  background: var(--bg-row);
+  border: 1px solid var(--border2);
+  border-radius: 6px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.android-controls-grid label { display: inline-flex; gap: 8px; align-items: center; }
+.android-controls-grid input { width: 4em; }
+.android-player-message { position: absolute; top: 100%; inset-inline-end: 8px; background: var(--bg-modal); padding: 8px; }
+.android-tracks { border-right: none; border-left: 1px solid var(--border2); }
+.android-tracks button[aria-pressed="true"] { color: var(--text-amber); }
+.android-keyboard-dock { position: relative; flex: none; }
+.android-keyboard-dock > .android-octave-controls {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 0;
+  transform: translateY(-100%);
+  z-index: 8;
+  border-radius: 6px 0 0 0;
+}
+/* Keep touch input within reach without covering the notation. */
+[data-mobile-view="score"] .android-keyboard-dock [data-keyboard-keys] {
+  max-height: clamp(44px, 18dvh, 100px);
+}
+@container (max-width: 920px) or (max-height: 480px) {
+  .android-library { position: absolute; inset: 0; width: 100%; z-index: 30; }
+}
+@media (max-height: 480px) {
+  .praxiano-android [data-keyboard-keys] { max-height: clamp(42px, 22dvh, 92px); }
+}
+
+.android-song-label {
+  flex: 0 1 220px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+}
+@media (max-width: 760px) {
+  .android-settings-controls [data-practice-strip] {
+    grid-template-columns: minmax(0, 1fr) !important;
+    height: auto !important;
+    padding: 8px !important;
+  }
+  .android-settings-controls [data-practice-strip] > div { max-width: 100%; flex-wrap: wrap; }
+}
+@media (max-height: 480px) {
+  .praxiano-android [data-android-settings-frame] { inset: 0 !important; width: 100% !important; height: 100% !important; }
+  .praxiano-android [data-android-settings] { width: 100% !important; height: 100% !important; zoom: 1 !important; }
+}
+
+.android-immersive .android-library { position: absolute; inset: 0; width: 100%; z-index: 30; }
+[data-mobile-practice-controls] [data-practice-title],
+[data-mobile-practice-controls] [data-tour="practice-exit"],
+[data-mobile-practice-controls] [data-tour="practice-fix"] { display: none !important; }
+[data-mobile-practice-controls] [data-practice-tools-row] {
+  height: auto !important;
+  display: flex !important;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 6px 12px !important;
+}
+[data-mobile-practice-controls] [data-practice-tools-left] {
+  flex: 1 1 260px;
+  margin-inline-end: 0 !important;
+}
+[data-mobile-practice-controls] [data-practice-tools-center] {
+  position: static !important;
+  width: auto !important;
+  flex: 1 1 100%;
+  order: 2;
+}
+[data-mobile-practice-controls] [data-practice-tools-center] > span { max-width: 100% !important; }
+[data-mobile-practice-controls] [data-practice-tools-right] { flex-wrap: wrap; }
+
+.android-transport-actions button,
+.android-controls-grid > button,
+.android-octave-controls button { min-width: 44px; min-height: 44px; }
+.android-transport-actions { gap: 0; }
+.android-transport-actions [data-android-fullscreen] { margin-inline-start: auto; }
+.android-song-position { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 0 4px; }
+.android-song-position .android-song-label { display: block; flex: 1 1 180px; }
+.android-song-position input { flex: 1 1 110px; min-width: 64px; min-height: 28px; margin: 0; }
+.android-library-actions { flex-wrap: wrap; justify-content: flex-start; }
+.android-library-actions button,
+.android-song-title:has(svg) { display: inline-flex; align-items: center; gap: 6px; }
+.android-library-parent { text-align: start; padding-inline: 12px; }
+.android-library p { margin: 10px 12px; }
+.android-song-title small { display: block; color: var(--text-muted); }
+.android-settings-controls button { min-width: 44px; min-height: 44px; }
+.android-settings-controls [data-practice-tools-left] { flex-wrap: wrap; overflow: visible !important; }
+.android-settings-controls [data-practice-tools-center] > [data-tour="practice-transport"] {
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+}
+.android-settings-controls .practice-toolbar-song-row:not(:has(button)) { display: none; }
+.praxiano-android [data-practice-picker] { --notice-top: max(80px, env(safe-area-inset-top, 0px)) !important; }
+.praxiano-android [data-practice-picker] button { min-height: 48px; }
+.android-song-edit { flex-wrap: wrap; padding-block: 8px; }
+.android-song-edit label { display: flex; align-items: center; gap: 8px; min-width: 0; flex-basis: 100%; }
+.android-song-edit select { min-width: 0; flex: 1; min-height: 44px; }
+@media (max-width: 370px) {
+  .android-transport { padding-inline: 4px; }
+}
+@media (max-width: 319px) {
+  .android-transport-actions { flex-wrap: wrap; }
+}
+
+.android-library-window-row > .android-song-row { height: 100%; }
+.android-library-window-row .android-song-title span,
+.android-library-window-row .android-song-title small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.android-library-edit-row input { min-height: 32px; flex-basis: 100%; }
+
+.android-transport-actions button {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 3px 5px;
+}
+
+.android-settings-controls .toolbar-step {
+  min-width: 36px;
+  min-height: 30px;
+}
+
+.android-tempo-control {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+[data-mobile-practice-controls] .practice-toolbar-right-scroll {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+[data-mobile-practice-controls] .practice-toolbar-right-scroll > :first-child {
+  margin-inline-start: 0;
+}
+
+.android-settings-controls .toolbar-reset { min-width: 24px; min-height: 30px; color: var(--text-amber); }
+
+@media (max-width: 460px) {
+  .android-transport-actions { flex-wrap: wrap; }
+}
+
+.android-transport-actions { overflow-x:auto; scrollbar-width:none; }
+.praxiano-android [data-sheet-reader] button { min-height:36px; min-width:36px; touch-action:manipulation; }
+.praxiano-android [data-sheet-reader] { -webkit-tap-highlight-color:transparent; }

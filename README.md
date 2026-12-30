@@ -1,0 +1,32 @@
+<img src="assets/Praxiano-Logo.png" width="88" alt="">
+
+# Praxiano
+
+Learn a song at your own pace. Open a MIDI file, follow the falling notes and play along on a MIDI keyboard, your computer keyboard or the on-screen piano.
+
+[Install Praxiano](docs/INSTALLATION.md) · [Player guide](docs/README.md) · [What's new](docs/CHANGELOG.md)
+
+## Play your first song
+
+1. Choose **Library → Open file** and select a MIDI song.
+2. Choose **Practice**. If asked, select **Make it a lesson** to practise each hand separately and track your progress.
+3. Turn on **Wait** and press **Play** if the song hasn't started. When a note reaches the line above the piano, play the matching key. For a chord, play all the highlighted keys.
+
+By default, **blue** guides your right hand and **orange** guides your left. To learn the melody first, open **Quick practice** and choose **Right**.
+
+## Where to go next
+
+| I want to… | Open |
+|---|---|
+| Play freely without a song | **Play** with no file open |
+| Find music that fits my keyboard | **Library → Filters** |
+| Plan a short session | **Home → Plan today** |
+| Work on rhythm, reading or listening | **Exercises** |
+| See which bars need another try | **Progress** |
+| Record MIDI or simplify a song | **Studio** |
+
+Praxiano uses your own MIDI files. You can start with **Exercises** without adding a song.
+
+## Credits and licence
+
+© [SquareBow](https://github.com/Squarebow). Praxiano is available under the [GNU GPL v3 or later](LICENSE.md). See [third-party credits and licences](THIRD_PARTY_LICENSES.md) for contributions from Pianooo and other projects.

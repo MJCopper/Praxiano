@@ -1,0 +1,207 @@
+[data-session-panel] {
+  --session-target: 36px;
+}
+.session-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: center;
+}
+.session-heading [role='tablist'] {
+  display: flex;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+.session-heading button,
+#session-content .progress-take button,
+#session-content .session-review button,
+#session-content .ws-segments button,
+#session-content select {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: 600 13px var(--font-ui);
+  background: var(--bg-tile);
+  color: var(--text-default);
+  cursor: pointer;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.session-heading button,
+#session-content :is(button, select) {
+  min-height: var(--session-target) !important;
+}
+.session-heading > span button,
+[data-session-panel='review'] #session-content button {
+  min-width: var(--session-target);
+}
+.session-heading button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+.session-heading [role='tab'],
+#session-content .ws-segments button {
+  flex: 1 1 auto;
+}
+.session-heading button:is(:enabled:hover, [aria-selected='true']),
+#session-content .ws-segments button:is(:hover, [aria-pressed='true']) {
+  color: var(--text-amber);
+  border-color: var(--accent-amber-strong);
+  background: var(--accent-amber-subtle);
+}
+#session-content {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: 3px;
+}
+[data-session-panel] :focus-visible {
+  outline: 2px solid var(--text-amber);
+  outline-offset: 1px;
+}
+@media (max-width: 540px) {
+  .session-heading {
+    grid-template-columns: 1fr auto;
+    gap: 4px;
+  }
+  .session-heading [role='tablist'] {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .session-heading [role='tab'] {
+    padding-inline: 3px;
+  }
+}
+@media (pointer: coarse) {
+  [data-session-panel] {
+    --session-target: 48px;
+  }
+}
+.session-review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  font: 13px/1.4 var(--font-ui);
+}
+.review-stepper {
+  display: grid;
+  grid-template-columns: var(--session-target) minmax(0, 1fr) var(--session-target);
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+.review-stepper select {
+  width: 100%;
+  text-align: center;
+}
+.review-summary {
+  text-align: center;
+  margin-top: 5px;
+  color: var(--text-default);
+}
+.review-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.review-row .review-stepper {
+  flex: 1 1 210px;
+}
+.review-row > [data-tip-root] {
+  flex: 1 1 100px;
+}
+.review-row .ws-segments > [data-tip-root],
+.review-counts span {
+  flex: 1 1 auto;
+}
+.review-row .ws-segments {
+  flex: 1 1 auto;
+}
+#session-content .session-review button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+#session-content .progress-take button:hover,
+#session-content .review-stepper button:enabled:hover {
+  border-color: var(--accent-amber-strong);
+  color: var(--text-amber);
+}
+#session-content .session-review .review-play {
+  flex: 1 1 100px;
+  gap: 6px;
+  background: var(--text-amber);
+  color: var(--bg-modal);
+}
+.review-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr));
+  gap: 4px;
+}
+.review-counts span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 6px;
+  background: var(--bg-row);
+  border-radius: 6px;
+}
+.review-counts b {
+  margin-left: auto;
+  font-family: var(--font-mono);
+}
+.review-counts [data-empty='true'] {
+  color: var(--text-muted);
+}
+.progress-context {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--session-target);
+  font-size: 13px;
+  cursor: pointer;
+}
+.progress-context input {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  accent-color: var(--text-amber);
+}
+.round-actions.progress-bars {
+  margin: 0;
+}
+.progress-bars > [data-tip-root] {
+  flex: 1 1 95px;
+}
+.progress-bars button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.progress-stats.round-metrics div:first-child dd {
+  color: var(--text-active);
+}
+.progress-take {
+  display: flex;
+  align-items: center;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+  padding: 8px 0;
+  border-top: 1px solid var(--border2);
+  font: 13px/1.45 var(--font-ui);
+}
+.progress-take > div {
+  flex: 1 1 235px;
+  color: var(--text-default);
+}
+.progress-take strong {
+  color: var(--text-active);
+}
+.progress-take > span {
+  font: 600 14px var(--font-mono);
+  margin-right: auto;
+}

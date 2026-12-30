@@ -1,0 +1,231 @@
+import { statement, songPathKey, insertIndexedSong, type SqlStatement, type SqlRow } from './historySql'
+import { describe, progress, type Entry, type Rules, type Item, defaults } from './curriculum'
+import type { TakeRecord } from './take'
+
+export const catalogSchema = [
+  'CREATE TABLE IF NOT EXISTS curriculum_pieces (group_key TEXT PRIMARY KEY, category TEXT NOT NULL, title TEXT NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS curriculum_category ON curriculum_pieces(category,title)',
+  'CREATE TABLE IF NOT EXISTS curriculum_versions (song_id INTEGER PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE, group_key TEXT NOT NULL REFERENCES curriculum_pieces(group_key), grade INTEGER NOT NULL, stamp TEXT NOT NULL, revision TEXT, since INTEGER NOT NULL, data TEXT NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS curriculum_grade ON curriculum_versions(group_key,grade)',
+  'CREATE INDEX IF NOT EXISTS curriculum_stamp ON curriculum_versions(stamp)',
+  'CREATE INDEX IF NOT EXISTS curriculum_history ON takes(song_id,ended_at)',
+].map((sql) => statement(sql))
+export type Request = { paths: string[]; write?: Entry[]; rules?: Rules }
+export type Result = Item[]
+export function migrateCatalogue(values: Record<string, unknown>, exact: boolean) {
+  const reach = values['lessons.reach.v1'] as Record<string, unknown> | undefined
+  const links = values['lessons.links'] as Record<string, string> | undefined
+  const writes: SqlStatement[] = []
+  for (const path of new Set([...Object.keys(reach ?? {}), ...Object.keys(links ?? {})])) {
+    const linked = links?.[path]
+    const group = linked && links?.[linked] === path ? JSON.stringify([path, linked].sort()) : undefined
+    const p = describe({ path, stamp: '', edit: { group } })
+    const id = exact ? path : songPathKey(path)
+    writes.push(
+      insertIndexedSong(path, id),
+      statement(
+        'INSERT OR IGNORE INTO curriculum_pieces(group_key,category,title) VALUES(?,?,?)',
+        p.group,
+        p.category,
+        p.title,
+      ),
+      statement(
+        "INSERT OR IGNORE INTO curriculum_versions(song_id,group_key,grade,stamp,since,data) SELECT id,?,?,'',0,? FROM songs WHERE path_key=?",
+        p.group,
+        p.level,
+        JSON.stringify({ legacyReach: reach?.[path] }),
+        id,
+      ),
+    )
+  }
+  return writes
+}
+export async function catalogue(
+  req: Request,
+  exact: boolean,
+  query: (s: SqlStatement) => SqlRow[] | Promise<SqlRow[]>,
+  batch: (s: SqlStatement[]) => unknown,
+) {
+  if (
+    !Array.isArray(req.paths) ||
+    req.paths.length > 200 ||
+    req.paths.some((p) => typeof p !== 'string') ||
+    (req.write?.length ?? 0) > 200
+  )
+    throw Error('Invalid catalogue batch')
+  const key = (path: string) => (exact ? path : songPathKey(path))
+  const writes: SqlStatement[] = []
+  for (const row of req.write ?? []) {
+    if (typeof row.path !== 'string' || !row.path || typeof row.stamp !== 'string') throw Error('Invalid entry')
+    const p = describe(row)
+    writes.push(
+      insertIndexedSong(row.path, key(row.path)),
+      statement(
+        'INSERT OR IGNORE INTO curriculum_pieces(group_key,category,title) VALUES(?,?,?)',
+        p.group,
+        p.category,
+        p.title,
+      ),
+      statement(
+        `INSERT OR REPLACE INTO curriculum_versions(song_id,group_key,grade,stamp,revision,since,data)
+    SELECT s.id,?,?,?,coalesce(?,v.revision),CASE WHEN v.revision IS NOT NULL AND v.revision<>? THEN ? ELSE coalesce(v.since,0) END,?
+    FROM songs s LEFT JOIN curriculum_versions v ON s.id=v.song_id WHERE s.path_key=?`,
+        p.group,
+        p.level,
+        row.stamp,
+        row.analysis?.revision ?? null,
+        row.analysis?.revision ?? null,
+        Date.now(),
+        JSON.stringify({ analysis: row.analysis, error: row.error, edit: row.edit }),
+        key(row.path),
+      ),
+    )
+  }
+  if (writes.length) await batch(writes)
+  if (!req.paths.length) return []
+  const keys = req.paths.map(key)
+  const marks = keys.map(() => '?').join(',')
+  const entries = await query(
+    statement(
+      `SELECT s.id,s.path,v.stamp,v.since,v.data FROM songs s JOIN curriculum_versions v ON s.id=v.song_id WHERE s.path_key IN (${marks})`,
+      ...keys,
+    ),
+  )
+  const byId = new Map<number, TakeRecord[]>()
+  const takes = await query(
+    statement(
+      `SELECT t.song_id,t.data FROM songs s JOIN takes t ON t.song_id=s.id LEFT JOIN curriculum_versions v ON v.song_id=s.id WHERE s.path_key IN (${marks}) AND t.ended_at>=coalesce(v.since,0) ORDER BY t.song_id,t.ended_at,t.session_position,t.position`,
+      ...keys,
+    ),
+  )
+  for (const t of takes) {
+    const id = Number(t.song_id)
+    if (!byId.has(id)) byId.set(id, [])
+    try {
+      byId.get(id)!.push(JSON.parse(String(t.data)))
+    } catch {}
+  }
+  return entries.map((row) => {
+    const p = describe({
+      ...JSON.parse(String(row.data)),
+      path: row.path,
+      stamp: row.stamp,
+      since: row.since,
+      id: row.id,
+    })
+    return {
+      ...p,
+      progress: progress(byId.get(Number(row.id)) ?? [], p.analysis?.hands ?? 4, req.rules ?? defaults),
+    }
+  })
+}
+
+// Read the entire selected calendar year, independently of Dashboard's paging.
+// Use bounded pages and omit the replay stream. Android's SQLite may lack JSON1.
+export async function courseYear(
+  year: number,
+  query: (s: SqlStatement) => SqlRow[] | Promise<SqlRow[]>,
+  rules: Rules = defaults,
+) {
+  if (!Number.isInteger(year) || year < 1970 || year > 9998) throw Error('Invalid year')
+  const start = new Date(year, 0, 1).getTime(),
+    end = new Date(year + 1, 0, 1).getTime()
+  const days = new Set<string>(),
+    songs = new Set<number>(),
+    pieces = new Set<string>(),
+    blocks = new Set<string>()
+  const skills = new Map<string, boolean[]>()
+  let seconds = 0,
+    attempts = 0,
+    mastered = 0,
+    review = 0,
+    prior = -1,
+    hand = 4,
+    group = '',
+    takes: TakeRecord[] = []
+  function flush() {
+    if (!takes.length) return
+    const p = progress(takes, hand, rules)
+    if (p.passes >= rules.passes) {
+      mastered++
+      pieces.add(group)
+      if (p.due <= Math.min(Date.now(), end - 1)) review++
+    }
+    takes = []
+  }
+  for (let page = 0; ; page++) {
+    const rows = await query(
+      statement(
+        `SELECT t.song_id,t.ended_at,t.data,v.group_key,v.data AS info,v.since FROM takes t LEFT JOIN curriculum_versions v ON v.song_id=t.song_id
+    WHERE t.ended_at>=? AND t.ended_at<? ORDER BY t.song_id,t.ended_at,t.session_position,t.position LIMIT 250 OFFSET ?`,
+        start,
+        end,
+        page * 250,
+      ),
+    )
+    for (const row of rows) {
+      try {
+        const k: TakeRecord = JSON.parse(String(row.data))
+        if (k.trial) continue
+        const id = Number(row.song_id)
+        if (prior !== id) {
+          flush()
+          prior = id
+          group = String(row.group_key ?? id)
+          hand = row.info ? (JSON.parse(String(row.info)).analysis?.hands ?? 4) : 4
+        }
+        if (k.at >= Number(row.since ?? 0)) takes.push(k)
+        songs.add(id)
+        days.add(new Date(k.at).toDateString())
+        seconds += k.realSec || 0
+        if (k.blockId) blocks.add(k.blockId)
+      } catch {}
+    }
+    if (rows.length < 250) break
+  }
+  flush()
+  for (let page = 0; ; page++) {
+    const rows = await query(
+      statement(
+        'SELECT data FROM training_attempts WHERE at>=? AND at<? ORDER BY at,id LIMIT 500 OFFSET ?',
+        start,
+        end,
+        page * 500,
+      ),
+    )
+    for (const row of rows) {
+      try {
+        const a = JSON.parse(String(row.data))
+        attempts++
+        days.add(new Date(a.at).toDateString())
+        if (a.blockId) blocks.add(a.blockId)
+        if (!skills.has(a.exercise)) skills.set(a.exercise, [])
+        const recent = skills.get(a.exercise)!
+        recent.push(a.clean === true)
+        if (recent.length > 10) recent.shift()
+      } catch {}
+    }
+    if (rows.length < 500) break
+  }
+  const improving = [...skills]
+    .filter(([, a]) => a.length === 10 && a.slice(5).filter(Boolean).length > a.slice(0, 5).filter(Boolean).length)
+    .map(([name]) => name)
+  const first = await query(
+    statement(
+      'SELECT min(first_at) AS first_at FROM (SELECT min(ended_at) AS first_at FROM takes UNION ALL SELECT min(at) FROM training_attempts)',
+    ),
+  )
+  return {
+    first: new Date(Number(first[0]?.first_at || Date.now())).getFullYear(),
+    minutes: Math.round(seconds / 60),
+    days: days.size,
+    songs: songs.size,
+    attempts,
+    mastered,
+    pieces: pieces.size,
+    review,
+    improving,
+    blocks: blocks.size,
+  }
+}
+export type YearData = Awaited<ReturnType<typeof courseYear>>

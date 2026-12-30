@@ -1,0 +1,182 @@
+.playlist-panel {
+  --playlist-target: 36px;
+  --panel-width: min(var(--playlist-width), 100vw - 16px);
+  --panel-top: clamp(8px, var(--playlist-y), max(8px, 100dvh - 340px));
+  left: clamp(8px, var(--playlist-x), calc(100vw - var(--panel-width) - 8px));
+  top: var(--panel-top);
+  width: var(--panel-width);
+  max-height: calc(100dvh - var(--panel-top) - 8px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  font: 13px/1.4 var(--font-ui);
+  color: var(--text-default);
+}
+.playlist-header,
+.playlist-search,
+.playlist-header button,
+.playlist-song {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.playlist-header {
+  background: var(--bg-row);
+  padding: 6px;
+  cursor: grab;
+  flex: none;
+}
+.playlist-search {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--playlist-target);
+  padding-inline: 6px;
+}
+.playlist-search,
+.playlist-header button {
+  border: 1px solid var(--border2);
+  border-radius: 8px;
+  background: var(--bg-tile);
+  color: var(--text-active);
+  box-sizing: border-box;
+}
+.playlist-search input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 32px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+.playlist-header button,
+.playlist-entry button:not(.playlist-song) {
+  min-width: var(--playlist-target);
+  min-height: var(--playlist-target);
+  justify-content: center;
+  cursor: pointer;
+}
+.playlist-header button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.playlist-header button:enabled:hover,
+.playlist-search:focus-within {
+  border-color: var(--accent-amber-strong);
+  color: var(--text-amber);
+}
+.playlist-panel button:focus-visible {
+  outline: 2px solid var(--text-amber);
+  outline-offset: -2px;
+}
+.playlist-panel > [role='group'] {
+  flex: none;
+}
+.playlist-panel > [role='group'] button,
+.playlist-footer button {
+  min-height: var(--playlist-target);
+  font-size: 13px !important;
+  border-radius: 8px !important;
+}
+.playlist-list {
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.playlist-song {
+  background: transparent;
+  border: none;
+  text-align: left;
+  padding: 0;
+  min-width: 0;
+  min-height: var(--playlist-target);
+  cursor: pointer;
+  color: inherit;
+}
+.playlist-count {
+  padding: 5px 10px;
+  color: var(--text-muted);
+}
+.playlist-footer {
+  flex: none;
+  max-height: min(30dvh, 170px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.playlist-footer button {
+  white-space: normal !important;
+  height: auto !important;
+  overflow-wrap: anywhere;
+}
+@media (pointer: coarse) {
+  .playlist-panel {
+    --playlist-target: 48px;
+  }
+}
+@media (max-width: 370px) {
+  .playlist-header {
+    gap: 3px;
+  }
+  .playlist-search svg {
+    display: none;
+  }
+}
+.picker-playlist {
+  --playlist-target: 36px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  font: 13px/1.4 var(--font-ui);
+}
+@media (pointer: coarse) {
+  .picker-playlist {
+    --playlist-target: 48px;
+  }
+}
+.picker-playlist-heading,
+.picker-playlist-heading button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.playlist-views {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.playlist-panel > .playlist-views {
+  padding: 6px 10px;
+}
+.playlist-views button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  font: 600 13px var(--font-ui);
+  min-height: var(--playlist-target);
+  border: 1px solid var(--border2);
+  background: var(--bg-tile);
+  color: var(--text-active);
+}
+.playlist-views button:is([aria-pressed='true'], :hover),
+.picker-playlist button[aria-current='true'] {
+  border-color: var(--accent-amber-strong);
+  color: var(--text-amber);
+}
+.picker-playlist .picker-song {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  text-align: left;
+}
+.picker-song span:first-child,
+.picker-playlist small {
+  color: var(--text-muted);
+}
+.picker-song span:last-child {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}

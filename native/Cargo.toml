@@ -1,0 +1,9 @@
+# Praxiano's native code. praxiano-audio = the engine (+ CLI and self-test);
+# praxiano-audio-node = the Node add-on Praxiano's audio process loads.
+# praxiano-review = opens the Microsoft Store's review window (Store build only).
+[workspace]
+resolver = "2"
+members = ["praxiano-audio", "praxiano-audio-node", "praxiano-review"]
+
+[profile.release]
+opt-level = 3

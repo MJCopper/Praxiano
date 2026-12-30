@@ -1,0 +1,77 @@
+.finger-options {
+  --finger-target: 36px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  padding: 4px 12px 8px;
+  font: 13px/1.4 var(--font-ui);
+  color: var(--text-active);
+  overflow-wrap: anywhere;
+}
+.coach-options .finger-options {
+  padding-inline: 0;
+}
+.finger-options small {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.finger-options label,
+.finger-pair {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.finger-options :is(label, button, input[type='range']) {
+  min-height: var(--finger-target);
+  cursor: pointer;
+}
+.finger-options input {
+  accent-color: var(--text-amber);
+}
+.finger-options input[type='checkbox'] {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+.finger-pair {
+  align-items: stretch;
+}
+.finger-pair button {
+  flex: 1;
+  min-width: 0;
+  padding: 6px;
+  border-radius: 8px;
+  color: var(--text-active);
+  background: var(--bg-tile);
+  border: 1px solid var(--border2);
+  font: 600 13px var(--font-ui);
+}
+.finger-pair button:is(:hover, [aria-pressed='true']) {
+  color: var(--text-amber);
+  border-color: var(--accent-amber-strong);
+  background: var(--accent-amber-subtle);
+}
+.finger-options label.finger-range {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0;
+}
+.finger-range input {
+  grid-column: 1/-1;
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+}
+.finger-options output,
+.finger-options [role='status'] {
+  color: var(--text-amber);
+}
+.finger-options :focus-visible {
+  outline: 2px solid var(--text-amber);
+  outline-offset: 1px;
+}
+@media (pointer: coarse) {
+  .finger-options {
+    --finger-target: 48px;
+  }
+}

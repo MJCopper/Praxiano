@@ -1,0 +1,68 @@
+.view-picker.ws-menu-grid {
+  display: grid;
+  gap: 5px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr));
+}
+.view-picker button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-align: start;
+  min-width: 0;
+  padding: 6px 8px;
+  min-height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-tile);
+  color: var(--text-active);
+  font: 600 13px var(--font-ui);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.view-picker svg {
+  flex: none;
+}
+.view-picker button:is(:hover, [aria-pressed='true']) {
+  background: var(--accent-amber-subtle);
+  color: var(--text-amber);
+  border-color: var(--accent-amber-strong);
+}
+.waterfall-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  font: 13px/1.4 var(--font-ui);
+  color: var(--text-default);
+}
+.waterfall-options label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  min-height: 36px;
+}
+.waterfall-options input {
+  accent-color: var(--text-amber);
+  margin: 0;
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+.waterfall-options label:has(:disabled) {
+  color: var(--text-muted);
+  cursor: default;
+}
+.waterfall-options small {
+  width: 100%;
+  font-size: 12px;
+}
+:is(.view-picker, .waterfall-options) :focus-visible {
+  outline: 2px solid var(--text-amber);
+  outline-offset: 1px;
+}
+@media (pointer: coarse) {
+  .view-picker button,
+  .waterfall-options label {
+    min-height: 48px;
+  }
+}

@@ -1,0 +1,84 @@
+.practice-inputs,
+.input-mic {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+  font: 13px/1.4 var(--font-ui);
+  color: var(--text-active);
+  overflow-wrap: anywhere;
+}
+.practice-inputs {
+  padding: 6px 12px;
+  --input-size: 36px;
+}
+.coach-options .practice-inputs {
+  padding: 0 0 8px;
+}
+.practice-inputs .input-heading {
+  font-weight: 600;
+  color: var(--text-amber);
+}
+.practice-inputs .input-heading:not(:first-child) {
+  border-top: 1px solid var(--border2);
+  padding-top: 9px;
+  margin-top: 3px;
+}
+.practice-inputs small {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.practice-inputs :is(button, select) {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  font: 600 13px var(--font-ui);
+  min-width: var(--input-size);
+  min-height: var(--input-size);
+  border-radius: 8px;
+  border: 1px solid var(--border2);
+  padding: 6px 8px;
+  background: var(--bg-tile);
+  color: var(--text-active);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.practice-inputs button:is(:enabled:hover, [aria-pressed='true']) {
+  color: var(--text-amber);
+  background: var(--accent-amber-subtle);
+  border-color: var(--accent-amber-strong);
+}
+.practice-inputs button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.practice-inputs :focus-visible {
+  outline: 2px solid var(--text-amber);
+  outline-offset: 1px;
+}
+.input-mic label,
+.input-octave {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: var(--input-size);
+}
+.input-mic select {
+  flex: 1;
+}
+.input-mic meter {
+  width: 100%;
+}
+.input-mic span:empty {
+  display: none;
+}
+.input-octave output {
+  font-weight: 600;
+  color: var(--text-amber);
+}
+@media (pointer: coarse) {
+  .practice-inputs {
+    --input-size: 48px;
+  }
+}

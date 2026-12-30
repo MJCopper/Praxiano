@@ -1,0 +1,67 @@
+.hand-choice,
+.hand-range {
+  --hand-target: 36px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  padding: 5px 12px;
+  color: var(--text-active);
+  font: 13px/1.4 var(--font-ui);
+  overflow-wrap: anywhere;
+}
+.coach-options :is(.hand-choice, .hand-range) {
+  padding: 0;
+}
+.hand-choice [role='group'] {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.hand-choice button,
+.hand-range label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: var(--hand-target);
+  cursor: pointer;
+}
+.hand-choice button {
+  justify-content: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  padding: 5px;
+  font: 600 13px var(--font-ui);
+  background: var(--bg-tile);
+  border: 1px solid var(--border2);
+  color: var(--text-active);
+  border-radius: 8px;
+}
+.hand-choice button:is(:enabled:hover, [aria-pressed='true']) {
+  color: var(--text-amber);
+  background: var(--accent-amber-subtle);
+  border-color: var(--accent-amber-strong);
+}
+.hand-choice button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.hand-range input {
+  accent-color: var(--text-amber);
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+:is(.hand-choice, .hand-range) small {
+  color: var(--text-default);
+  font-size: 12px;
+}
+:is(.hand-choice, .hand-range) :focus-visible {
+  outline: 2px solid var(--text-amber);
+  outline-offset: 1px;
+}
+@media (pointer: coarse) {
+  .hand-choice,
+  .hand-range {
+    --hand-target: 48px;
+  }
+}

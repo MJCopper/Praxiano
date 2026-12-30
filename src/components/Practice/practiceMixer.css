@@ -1,0 +1,99 @@
+.practice-mixer {
+  --mix-size: 36px;
+  font: 13px/1.4 var(--font-ui);
+  color: var(--text-active);
+  padding: 6px 12px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.practice-mixer[data-compact='true'] {
+  padding: 0;
+}
+.mix-heading,
+.mix-hand,
+.mix-presets,
+.mix-track,
+.practice-mixer button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mix-heading {
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+.mix-heading span,
+.mix-audio svg {
+  color: var(--text-amber);
+}
+.practice-mixer small {
+  display: block;
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-block: 5px;
+}
+.practice-mixer button {
+  min-height: var(--mix-size);
+  min-width: var(--mix-size);
+  padding: 5px;
+  justify-content: center;
+  font: 600 13px var(--font-ui);
+  background: var(--bg-tile);
+  color: var(--text-active);
+  border: 1px solid var(--border2);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.practice-mixer button:is(:hover, [aria-pressed='true']) {
+  color: var(--text-amber);
+  background: var(--accent-amber-subtle);
+  border-color: var(--accent-amber-strong);
+}
+.practice-mixer button:focus-visible {
+  outline: 2px solid var(--text-amber);
+  outline-offset: 1px;
+}
+.mix-presets button {
+  flex: 1;
+}
+.mix-hand {
+  min-height: 32px;
+}
+.mix-hand small {
+  margin-left: auto;
+  text-align: right;
+}
+.mix-track {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--mix-size);
+  margin-block: 5px;
+}
+.mix-track .mix-audio {
+  text-align: left;
+  justify-content: flex-start;
+  padding-inline: 8px;
+  font-weight: 400;
+}
+.mix-audio svg {
+  margin-left: auto;
+  flex: none;
+}
+.mix-audio[data-muted='true'],
+.mix-audio[data-muted='true'] svg {
+  color: var(--text-muted);
+}
+.mix-color {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  flex: none;
+}
+.mix-audio[data-muted='true'] .mix-color {
+  opacity: 0.4;
+}
+@media (pointer: coarse) {
+  .practice-mixer {
+    --mix-size: 48px;
+  }
+}

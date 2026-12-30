@@ -1,0 +1,60 @@
+.arrangement-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 6px 12px;
+  font: 13px/1.4 var(--font-ui);
+  color: var(--text-active);
+  overflow-wrap: anywhere;
+}
+:is(.coach-options, .lesson-notice) .arrangement-picker {
+  padding-inline: 0;
+}
+.arrangement-picker button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 34%);
+  align-items: center;
+  gap: 6px;
+  min-height: 48px;
+  padding: 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  color: var(--text-active);
+  font: inherit;
+  text-align: start;
+  background: var(--bg-tile);
+  border: 1px solid var(--border2);
+}
+.arrangement-picker button:is(:enabled:hover, [aria-current='true']) {
+  color: var(--text-amber);
+  background: var(--accent-amber-subtle);
+  border-color: var(--accent-amber-strong);
+}
+.arrangement-picker button:disabled {
+  cursor: default;
+}
+.arrangement-picker button[aria-current='true'] {
+  opacity: 1;
+}
+.arrangement-picker button:focus-visible {
+  outline: 2px solid var(--text-amber);
+  outline-offset: 1px;
+}
+.arrangement-picker button > span:last-child {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  text-align: end;
+  font-size: 12px;
+}
+.arrangement-picker svg {
+  flex: none;
+}
+.arrangement-picker small {
+  display: block;
+  font-size: 12px;
+  color: var(--text-default);
+}
+.arrangement-picker [role='alert'] {
+  color: var(--text-amber);
+}

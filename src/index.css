@@ -1,0 +1,935 @@
+@import "./components/Settings/settings.css";
+/* ── Self-hosted fonts — no network dependency (PRODUCT.md: local-first, no
+   network dependency). Was a Google Fonts @import; replaced with self-hosted
+   files instead of requesting fonts.googleapis.com/fonts.gstatic.com on
+   every launch. Inter below is a variable font — Google serves ONE physical
+   .woff2 per script range (latin/latin-ext) covering the whole weight axis;
+   still in use for --font-logo. IBM Plex Mono further down is the
+   (2026-08-15) replacement mono font — static per-weight files instead, one
+   physical file per weight, no unicode-range split needed.
+   Weights needed for this app's actual usage (grep audit, 2026-08-14): UI
+   font needs 400/500/600/700, mono font needs 400/600/700 — 700 is the
+   single most-used weight app-wide (BPM/key numbers, chord names,
+   mute/solo labels), so don't drop it. ──────────────────────────────────── */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 300;
+  font-display: swap;
+  src: url('./assets/fonts/Inter-Variable-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 300;
+  font-display: swap;
+  src: url('./assets/fonts/Inter-Variable-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./assets/fonts/Inter-Variable-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./assets/fonts/Inter-Variable-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('./assets/fonts/Inter-Variable-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('./assets/fonts/Inter-Variable-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('./assets/fonts/Inter-Variable-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('./assets/fonts/Inter-Variable-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('./assets/fonts/Inter-Variable-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('./assets/fonts/Inter-Variable-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+/* ── IBM Plex Mono (2026-08-15) — the app's mono font. Static per-weight
+   files (not variable), so unlike Inter above, each weight is its own
+   physical file/declaration — no unicode-range split needed, each file
+   already covers the font's full charset. ─────────────────────────────── */
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 300;
+  font-display: swap;
+  src: url('./assets/fonts/IBMPlexMono-Light.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./assets/fonts/IBMPlexMono-Regular.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('./assets/fonts/IBMPlexMono-Medium.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('./assets/fonts/IBMPlexMono-SemiBold.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('./assets/fonts/IBMPlexMono-Bold.woff2') format('woff2');
+}
+
+/* ── Familjen Grotesk: the app's UI font (--font-ui below). Variable font,
+   same one-file-per-script-range structure as Inter above. Its variable axis
+   only covers 400-700, so there is no 300/Light instance. */
+@font-face {
+  font-family: 'Familjen Grotesk';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./assets/fonts/FamiljenGrotesk-Variable-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Familjen Grotesk';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./assets/fonts/FamiljenGrotesk-Variable-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Familjen Grotesk';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('./assets/fonts/FamiljenGrotesk-Variable-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Familjen Grotesk';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('./assets/fonts/FamiljenGrotesk-Variable-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Familjen Grotesk';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('./assets/fonts/FamiljenGrotesk-Variable-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Familjen Grotesk';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('./assets/fonts/FamiljenGrotesk-Variable-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Familjen Grotesk';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('./assets/fonts/FamiljenGrotesk-Variable-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Familjen Grotesk';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('./assets/fonts/FamiljenGrotesk-Variable-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+/* ── Form controls don't inherit font-family from the page by default in any
+   browser — button/input/select/textarea fall back to the platform UA font
+   (Arial on Windows Chromium) unless told otherwise, even though every other
+   element inherits normally. Found via a real bug: the Library/Settings
+   drawer tab buttons had fontSize/fontWeight/letterSpacing set but no
+   fontFamily, and rendered in Arial instead of --font-ui. A grep afterward
+   found 32 more <button> instances app-wide with the same gap — rather than
+   patch each one, this is the standard normalize.css-style fix at the root,
+   so no future button can silently regress the same way. ────────────────── */
+button, input, select, textarea {
+  font-family: inherit;
+}
+
+:root {
+  /* ── Typography — single source of truth for both fonts app-wide. Was 104
+     (Inter) + 131 (JetBrains Mono) hardcoded literals across 17+ components
+     before this pass; swapping either font now means editing these two lines
+     (plus the @font-face src/unicode-range blocks above, to point at the new
+     font's actual .woff2 files) instead of
+     hunting every call site. Canvas2D `ctx.font` strings can't resolve
+     var() — see PianoRoll.tsx's resolvePianoRollColorsFromCSS, which reads
+     these same custom properties at runtime instead of duplicating the
+     values as separate JS literals. --font-logo is the PRAXIANO wordmark's own
+     stack (PraxianoLogo.tsx) — deliberately separate so the brand mark can keep
+     its own typographic identity independent of the UI font. */
+  /* Our fonts have no Chinese: these system fonts fill in, per character */
+  --font-cjk:  'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC';
+  /* Familjen Grotesk has no Cyrillic or Greek: those letters fall back to the system
+     sans (Segoe UI / Helvetica Neue / Cantarell) before the CJK font, so Russian
+     doesn't land in Microsoft YaHei */
+  --font-ui:   'Familjen Grotesk', 'Segoe UI', 'Helvetica Neue', Cantarell, var(--font-cjk), sans-serif;
+  --font-mono: 'IBM Plex Mono', var(--font-cjk), monospace;
+  --font-logo: 'Inter', 'Georgia', serif;
+
+  /* ── Backgrounds — remapped to new lighter, layered scheme ─────────────── */
+  /* Existing variable names kept identical so nothing breaks — only the
+     values change. New --bg-input / --bg-highlight added for interactive
+     surfaces that didn't have a dedicated token before. */
+  --bg:        #000000;   /* App floor */
+  --bg-warm:   #12100e;   /* unchanged — warm theme variant, pending its own future update */
+  --panel:     #11151b;   /* Panel layer */
+  --panel-warm:#16120e;   /* unchanged — warm theme variant, pending its own future update */
+  --bg-panel:  #11151b;   /* kept in sync with --panel */
+  --bg-panel2: #1c232d;   /* Nested surface — cards, tiles inside a panel */
+  --bg-row:    #0c1016;   /* unchanged — recessed row striping, darker than app floor by design */
+  --bg-input:  #58595b;   /* NEW — interactive surfaces: inputs, toggle pills */
+  --bg-highlight: #aeb0b5; /* NEW — sparing use only: small interactive highlight details */
+
+  /* ── Borders — values unchanged, usage intentionally reduced app-wide ──── */
+  /* Kept for occasional/rare cases (selection outlines, focus states) —
+     general panel separation now comes from background layering instead. */
+  --border:    #303846;
+  --border2:   #3b4656;
+
+  /* ── Text colours — remapped to new readable 7-step scale ──────────────── */
+  /* Existing names kept identical so nothing breaks — values updated. */
+  --text-default: #dde5ef;   /* was #707088 — default UI text */
+  --text-active:  #ffffff;   /* was #b0b0cc — active/value text */
+  --text-muted:   #b0bdcc;   /* was #404055 — now genuinely readable */
+  /* Free Play black keys use hsl(254 72% 66%). Lift text on charcoal.
+     The original token names are also read by canvas and MIDI renderers.
+     Keep the resolved text colour in hex for their numeric parsers. */
+  --ui-accent: #876ae7;
+  --ui-accent-text: #b09aff;
+  --ui-hint: #c1b6ed;
+  accent-color: var(--ui-accent);
+  --text-amber: var(--ui-accent-text);
+
+  /* Additional granularity for future targeted use during staged rollout */
+  --text-faint:    #9292aa;   /* Below --text-dimmest — for hints, placeholder text, least-important UI. Raised from #707088 (WCAG AA fix: was ~3.83:1 vs --bg-modal, now ~6.08:1) */
+  --text-dimmest:  #94979e;
+  --text-dim:      #b5b7bc;
+  --text-standard: #c6c8c8;
+  --text-body:     #d7d8d3;
+  --text-primary:  #f2f3f4;
+  --text-bright:   #f8f8ff;
+  --text-white:    #fefefa;
+  --text-near-black: #0a0a0a; /* MidiEditor Save-button label text on its amber background — distinct from
+                                  --text-on-amber (#100925, cool near-black, owned by the mute-filter pill);
+                                  a real hue difference, not a near-match snap */
+
+  /* Shorthand for JS inline styles — kept in sync with the text vars above */
+  --c-default: var(--text-default);
+  --c-active:  var(--text-active);
+  --c-muted:   var(--text-muted);
+  --c-amber:   var(--text-amber);
+
+  /* Knob accent tones — unchanged */
+  --knob-chorus:     #2dd4bf;
+  --knob-reverb:     #a78bfa;
+  --knob-tone:       #5ba0c8;
+  --knob-compressor: #CB636C;  /* Legacy pink — fixed, doesn't follow the user's hand colours */
+
+  /* VU meter levels — unchanged */
+  --meter-green:  #7ac040;
+  --meter-yellow: #c0a020;
+  --meter-orange: #c07a20;
+  --meter-red:    #c04040;
+  --meter-green-dark: #1a3a12; /* MasterStrip wave-mode VU gradient bottom stop */
+
+  /* Semantic / status — unchanged */
+  --status-success: #4a9060;
+  --status-error:   #c0392b;
+  --status-error-hover: #e74c3c;
+
+/* Spacing scale — rem-based, 4px increments, everything scales together */
+--space-1: 0.25rem;   /* 4px  */
+--space-2: 0.5rem;    /* 8px  */
+--space-3: 0.75rem;   /* 12px */
+--space-4: 1rem;      /* 16px */
+--space-5: 1.25rem;   /* 20px */
+--space-6: 1.5rem;    /* 24px */
+
+/* Typography scale — rem-based, matches Praxiano's existing 8-14px range */
+--text-xs: 0.6875rem;  /* 11px — tiny labels, hints */
+--text-sm: 0.75rem;    /* 12px — standard small UI text */
+--text-base: 0.8125rem;/* 13px — default body/label size */
+--text-md: 0.875rem;   /* 14px — slightly emphasized text */
+--text-lg: 1rem;       /* 16px — headings, chord names */
+
+/* Border radius scale — consistent rounding across all elements */
+--radius-sm: 3px;
+--radius-md: 5px;
+--radius-lg: 8px;
+
+/* Standard row/button heights */
+--row-height: 44px;
+--button-height: 28px;
+
+/* TopBar right-section tones */
+--topbar-bar-number:      var(--text-amber);   /* current bar number — always-amber, unlike BPM/KEY which are conditional */
+--topbar-bar-total:       var(--text-muted);   /* "|totalBars" portion of the bar counter */
+--topbar-bar-label:       var(--text-muted);   /* "BAR" label under the counter */
+--topbar-metronome-on:    var(--text-amber);   /* metronome icon + "ON" label when enabled */
+--topbar-metronome-off:   var(--text-muted);   /* metronome icon + "OFF" label when disabled */
+--topbar-midi-on:         var(--text-amber);   /* MIDI icon + device name when a hardware keyboard is connected */
+--topbar-midi-off:        var(--text-muted);   /* MIDI icon + "CONNECT A KEYBOARD" label when idle */
+--topbar-timesig-divider: #30304a;             /* small line between time-signature numerator/denominator — was a raw hex value, now a token */
+
+/* Modal-specific surfaces — distinct from general panel layering */
+--bg-modal: #0c1016;         /* Modal container background (ChordExplorer, ScaleExplorer, etc) */
+--bg-modal-header: #070a0e;  /* Header/footer bars within modals */
+--bg-tile: #161e29;          /* Interactive tile/pill/dropdown surface — pervasive across explorers */
+--bg-circle-center: #0f0f18;  /* ScaleExplorer — Circle-of-Fifths center dot fill */
+--bg-info-overlay: rgba(15, 15, 24, 0.88); /* ScaleExplorer — floating scale-info overlay backdrop, same base tone as --bg-circle-center */
+
+/* Interaction states — the actual missing category */
+--state-hover-bg: #2a2a3a;      /* Hover background for tiles/pills */
+--state-hover-border: #3a3a4a;  /* Hover border */
+--state-active-bg: #2a2a3a;     /* Active/pressed background */
+--state-selected-bg: #1f1a0e;   /* Amber-tinted selected tile background */
+--state-disabled: #303048;      /* Disabled control color */
+--accent-amber-hover: #d3c6ff;
+--state-hover-bg-inner: #222230;    /* ScaleExplorer — Circle-of-Fifths inner-ring (minor key) hover fill */
+--state-selected-blue-bg: #1e2a3a;  /* ScaleExplorer — selected diatonic chord/octave tile background */
+--state-hover-border-blue: #3a3a5a; /* ScaleExplorer — diatonic chord tile hover border */
+
+/* One intermediate text tone — sits between --text-dimmest and background */
+--text-inactive: #8a8aa1;   /* Inactive icons/buttons that need some visibility but less than dimmest label. Raised from #505068 (WCAG AA fix: was ~2.20:1 vs --bg-tile, now ~5.11:1) */
+--text-tile-subtext: #8080a0;  /* ChordExplorer — dim note-name subtext under chord/power-chord tile names */
+--text-pill-hover: #c0c0d4;    /* ChordExplorer — hover text color for unselected root pitch-class pills */
+--text-list-hover: #c0c0d8;    /* ScaleExplorer — hover text color for unselected scale-list buttons */
+--text-key-label: #e0e0e0;     /* ScaleExplorer — Circle-of-Fifths key labels + diatonic chord tile names */
+
+/* Blue accent — ScaleExplorer keyboard-highlight family (distinct roles, not alpha variants of each other) */
+--accent-scale-note: #4a90d9;  /* Non-root scale notes played from the Circle-of-Fifths scale ring */
+--accent-chord-note: #6080d0;  /* Non-root chord/inversion notes + selected diatonic-tile border */
+
+/* ── Add to :root, alongside existing tokens ───────────────────────────────── */
+
+/* Status banners — three-part pattern (bg/border/text), reusable anywhere a
+   success or error message needs to display */
+--status-success-bg: #0a200a;
+--status-success-border: #2a5a2a;
+--status-success-text: #60c060;
+--status-error-banner-bg: #200a0a;
+--status-error-banner-border: #5a2a2a;
+--status-error-banner-text: #c06060;
+
+/* Black-key accent tints for borders, selections and glows. */
+--accent-amber-strong: #a38aff88;  /* ~53% — borders, glows, strong emphasis */
+--accent-amber-medium: #876ae733;  /* ~20% — selected/active tinted backgrounds */
+--accent-amber-subtle: #876ae714;  /* ~8%  — very light hover/open-state tints */
+--accent-amber-dim-border: #876ae738;  /* ~22% — outline of a switched-off Library tag */
+--accent-amber-bold: #876ae799;    /* ~60% — ScaleExplorer CoF key-signature text + roman-numeral subtext */
+--accent-amber-shadow: #876ae766;   /* ~40% — Mixer ChannelStrip fader-handle box-shadow tint */
+--accent-amber-tint-bg: #876ae70f;      /* ~6%  — NoteEditorToolbar close-confirm strip background */
+--accent-amber-selected-bg: #876ae714;  /* ~8%  — NoteEditorToolbar quantize-dropdown selected item; also TrackPanel.tsx track row background when soloed for note-editor editing */
+--accent-amber-active-border: #876ae773; /* ~45% — NoteEditorToolbar active ToolBtn / Save&Exit border */
+--accent-amber-active-bg: #876ae712;    /* ~7%  — NoteEditorToolbar active ToolBtn / Save&Exit bg; also PianoRoll loop-region fill (active) */
+--accent-amber-loop-border: #876ae78c;      /* ~55% — PianoRoll loop-region boundary line (active) */
+--accent-amber-loop-border-dim: #876ae74d;  /* ~30% — PianoRoll loop-region boundary line (inactive) */
+--accent-amber-loop-fill-dim: #876ae70a;    /* ~4%  — PianoRoll loop-region fill (inactive) */
+--accent-amber-tooltip-text: #b09affe6;     /* ~90% — PianoRoll Alt+drag cursor-tooltip amber text */
+--text-amber-dimmest: #876ae766;            /* ~40% — SettingsPanel.tsx revealed-hidden-file row text/icon */
+--accent-amber-toggle-active-bg: #876ae71a; /* ~10% — TopBar.tsx note-editor toggle button active background */
+
+/* Control UI tones — not covered by the main text/status scale */
+--text-dim-control: #606078;   /* Dim control labels, inactive action icons */
+--border-row: #181822;          /* Row separator borders within panels and editors */
+--bg-deep: #06090d;             /* Deepest floor — below --bg-modal */
+
+/* Mixer Console — channel/master strip specific tones */
+--text-icon-inactive: #404058;  /* Mixer IBtn default (non-active) icon color — ChannelStrip + MasterStrip */
+--text-icon-hover: #808098;     /* Mixer IBtn hover icon color — ChannelStrip + MasterStrip */
+--track-color-fallback: #808080; /* Sentinel accent for tracks with no assigned color. Also feeds the
+   Canvas VU-meter fillStyle in ChannelStrip.tsx — Canvas 2D can't resolve var(), so that component
+   reads this token via getComputedStyle once on mount instead of duplicating the literal. */
+--fader-tick-major: #3a3a58;    /* ChannelStrip fader major tick mark */
+--fader-tick-minor: #282840;    /* ChannelStrip fader minor tick mark */
+--text-on-amber: #100925;       /* Dark text for content sitting on accent backgrounds (e.g. mute-filter pill) */
+
+/* MIDI/Note editors */
+--hand-lh: #F17A35;          /* Left-hand color — piano roll, keyboard glow, split-preview timeline. Never per-track palette, for any hand-tagged note (see docs/LR Hand rework, gitignored). Default only: Settings › Appearance › Hand colours overrides it on :root (utils/handPalette.ts) */
+--hand-rh: #579FE4;          /* Right-hand color — same scope and override as --hand-lh */
+--accent-root: #CB636C;      /* Explorers' "Accent Root" key — a tool colour, fixed; same pink as the compressor knob but never follows the user's hand colours */
+/* Lock-a-chord on the keyboard: blue-violet, the tools' colour (the Explorers use it too;
+   the two never show at once). The song's own notes always keep their track colours. */
+--lock-chord-color: var(--text-amber);
+--flag-red: #e05252;         /* Low-confidence hand-split passage flag (MidiEditor) */
+--bg-field: #0a0a10;         /* Recessed input/display field background — search box, hex input, output-path readout */
+--color-input-error: #c05050; /* Invalid hex-color input state (border + text) in MidiEditor's color popover */
+--track-included-border: #3a7a3a;   /* MidiEditor track-include toggle — included (true) border */
+--track-included-bg: #0d200d;       /* MidiEditor track-include toggle — included (true) background */
+--track-included-color: #50c050;    /* MidiEditor track-include toggle — included (true) icon color */
+--track-excluded: #353540;          /* MidiEditor track-include toggle — excluded (false) border + icon color */
+--track-merged-row-bg: #101020;     /* MidiEditor track row background when merged */
+--track-mergeselected-row-bg: #10102a; /* MidiEditor track row background when selected for merge — same blue family as --unmerge-bg */
+--merge-badge-bg: #20204a;    /* MidiEditor "merged" badge background */
+--merge-badge-text: #8080cc;  /* MidiEditor "merged" badge text + Unmerge button icon color */
+--unmerge-border: #4040a0;    /* MidiEditor Unmerge button border */
+--unmerge-bg: #10102a;        /* MidiEditor Unmerge button background */
+--hand-note-neutral: #555555; /* MidiEditor split-preview timeline — notes with no hand tag yet */
+--drag-handle-dot: #404055;   /* NoteEditorToolbar drag-handle grip dots */
+--text-disabled-icon: #666688; /* NoteEditorToolbar disabled icon-button color */
+--status-error-border: #c0392b66; /* ~40% — NoteEditorToolbar "Discard" close-confirm button border */
+--state-hover-border-white: #ffffff59; /* ~35% — MidiEditor color-swatch hover border */
+--state-hover-overlay-white: #ffffff0d; /* ~5% — NoteEditorToolbar quantize-item hover overlay */
+--pianoroll-key-row: #020305;       /* PianoRoll canvas — white-key row shading */
+--pianoroll-octave-divider: #232933; /* PianoRoll canvas — octave divider line */
+--pianoroll-barline: #1e1e38;       /* PianoRoll canvas — bar-line marker */
+--pianoroll-tooltip-bg: #1e1e2e;    /* PianoRoll edit-mode note-name tooltip background */
+--note-select-outline: #ffffff;   /* PianoRoll canvas — selected/dragged/edited note outline + new-note outline (white for contrast, was red) */
+--note-marquee-blue: #7788aa; /* PianoRoll canvas — drag-select marquee rectangle */
+--text-canvas-label: #ffffffd9; /* ~85% — PianoRoll canvas — in-note-name label text (edit mode) */
+--bg-tooltip: #121212eb;      /* ~92% — PianoRoll Alt+drag cursor-tooltip background */
+--text-tooltip-secondary: #c6c8c8a6; /* ~65% — PianoRoll cursor-tooltip secondary line ("Right-click · clear") */
+
+/* ── Keyboard-specific tones ── */
+--text-chord-placeholder: #222235;  /* Keyboard.tsx — empty chord-bar "— — —" placeholder text */
+--key-white-bg: #e8e8e8;            /* Keyboard.tsx — white key default (unlit) fill */
+--key-white-border: #525861;        /* Keyboard.tsx — white key default (unlit) right border */
+--key-label-dim: #5f5f5f;           /* Keyboard.tsx — note-name label on an unlit key (was #888: too faint on the white key, 5. 12. review) */
+--key-active-border: rgba(0,0,0,0.12); /* Keyboard.tsx — white key divider border between two lit neighbors */
+--key-black-active-border: rgba(0,0,0,0.18); /* Keyboard.tsx — black key border when lit */
+--key-note-name-color: rgba(255,255,255,0.88); /* Keyboard.tsx — black key note-name label text */
+--text-key-hover: #c0c0d0;          /* KeyboardControls.tsx — key-size selector button hover text */
+
+/* ── Settings/Panels-specific tones ── */
+--border-popup: #2e2e42;            /* LoopRegionStrip.tsx — bar-range popup border + numeric inputs */
+--status-error-tint-bg: rgba(192, 57, 43, 0.15);  /* SettingsPanel.tsx OptionBtn — error-active tinted background; RGB matches --status-error */
+--status-success-tint-bg: rgba(74, 144, 96, 0.13); /* SettingsPanel.tsx OptionBtn — success-active tinted background; RGB matches --status-success */
+--accent-amber-icon-dim: #876ae770;     /* ~44% — SettingsPanel.tsx library folder-row icon tint */
+--accent-amber-strip-fill: rgba(135, 106, 231, 0.15);   /* LoopRegionStrip.tsx canvas — selection region fill */
+--accent-amber-strip-border: rgba(135, 106, 231, 0.85); /* LoopRegionStrip.tsx canvas — selection region top/bottom border */
+--accent-amber-strip-apply-bg: #876ae718;        /* ~9%  — LoopRegionStrip.tsx bar-range popup Apply button background */
+--accent-amber-strip-apply-bg-hover: #876ae732;  /* ~20% — LoopRegionStrip.tsx bar-range popup Apply button hover background */
+--state-star-hover: #707060;        /* SettingsPanel.tsx — library favourite-star hover color (unstarred) */
+--state-row-hover-overlay: rgba(255, 255, 255, 0.03); /* TrackPanel.tsx — subtle white hover overlay on soloable-for-edit track rows */
+--text-track-count: #7f7f92;        /* TrackPanel.tsx — per-group track count text. Raised from #40404e (WCAG AA fix: was ~1.81:1 vs --bg-modal, now ~4.71:1) */
+--text-track-meta: #85859a;         /* TrackPanel.tsx — track row channel/program meta text. Raised from #454560 (WCAG AA fix: was ~2.00:1 vs --bg-modal, now ~5.12:1) */
+--icon-visibility-active: #6080c0;  /* TrackPanel.tsx — "Show/Hide in roll" active icon color */
+--border-popover: #404055;          /* SettingsPanel.tsx — dropdown/context-menu popover border */
+--status-protected: #e05a5a;                       /* SettingsPanel.tsx — protected-folder warning border/text */
+--status-protected-tint-bg: rgba(224, 90, 90, 0.10); /* same warning — hover tint background; RGB matches --status-protected */
+--status-low-confidence: #7a323c;   /* MidiEditor.tsx — low-confidence hand-split passage text/swatch/highlight */
+
+/* ── Elevation — named base shadows for floating panels ─────────────────────
+   Each was independently hand-rolled per component before this token set;
+   values are preserved as-is (no visual change), just given shared names so
+   future panels reuse one instead of inventing a new literal. */
+--elevation-modal: 0 8px 40px rgba(0, 0, 0, 0.8);          /* ChordExplorer, MixerConsole, LockedChordModal */
+--elevation-modal-heavy: 0 8px 40px rgba(0, 0, 0, 0.85);   /* MidiEditor */
+--elevation-explorer: 0 8px 48px rgba(0, 0, 0, 0.85);      /* ScaleExplorer — wider blur */
+--elevation-floating-light: 0 8px 40px rgba(0, 0, 0, 0.7); /* FloatingKeyboard */
+--elevation-strip: 0 6px 20px rgba(0, 0, 0, 0.6);          /* LoopRegionStrip popup — smaller than a full modal */
+--elevation-popover: 0 4px 16px rgba(0, 0, 0, 0.55);       /* SettingsPanel.tsx — dropdown/context-menu popovers */
+
+/* ── Utility classes ── */
+
+/* ── Amber outer glow — apply className to every modal/floating panel ──────
+   The base elevation shadow varies per component; pass it via the CSS custom
+   property --_modal-shadow in the element's inline style (see --elevation-*
+   tokens above). The two amber layers are fixed by this class. Future
+   floating panels should use this class.      */
+.praxiano-modal-glow {
+  box-shadow:
+    var(--_modal-shadow, var(--elevation-modal)),
+    0 0 18px 4px var(--accent-amber-medium),
+    0 0 5px 1px var(--accent-amber-strong);
+}
+
+/* ── Amber range slider — transparent-amber fill over a gray track, solid
+   (opaque) thumb. `accent-color` alone can't give the fill its own opacity
+   independent of the thumb, so this restyles the WebKit track/thumb
+   directly. Caller sets --fill (0%-100%) inline per render from its value. */
+.praxiano-slider-amber {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  background: transparent;
+  cursor: pointer;
+}
+.praxiano-slider-amber::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    var(--ui-accent) var(--fill, 50%),
+    var(--border) var(--fill, 50%)
+  );
+}
+.praxiano-slider-amber::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: var(--text-amber);
+  border: none;
+  cursor: pointer;
+}
+
+/* Standard modal/panel row — use for any horizontal row of controls */
+.praxiano-row {
+  display: flex;
+  align-items: center;
+  height: var(--row-height);
+  padding: 0 var(--space-4);
+  gap: var(--space-3);
+}
+
+/* Standard label text — dim, uppercase, small — matches existing label pattern */
+.praxiano-label {
+  font-size: var(--text-xs);
+  color: var(--text-dimmest);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-family: var(--font-ui);
+}
+
+/* Standard button — consistent padding, radius, height across the app */
+.praxiano-button {
+  height: var(--button-height);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  border: none;
+  background: transparent;
+  color: var(--text-standard);
+  cursor: pointer;
+  transition: color 0.15s;
+}
+.praxiano-button:hover {
+  color: var(--text-amber);
+}
+.praxiano-button.active {
+  color: var(--text-amber);
+}
+
+/* Standard value/number display — var(--font-mono), consistent across BPM, bar counter, etc */
+.praxiano-value {
+  font-family: var(--font-mono);
+  font-size: var(--text-base);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+  }
+
+/* Warm theme overrides */
+.theme-warm {
+  --bg: #12100e;
+}
+.theme-warm body {
+  background: var(--bg);
+}
+
+body {
+  background: var(--bg);
+  color: var(--c-default);
+  font-family: var(--font-ui);
+  overflow: hidden;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+  /* ── Dark-background readability: light text optically bleeds/spreads more
+     than dark-on-light — slight extra tracking compensates. Applies app-wide. */
+  letter-spacing: 0.03rem;
+}
+
+/* ── Mixer Console — scrollable channel strip row ────────────────────────────
+   Thin dark scrollbar; auto-shows only when content overflows.               */
+.mixer-scroll::-webkit-scrollbar        { height: 4px }
+.mixer-scroll::-webkit-scrollbar-track  { background: transparent }
+.mixer-scroll::-webkit-scrollbar-thumb  { background: var(--border2); border-radius: 2px }
+.mixer-scroll::-webkit-scrollbar-thumb:hover { background: var(--text-dimmest) }
+
+/* ── Amber scrollbar — lists where the handle must stand out against the
+   dark box (Scales Explorer progressions list). */
+.amber-scroll::-webkit-scrollbar-thumb       { background: var(--accent-amber-bold); border-radius: 3px }
+.amber-scroll::-webkit-scrollbar-thumb:hover { background: var(--text-amber) }
+
+/* ── TopBar's left/right cluster overflow fallback (see TopBar.tsx's own
+   comments) — same "reachable via scroll, nothing hidden" guarantee as
+   .mixer-scroll above, but with the scrollbar itself invisible. That row's
+   floor is the same 900px window-minimum .mixer-scroll's floor is, so app
+   zoom (which shrinks the logical viewport the same way a narrow window
+   does) can cross it at an ordinary window size and zoom level — a visible
+   grey bar for what's normally only a few px of overflow read as a stray
+   rendering glitch, not a real scrollable-content affordance the way the
+   Mixer's own row (many tracks, routinely well past the fold) does. Scroll
+   still works via trackpad/Shift+wheel; only the bar itself is hidden. ──── */
+.topbar-scroll { scrollbar-width: none; }
+.topbar-scroll::-webkit-scrollbar { display: none; }
+
+/* Utility class: apply where a bold weight was previously used for standard
+   body/label text, to avoid bleeding on dark backgrounds. Reserve true Bold
+   (700) for large headings and amber emphasis numbers only. */
+.text-weight-adjusted {
+  font-weight: 500; /* Medium, instead of 700 Bold */
+  letter-spacing: 0.04rem;
+}
+
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #252535; border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: #353548; }
+
+/* Range slider — used for scrub and BPM */
+.scrub-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 3px;
+  border-radius: 2px;
+  background: #252535;
+  outline: none;
+  cursor: pointer;
+}
+.scrub-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--ui-accent-text);
+  cursor: pointer;
+  transition: transform 0.1s;
+  border: 2px solid #0f0f12;
+}
+.scrub-slider::-webkit-slider-thumb:hover { transform: scale(1.3); }
+.scrub-slider:disabled { opacity: 0.25; cursor: default; }
+
+/* Electron window drag regions */
+.app-drag-region { -webkit-app-region: drag; }
+.app-no-drag     { -webkit-app-region: no-drag; }
+body[data-header-clicks] .app-drag-region { -webkit-app-region: no-drag; }   /* a list is open: holdWindowDrag, ContextMenu.tsx */
+/* Anything floating can end up over the top bar (a tall window on a short
+   screen, or dragged up). Windows and Linux still treat the top bar beneath
+   as "move the window", even under a popup, so clicks there get swallowed.
+   Every popup, menu and dialog opts out here, so no new one can forget. */
+.praxiano-modal-glow,
+[role="dialog"], [role="menu"], [role="listbox"] { -webkit-app-region: no-drag; }
+
+/* Remove the default mouse-click focus ring, but keep a visible ring for
+   keyboard navigation (focus-visible) — amber accent, app-wide. */
+button:focus { outline: none; }
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--text-amber);
+  outline-offset: 2px;
+}
+
+/* Suppress default OS titlebar overlay button hover backgrounds */
+::-webkit-scrollbar-button { display: none; }
+.titlebar-button { background: transparent !important; }
+
+/* Loop nudge blink — pulses via filter so inline color styles are unaffected */
+@keyframes praxiano-loop-blink {
+  0%, 100% { filter: brightness(1); }
+  50%       { filter: brightness(0.3); }
+}
+.loop-nudge-blink { animation: praxiano-loop-blink 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .loop-nudge-blink { animation: none; }
+}
+
+/* Console Mixer header description marquee — only engages on hover, and only
+   for text wider than its available space (--marquee-distance is set by JS
+   per current layout); a description that already fits never animates. */
+@keyframes praxiano-marquee {
+  0%, 15%   { transform: translateX(0); }
+  85%, 100% { transform: translateX(var(--marquee-distance, 0)); }
+}
+.praxiano-marquee-track:hover .praxiano-marquee-text.is-overflowing {
+  animation: praxiano-marquee 6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .praxiano-marquee-track:hover .praxiano-marquee-text.is-overflowing { animation: none; }
+}
+
+/* Tap Tempo pad — brief pop on each tap (re-triggered via React key) */
+@keyframes praxiano-tap-pulse { from { transform: scale(1.18) } to { transform: scale(1) } }
+.praxiano-tap-pulse { animation: praxiano-tap-pulse 0.12s ease-out }
+
+/* Tempo warning — slow amber pulse (Settings → Tempo warnings) */
+@keyframes praxiano-warn-pulse { 0%, 100% { opacity: 1; transform: scale(1) } 50% { opacity: 0.35; transform: scale(0.75) } }
+.praxiano-warn-pulse { animation: praxiano-warn-pulse 1.6s ease-in-out infinite }
+@media (prefers-reduced-motion: reduce) { .praxiano-warn-pulse { animation: none } }
+
+/* Count-in — each beat number pops in (see CountInOverlay) */
+@keyframes praxiano-countin-pop { from { transform: scale(1.25); opacity: 0.2 } to { transform: scale(1); opacity: 0.85 } }
+.praxiano-countin-pop { animation: praxiano-countin-pop 0.15s ease-out }
+@media (prefers-reduced-motion: reduce) { .praxiano-countin-pop { animation: none } }
+/* practice mode: a key the song waits for, slowly coming and going (Keyboard.tsx WaitPulse) */
+@keyframes praxiano-wait-pulse { 0%, 100% { opacity: 0.25 } 50% { opacity: 0.9 } }
+.praxiano-wait-pulse { animation: praxiano-wait-pulse 1.2s ease-in-out infinite }
+@media (prefers-reduced-motion: reduce) { .praxiano-wait-pulse { animation: none; opacity: 0.7 } }
+/* practice mode: HOW IT WENT while there are words not read yet (PracticeTopBar) */
+@keyframes praxiano-soft-pulse { 0%, 100% { opacity: 1 } 50% { opacity: 0.35 } }
+.praxiano-soft-pulse { animation: praxiano-soft-pulse 2.4s ease-in-out infinite }
+@media (prefers-reduced-motion: reduce) { .praxiano-soft-pulse { animation: none } }
+/* the Library's folder box fades in over the piano roll (LibraryFolderBox) */
+@keyframes praxiano-folder-in { from { transform: translateX(-10px); opacity: 0 } to { transform: none; opacity: 1 } }
+@keyframes praxiano-folder-out { from { transform: none; opacity: 1 } to { transform: translateX(-10px); opacity: 0 } }
+.praxiano-folder-in { animation: praxiano-folder-in 0.18s ease-out }
+.praxiano-folder-out { animation: praxiano-folder-out 0.18s ease-in forwards }
+@media (prefers-reduced-motion: reduce) { .praxiano-folder-in, .praxiano-folder-out { animation: none } }
+
+[data-android-note] {
+  --key-finish: linear-gradient(90deg, #03112640, transparent 9%, #ffffff1a 24%, transparent 78%, #03112652), linear-gradient(180deg, #10264240, transparent 16%, #ffffff29 90%, #ffffff44 94%, #07132538 96%);
+}
+[data-android-note][data-black-key] {
+  --key-finish: linear-gradient(90deg, #03112640, transparent 9%, #ffffff1a 24%, transparent 78%, #03112652), linear-gradient(180deg, #0b162944, transparent 10%, #10162833 79%, #ffffff38 89%, #09132466 93%);
+}
+[data-android-note][data-touch-pressed] {
+  background-color: var(--pressed-key, var(--text-amber)) !important;
+  background-image: var(--key-finish) !important;
+}
+
+/* Keep device status and Practice at the right edge when secondary tools fold away. */
+.desktop-player-tools {
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  position: relative;
+}
+.desktop-player-secondary { display: flex; align-items: flex-end; }
+.desktop-player-overflow { display: none; }
+.desktop-player-overflow summary {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 5px;
+  list-style: none;
+  color: var(--text-default);
+  cursor: pointer;
+}
+.desktop-player-overflow summary:hover,
+.desktop-player-overflow[open] summary { background: var(--state-hover-bg); }
+@media (max-width: 1700px) {
+  .desktop-player-overflow { display: block; align-self: flex-end; }
+  .desktop-player-secondary { display: none; }
+  .desktop-player-overflow[open] + .desktop-player-secondary {
+    display: flex;
+    position: absolute;
+    inset-inline-end: 0;
+    top: 100%;
+    z-index: 50;
+    padding: 8px;
+    background: var(--bg-modal);
+    border: 1px solid var(--border2);
+    border-radius: 8px;
+    box-shadow: var(--elevation-popover);
+  }
+}
+
+.toolbar-label {
+  display: block;
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 400;
+  letter-spacing: .08em;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.toolbar-icon-action {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 42px;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-default);
+  cursor: pointer;
+}
+
+:is(.toolbar-icon-action, .android-transport-actions > button) > .toolbar-label {
+  line-height: 12px;
+  text-align: center;
+  flex: none;
+}
+:is(.toolbar-icon-action, .android-transport-actions > button) > svg,
+.toolbar-icon-action > span:first-child:has(> svg) {
+  height: 20px;
+  flex: none;
+}
+:is(.toolbar-icon-action, .android-transport-actions > button) > svg {
+  width: 20px;
+}
+.toolbar-icon-action > svg[data-midi-wordmark] {
+  width: auto;
+}
+
+.toolbar-icon-action:hover,
+.toolbar-icon-action[aria-pressed="true"],
+.toolbar-icon-action[aria-expanded="true"] { color: var(--text-amber); }
+.toolbar-icon-action:disabled { opacity: .35; cursor: default; }
+
+.toolbar-step-group {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  gap: 1px;
+}
+
+.practice-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 242px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 4px 16px;
+  box-sizing: border-box;
+}
+
+.practice-toolbar-left,
+.practice-toolbar-right,
+.practice-toolbar-right-scroll {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.practice-toolbar-left,
+.practice-toolbar-right-scroll { overflow-x: auto; }
+.practice-toolbar-right-scroll > :first-child { margin-inline-start: auto; }
+.practice-toolbar-right-scroll { gap: 3px; flex: 1 1 auto; }
+.practice-toolbar-right { gap: 4px; }
+
+.practice-toolbar-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.practice-toolbar-song {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--text-sm)/1.2 var(--font-ui);
+  color: var(--text-default);
+}
+
+.practice-toolbar-playback { display: grid; align-items: center; }
+.practice-transport-group { display: flex; align-items: center; }
+.practice-transport-group:first-child { justify-content: flex-end; }
+.practice-toolbar-time {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font: 11px/1 var(--font-mono);
+  color: var(--text-muted);
+}
+
+.toolbar-step { touch-action: none; }
+.toolbar-compact-endpoint .toolbar-label { max-width: 60px; }
+.practice-toolbar-song-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.toolbar-reset {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 18px;
+  padding: 0;
+  color: var(--text-amber);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+[data-idle-player] > :is(.ws-player-nav,.pf-bar,.android-transport) { display:none !important }
+.pf-info .pf-staff { width: 94px; height: clamp(44px, 9vh, 78px); flex: none; }
+.pf-info:has(.pf-staff) { height:auto; max-height:none; }

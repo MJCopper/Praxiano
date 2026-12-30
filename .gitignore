@@ -1,0 +1,194 @@
+node_modules/
+dist/
+dist-electron/
+out/
+release/
+# Personal MIDI libraries stay local. Keep only the three MIDI test fixtures in Git.
+*.[mM][iI][dD]
+*.[mM][iI][dD][iI]
+*.[kK][aA][rR]
+!/src/testFixtures/Demo/Mozart - Rondo Alla Turca.mid
+!/src/testFixtures/Demo/Scott Joplin - The Entertainer.mid
+!/src/testFixtures/Demo/Vivaldi - Summer (Presto).mid
+.env
+.env.local
+*.log
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+
+# Local AI assistants, instructions, prompts and session files
+AGENTS.md
+AGENTS.override.md
+AGENTS.local.md
+SKILL.md
+CLAUDE.md
+CLAUDE.local.md
+GEMINI.md
+QWEN.md
+.ai/
+.agent/
+.claude/
+.claude.json
+.agents/
+.codex/
+.gemini/
+.qwen/
+.cursor/
+.cursorrules
+.cursorignore
+.cursorindexingignore
+.windsurf/
+.windsurfrules
+.codeium/
+.cline/
+.clinerules
+.roo/
+.roorules*
+.aider*
+.opencode/
+opencode.json
+opencode.jsonc
+.kiro/
+.copilot/
+.github/copilot-instructions.md
+.github/instructions/
+.github/prompts/
+.github/chatmodes/
+.github/agents/
+.github/hooks/
+.github/skills/
+.continue/
+.vscode/
+.superpowers/
+.markdownlint.json
+skills-lock.json
+graphify-out/
+.graphifyignore
+.mcp/
+.mcp.json
+mcp_config.json
+*.prompt.md
+*.agent.md
+*.instructions.md
+
+# ── Internal/planning docs — repo stays clean for public visitors ───────────
+# Only docs describing the shipped app itself or how to build it are tracked
+# (ARCHITECTURE, SHORTCUTS, INSTALLATION, CHANGELOG, CONTRIBUTING). Everything
+# else here is local-only working material.
+docs/superpowers/
+docs/LR Hand rework/
+docs/CSS_FINAL_SCAN.md
+docs/CSS_TOKEN_CHEATSHEET.md
+docs/RESEARCH_alphatab-import.md
+docs/ROADMAP.md
+docs/Track Color System.md
+docs/UI_STRINGS_AUDIT.md
+docs/tree.txt
+docs/Weblate/
+docs/DESIGN_AUDIT_*.md
+docs/2026-08-01-practice-mode-plan.md
+docs/Final polish for public release/
+docs/FONT_SIZING_HANDOFF.md
+docs/PERFORMANCE_MODE_VFX_PLAN.md
+docs/NATIVE_CROSS_PLATFORM_PLAN.md
+docs/MAC_LINUX_RELEASE_MESSAGES.md
+docs/IDEA-*.md
+docs/SETTINGS_MAP.md
+docs/TOOLTIP_TOGGLE_BRIEF.md
+docs/PUBLIC_RELEASE_STRATEGY.md
+docs/DEBUG_TIMESTAMP.md
+docs/FEATURE_REQUESTS.md
+docs/MIDI settings/
+docs/Praxiano — Growth & Promotion Plan.md
+docs/Website/
+# Native audio latency prototype (measuring tool, not shipped)
+native/latency-prototype/
+native/phase0/
+
+# ── Impeccable design skill — internal planning artifacts, not shipped docs ──
+PRODUCT.md
+DESIGN.md
+.impeccable/
+
+# ── CDP dev-debug helper scripts — local testing tools, not shipped app code ─
+scripts/dev-debug/
+# Recording what Synthesia sends to lighted keyboards (docs/IDEA-lit-keys-synthesia-capture.md)
+scripts/lit-keys-capture/
+.worktrees/
+
+# ── Chord-detection library audit — dev tooling + generated reports ─────────
+scripts/chord-audit/
+scripts/hand-audit/
+scripts/arranger-audit/
+
+# ── Playwright MCP — local browser-testing artifacts, not shipped app code ──
+.playwright-mcp/
+docs/DESIGN-arp-pattern-mining.md
+
+# ── Reusable local tooling instructions (e.g. media-conversion recipes) —
+# not part of the shipped app or its docs ──────────────────────────────────
+docs/Tools/
+
+# ── docs/Images — working screenshots + SVG icon sources for the docs,
+# prepared locally, never committed (docs render fine without them) ────────
+docs/Images/
+
+# ── docs/Chords display — chord-detection testing CSVs (exported table vs.
+# hand-edited/annotated copy), local test material not shipped docs ────────
+docs/Chords display/
+
+# ── docs/Test Files — ground-truth chord-detection CSVs (before/after app
+# output vs. hand-verified correct chords) the user provides per song for
+# the algorithm-fixing workflow; local test material, not shipped docs ─────
+docs/Test Files/
+
+# ── docs/Chord Detection Status.md — internal working notes (current stage,
+# open items, gotchas, reverted attempts) for the ongoing chord-detection
+# effort; not a shipped doc ─────────────────────────────────────────────────
+docs/Chord Detection Status.md
+
+# ── docs/Chord Engine Dual-Mode Plan.md — internal technical reference (for
+# the assistant, across sessions) for the Safe/Progressive dual chord-
+# reading-engine initiative; not a shipped doc ──────────────────────────────
+docs/Chord Engine Dual-Mode Plan.md
+
+# ── public/images — website screenshots and reference shots, prepared here
+# but hosted on GitHub, not committed (this folder also ships inside the
+# packaged app, so it stays empty of heavy assets) ─────────────────────────
+public/images/
+
+# ── User manual — now lives on the website (GitHub/docs); the local copy
+# and its icons are kept here only as the source for the site ──────────────
+docs/HOW_TO_USE.md
+docs/how-to-use-icons/
+
+# Starmap feature plan: internal planning doc, local only
+docs/PLAN-starmap-view.md
+docs/nota.svg
+docs/COF1-01.svg
+docs/Starmap-01.svg
+docs/Starmap2-01.svg
+docs/Facethemusic-01.svg
+docs/update.md
+docs/Scales explorer rebuild.pdf
+# Rust build output
+native/*/target/
+native/target/
+# Built add-on + FluidSynth DLLs for dev runs (scripts/build-native.mjs)
+native/build/
+
+# PIG fingering dataset benchmark (dataset licensed for research use on this machine only; never tracked)
+scripts/pig-bench/
+scripts/hand-model/
+
+/dist-android/
+
+# Local design references and Apple signing/export files
+/DesignEG/
+*.p12
+*.p8
+*.mobileprovision
+*.provisionprofile
+*.xcarchive/
+*.ipa

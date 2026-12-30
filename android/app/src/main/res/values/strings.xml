@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Praxiano</string>
+    <string name="title_activity_main">Praxiano</string>
+    <string name="package_name">com.squarebow.praxiano</string>
+    <string name="custom_url_scheme">com.squarebow.praxiano</string>
+    <string name="midi_unavailable">MIDI is unavailable on this device.</string>
+    <string name="bt_title">Bluetooth MIDI</string>
+    <string name="bt_off">Turn on Bluetooth to connect a MIDI keyboard.</string>
+    <string name="bt_permission">Bluetooth permission is required to scan for MIDI keyboards.</string>
+    <string name="bt_searching">Searching for MIDI keyboards…</string>
+    <string name="bt_none">No MIDI keyboards found</string>
+    <string name="bt_choose">Choose a MIDI keyboard</string>
+</resources>

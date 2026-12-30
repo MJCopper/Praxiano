@@ -1,0 +1,107 @@
+.lesson-guide {
+  --guide-size: 36px;
+  min-width: 0;
+  padding: 6px 12px;
+  font: 13px/1.4 var(--font-ui);
+  color: var(--text-active);
+  overflow-wrap: anywhere;
+}
+.coach-options .lesson-guide {
+  padding: 0;
+}
+.lesson-guide :is(section, ol) {
+  display: grid;
+  gap: 4px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  margin: 0 0 8px;
+  list-style: none;
+}
+.lesson-guide :is(button, summary, select) {
+  min-height: var(--guide-size);
+  cursor: pointer;
+}
+.lesson-guide :is(section, li) button,
+.lesson-guide > button,
+.guide-options select {
+  width: 100%;
+  padding: 6px 9px;
+  box-sizing: border-box;
+  font: 600 13px/1.35 var(--font-ui);
+  text-align: left;
+  color: var(--text-active);
+  background: var(--bg-tile);
+  border: 1px solid var(--border2);
+  border-radius: 8px;
+}
+.lesson-guide :is(section, li) button:is(:hover, [aria-current='step'], [data-next='true'], .guide-resume) {
+  border-color: var(--accent-amber-strong);
+  background: var(--accent-amber-subtle);
+  color: var(--text-amber);
+}
+.lesson-guide li button,
+.guide-actions,
+.lesson-guide .guide-options label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.guide-actions {
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.lesson-guide .guide-actions button {
+  flex: 1 1 70px;
+  text-align: center;
+}
+.lesson-guide li button > span:first-child {
+  font-family: var(--font-mono);
+  min-width: 18px;
+  text-align: center;
+  color: var(--text-amber);
+}
+.lesson-guide small,
+.lesson-guide p {
+  display: block;
+  font: 400 12px/1.4 var(--font-ui);
+  color: var(--text-default);
+  margin: 3px 0;
+}
+.lesson-guide summary,
+.guide-heading {
+  font-weight: 600;
+  color: var(--text-amber);
+  align-content: center;
+}
+.guide-heading {
+  margin: 6px 0;
+}
+.lesson-guide details {
+  border-top: 1px solid var(--border2);
+  padding: 4px 0;
+}
+.lesson-guide .guide-options label {
+  min-height: var(--guide-size);
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.lesson-guide .guide-options select {
+  flex: 1 1 155px;
+  min-width: 0;
+  max-width: 100%;
+}
+.guide-options input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--text-amber);
+}
+.lesson-guide :focus-visible {
+  outline: 2px solid var(--text-amber);
+  outline-offset: 1px;
+}
+@media (pointer: coarse) {
+  .lesson-guide {
+    --guide-size: 48px;
+  }
+}
