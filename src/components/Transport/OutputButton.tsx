@@ -27,7 +27,7 @@ export function OutputButton({ compact = false }: { compact?: boolean }) {
     available = externalConnected
   } else if (engine === 'native') {
     available = nativePhase === 'running' && Boolean(nativeName)
-    endpoint = available ? nativeName! : t`Native output unavailable`
+    endpoint = available ? nativeName! : t`Low latency output unavailable`
   } else if (engine === 'gm' && gmOutput && gmPresent) {
     endpoint = gmOutput
   }

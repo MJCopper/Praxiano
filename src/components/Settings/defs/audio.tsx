@@ -71,13 +71,14 @@ function SoundEngineControl() {
   const vstMode = useMidiSettings(s => s.vstMode)
   const audioEngine = useStore((s) => s.audioEngine)
   const selected = outputLabel(audioEngine, vstMode)
-  const studio = useSoundfontState(s => s.samplesStatus)
+  const driver = useStore(s => s.soundfontDriver)
+  const status = useSoundfontState(s => s.samplesStatus)
   const button = (engine: typeof audioEngine, click: () => void, vst = false) => {
     const name = outputLabel(engine, vst)
-    return <button type="button" aria-pressed={selected === name} disabled={studio === 'loading'}
+    return <button type="button" aria-pressed={selected === name} disabled={status === 'loading'}
       onClick={() => {
         if (selected !== name) click()
-        else if (engine === 'samples' && studio === 'error') void startSamples()
+        else if (audioEngine === 'samples' && status === 'error') void startSamples()
       }}>{name}</button>
   }
   return <div className="audio-engines" role="group" aria-label={t`Audio output`}>
@@ -85,8 +86,10 @@ function SoundEngineControl() {
       if (useStore.getState().audioEngine === 'native') await stopNative()
       useStore.getState().setAudioEngine('gm')
     })}
-    {button('samples', chooseSamplesFromQuick)}
-    {NATIVE_AVAILABLE && button('native', () => useStore.getState().setAudioEngine('native'))}
+    {button('samples', () => {
+      if (NATIVE_AVAILABLE && driver === 'native') useStore.getState().setAudioEngine('native')
+      else chooseSamplesFromQuick()
+    })}
     {button('external', () => selectExternal(false))}
     {NATIVE_AVAILABLE && window.electronAPI?.vst && button('external', () => selectExternal(true), true)}
   </div>
@@ -216,7 +219,7 @@ function SoundEngineGlance() {
   if (audioEngine === 'external' && vstMode) return null
   if (audioEngine === 'external') return <ExternalOutputControl />
   if (audioEngine === 'native') {
-    if (phase === 'failed') return <HelpText>{t`Native engine unavailable:`} {error}</HelpText>
+    if (phase === 'failed') return <HelpText>{t`Low latency driver unavailable:`} {error}</HelpText>
     if (phase !== 'running' || !native) return <InfoRow label={t`Sound card`}>{t`starting…`}</InfoRow>
     if (native.mode === 'none') return <InfoRow label={t`Sound card`}>{t`waiting for a sound card…`}</InfoRow>
     return (
@@ -248,56 +251,58 @@ function SoundEngineDescription() {
   if (audioEngine === 'external' && vstMode) return <>{t`Play a VST3 instrument hosted by Praxiano.`}</>
   if (audioEngine === 'external') return <>{t`Send notes to a MIDI device or another app. Select the same port as its MIDI input.`}</>
   if (audioEngine === 'gm') return <>{t`Use Praxiano’s lightweight built-in synthesizer or the General MIDI device selected in MIDI Keyboard.`}</>
-  if (audioEngine === 'native') return <>{t`Play directly through your Windows audio device with low latency. Native uses the sound set selected in Studio.`}</>
   return <>{t`Play sampled instruments through your system audio output.`}</>
 }
 
-// Native's Low latency mode: Shared (default) or Exclusive. A keyboard plugged in
-// switches to Exclusive by itself unless that's turned off (MIDI Keyboard ›
-// Sound & Latency); a choice made here holds until the next keyboard change.
-function LowLatencyButtons() {
-  const exclusive = useMidiSettings((s) => s.nativeExclusive)
-  return (
-    <>
-      <div style={{ marginTop: 12, marginBottom: 7, fontSize: 'var(--text-xs)', color: 'var(--text-default)', fontWeight: 500, letterSpacing: '0.02em', textTransform: 'uppercase' }}>{t`Low latency mode`}</div>
-      <ButtonRow>
-        <OptionBtn active={!exclusive} onClick={() => setLowLatency(false)}>{t`Shared`}</OptionBtn>
-        <OptionBtn active={exclusive} onClick={() => setLowLatency(true)}>{t`Exclusive`}</OptionBtn>
-      </ButtonRow>
-    </>
-  )
-}
-function LowLatencyMode() {
-  const exclusive = useMidiSettings((s) => s.nativeExclusive)
-  const autoLow = useMidiSettings((s) => s.autoLowLatency)
-  return (
-    <>
-      <LowLatencyButtons />
-      <HelpText>{exclusive
-        ? t`Praxiano talks to your sound card directly, past Windows' mixer: the shortest delay from key to sound. Recommended when the delay between pressing a key and hearing it feels uncomfortable.`
-        : t`Praxiano shares the sound card with everything else, so you still hear YouTube, video calls and other apps alongside it. Windows adds its usual delay between key and sound.`}</HelpText>
-      {exclusive && <div style={{ marginTop: 6, fontSize: 'var(--text-xs)', color: 'var(--text-amber)', lineHeight: 1.5, fontFamily: 'var(--font-ui)' }}>{t`Praxiano takes over the whole sound card: other apps stay silent while Praxiano is open.`}</div>}
-      {autoLow && <HelpText>{t`Switches to Exclusive by itself when you plug in a keyboard — change that under MIDI Keyboard › Sound & Latency.`}</HelpText>}
-    </>
-  )
+function SoundFontDriver() {
+  const standard = useStore(s => s.audioEngine === 'samples')
+  const exclusive = useMidiSettings(s => s.nativeExclusive)
+  const auto = useMidiSettings(s => s.autoLowLatency)
+  const loading = useSoundfontState(s => s.samplesStatus === 'loading')
+  const [switching, setSwitching] = useState(false)
+  const busy = switching || loading
+  async function chooseStandard() {
+    setSwitching(true)
+    try {
+      if (!(await startSamples()) && useStore.getState().audioEngine === 'native') useStore.getState().setAudioEngine('samples')
+    } finally {
+      setSwitching(false)
+    }
+  }
+  function lowLatency(on: boolean) {
+    setLowLatency(on)
+    if (standard) useStore.getState().setAudioEngine('native')
+  }
+  return <>
+    <div className="soundfont-driver-label">{t`Audio driver`}</div>
+    <div className="audio-engines soundfont-drivers" role="group" aria-label={t`Audio driver`}>
+      <button type="button" disabled={busy} aria-pressed={standard} onClick={() => { if (!standard) void chooseStandard() }}>{t`Standard`}</button>
+      <button type="button" disabled={busy} aria-pressed={!standard && !exclusive} onClick={() => lowLatency(false)}>{t`Low Latency (Shared)`}</button>
+      <button type="button" disabled={busy} aria-pressed={!standard && exclusive} onClick={() => lowLatency(true)}>{t`Low Latency (Exclusive)`}</button>
+    </div>
+    <HelpText>{standard ? t`Use system audio with optional extra outputs.` : exclusive
+      ? t`For the shortest delay, Praxiano requests exclusive access to the device. Other apps may be silent.`
+      : t`Play with reduced delay while other apps use the same device.`}</HelpText>
+    {!standard && auto && <HelpText>{t`Connecting a MIDI keyboard selects Exclusive. Disconnecting the last one selects Shared. Change this in MIDI Keyboard › Sound & Latency.`}</HelpText>}
+  </>
 }
 
-// Window only: loading progress, then Low latency mode (Native)
 function SoundEngineExtra() {
   const audioEngine = useStore((s) => s.audioEngine)
   return (
     <>
+      {NATIVE_AVAILABLE && (audioEngine === 'samples' || audioEngine === 'native') && <SoundFontDriver />}
       <div className="audio-status"><SoundEngineGlance /></div>
       <SoundEngineLoading />
       {audioEngine === 'samples' && 'setSinkId' in HTMLMediaElement.prototype && navigator.mediaDevices && <StudioMirror />}
-      {audioEngine === 'native' && <LowLatencyMode />}
     </>
   )
 }
 function SoundEngineLoading() {
   const samplesStatus = useSoundfontState((s) => s.samplesStatus)
   const samplesProgress = useSoundfontState((s) => s.samplesProgress)
-  if (samplesStatus === 'error') return <HelpText>{t`Studio could not load. Select Studio to retry.`}</HelpText>
+  const engine = useStore(s => s.audioEngine)
+  if (samplesStatus === 'error') return engine === 'native' || engine === 'external' ? null : <HelpText>{t`SoundFont could not load. Select SoundFont to retry.`}</HelpText>
   if (samplesStatus !== 'loading') return null
   return (
     <div style={{ marginTop: 7 }}>
@@ -341,7 +346,7 @@ export const AUDIO_DEFS: SettingDef[] = [
   { id: 'vstInstrument', icon: AudioWaveform, kind: 'choice', Control: ExternalOutputControl, useVisible: useVstSelected },
   { id: 'soundEngine', icon: Volume2, kind: 'choice', layout: 'controlFirst', Description: SoundEngineDescription,
     Control: SoundEngineControl, Extra: SoundEngineExtra },
-  { id: 'soundFonts', icon: AudioWaveform, kind: 'choice', Control: SoundFontsControl, useVisible: () => useStore(s => s.audioEngine === 'samples') },
+  { id: 'soundFonts', icon: AudioWaveform, kind: 'choice', Control: SoundFontsControl, useVisible: () => useStore(s => s.audioEngine === 'samples' || s.audioEngine === 'native') },
   {
     id: 'autoLevel', icon: Gauge, kind: 'switch',
     Control: () => { const v = useStore(s => s.autoLevelOnLoad); return <Switch value={v} onChange={useStore.getState().setAutoLevelOnLoad} label={t`Auto-Level on Load`} /> },

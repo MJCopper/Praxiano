@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict'
+import { DatabaseSync } from 'node:sqlite'
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { practiceDatabase } from './practiceDatabase'
+import { historySchema, type SqlRow } from '../src/practice/historySql'
+import { midiLibrarySchema } from '../src/practice/midiLibrarySql'
+import { mobileMidiLibrary } from '../src/platform/android/midiLibrary'
+
+export async function runMidiLibraryTest() {
+  const root = await mkdtemp(join(tmpdir(), 'praxiano-midi-'))
+  const source = join(root, 'songs'), data = join(root, 'data')
+  const song = join(source, 'A.mid'), renamed = join(source, 'New', 'B.mid')
+  const bytes = Buffer.from('4d546864000000060000000101e04d54726b0000000400ff2f00', 'hex')
+  const history = { v: 1, sessions: [{ id: 1, notes: 2, takes: [] }] }
+  let store = practiceDatabase(data)
+  try {
+    await mkdir(source)
+    await writeFile(song, bytes)
+    const lib = store.library
+    lib.initialize(source, true)
+    store.save(song, history)
+    const empty = join(source, 'Empty.mid')
+    await writeFile(empty, '')
+    assert.equal((await lib.importFolder(source, true)).failed, 1)
+    assert.ok(lib.needsImport())
+    await rm(empty)
+    await lib.importFolder(source, true)
+    assert.ok(!lib.needsImport())
+    assert.equal(lib.files().length, 1)
+    assert.equal(lib.write(song, bytes), song)
+    const other = Buffer.from(bytes)
+    other[13] = 128
+    assert.equal(lib.write(song, other), join(source, 'A (2).mid'))
+    assert.throws(() => lib.write(join(root, 'outside.mid'), bytes))
+    const external = join(root, 'outside.mid')
+    await writeFile(external, bytes)
+    const imported = await lib.importFile(external)
+    assert.equal(imported, join(source, 'outside.mid'))
+    await rm(external)
+    assert.deepEqual(lib.read(imported), bytes)
+    const copy = lib.write(join(source, 'copy.mid'), bytes)
+    const inspect = new DatabaseSync(join(data, 'history.sqlite'), { readOnly: true })
+    try {
+      assert.equal(inspect.prepare("SELECT count(*) AS n FROM midi_blobs WHERE typeof(content)='blob'").get()?.n, 2)
+      lib.remove(copy)
+      lib.move([{ oldPath: song, newPath: renamed }])
+      assert.deepEqual(lib.names(join(source, 'New')), ['B.mid'])
+      const moved = join(source, 'Moved', 'B.mid')
+      lib.move([{ oldPath: renamed, newPath: moved }], join(source, 'New'), join(source, 'Moved'))
+      assert.ok(!lib.folderExists(join(source, 'New')))
+      assert.deepEqual(await readFile(song), bytes)
+      await rename(source, join(root, 'offline'))
+      store.close()
+      store = practiceDatabase(data)
+      assert.equal(store.library.initialize(root, false), source)
+      assert.deepEqual(store.library.read(moved), bytes)
+      assert.deepEqual(store.load(moved), history)
+      const out = join(root, 'export')
+      await store.library.exportFolder(source, out)
+      assert.deepEqual(await readFile(join(out, 'Moved', 'B.mid')), bytes)
+      await assert.rejects(store.library.exportFolder(source, out))
+      assert.equal(inspect.prepare('PRAGMA integrity_check').get()?.integrity_check, 'ok')
+    } finally { inspect.close() }
+  } finally {
+    store.close()
+    await rm(root, { recursive: true, force: true })
+  }
+
+  const db = new DatabaseSync(':memory:')
+  try {
+    for (const q of [...historySchema, ...midiLibrarySchema]) db.prepare(q.sql).run(...q.args)
+    const mobile = mobileMidiLibrary(async q => db.prepare(q.sql).all(...q.args).map(row =>
+      Object.fromEntries(Object.entries(row).map(([key,v]) =>
+        [key, v instanceof Uint8Array ? Buffer.from(v).toString('base64') : v])) as SqlRow),
+    async commands => {
+      db.exec('BEGIN')
+      try {
+        for (const q of commands) db.prepare(q.sql).run(...q.args.map((v,i) =>
+          q.blobIndex === i ? Buffer.from(String(v), 'base64') : v))
+        db.exec('COMMIT')
+      } catch (error) { db.exec('ROLLBACK'); throw error }
+    })
+    const path = '/Library/A.mid', dest = '/Library/B.mid'
+    const large = Buffer.concat([bytes, Buffer.alloc(2100001, 255)]).toString('base64')
+    await mobile.save(path, large)
+    assert.ok((await mobile.save(path, large)).existing)
+    const alt = await mobile.save(path, bytes.toString('base64'))
+    assert.equal(alt.path, '/Library/A (2).mid')
+    await mobile.move(path, dest)
+    await mobile.remove(alt.path)
+    assert.equal(await mobile.read(dest), large)
+    assert.equal(await mobile.read(path), null)
+    assert.equal(db.prepare('SELECT count(*) AS n FROM midi_blobs').get()?.n, 1)
+  } finally { db.close() }
+  return 0
+}

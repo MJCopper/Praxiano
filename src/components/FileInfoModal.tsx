@@ -122,6 +122,7 @@ export default function FileInfoModal({ filePath, fileName, onClose, onRenamed, 
   const chooseVersion = async () => {
     const picked = await window.electronAPI.openMidiFile()
     if (!picked) return
+    if (picked.filePath) void useStore.getState().notifyLibrarySaved(picked.filePath)
     const me = await thisSong()
     const v = me ? compare(me, base64ToBytes(picked.base64), picked.fileName) : null
     if (v) onCopyBars(currentPath, { bytes: v.bytes, name: v.name })
@@ -545,7 +546,7 @@ export default function FileInfoModal({ filePath, fileName, onClose, onRenamed, 
                 onMouseEnter={e => { e.currentTarget.style.color = 'var(--text-amber)'; e.currentTarget.style.borderColor = 'var(--accent-amber-strong)' }}
                 onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-muted)'; e.currentTarget.style.borderColor = 'var(--border2)' }}
               >
-                <FolderOpen size={13} /> {t`Show in folder`}
+                <FolderOpen size={13} /> {t`Export a copy…`}
               </button>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, marginTop: 8 }}>

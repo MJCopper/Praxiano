@@ -10,7 +10,7 @@ import type { LibraryFile } from '../src/types'
 // unreadable directories are. ─────────────────────────────────────────────
 const LIBRARY_EXT = /\.(mid|midi|kar|musicxml|xml|mxl|gp|gp3|gp4|gp5|gpx|cap)$/i
 
-export async function scanMidiFolder(folderPath: string): Promise<LibraryFile[]> {
+export async function scanMidiFolder(folderPath: string, inaccessible?: (dir: string) => void): Promise<LibraryFile[]> {
   // Traverse in directory order so an alias and its real path are still listed
   // once under the first path reached. Await disk I/O without blocking Electron.
   const visited = new Set<string>()
@@ -22,7 +22,7 @@ export async function scanMidiFolder(folderPath: string): Promise<LibraryFile[]>
       if (visited.has(real)) return
       visited.add(real)
       entries = await readdir(dir, { withFileTypes: true })
-    } catch { return }
+    } catch { inaccessible?.(dir); return }
 
     for (const entry of entries) {
       const path = join(dir, entry.name)

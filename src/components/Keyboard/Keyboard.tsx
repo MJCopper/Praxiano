@@ -13,7 +13,7 @@ import { detectChord, detectChordWithInversion, inversionForKnownChord, formatIn
 import { buildKeyLayoutView } from '../../utils/keyLayout'
 import { InfoStrip } from '../Workspace/MusicalInfo'
 import { useLayoutChoice, usePianoLayout } from '../Workspace/pianoLayout'
-import { freePlayColor, freePlayHue } from '../../utils/freePlayColor'
+import { BLACK_KEY_HUE, ORANGE_BLACK_KEY_HUE, freePlayColor, freePlayHue } from '../../utils/freePlayColor'
 import { startKeyView, targetRange, foldRange, foldIntoRange, keyHeightFor, labelScaleFor } from '../../utils/keyView'
 import { notesSoundingAt } from '../../utils/midiParser'
 import type { SoundingNote } from '../../utils/midiParser'
@@ -29,11 +29,20 @@ import { mergeKeyLights } from '../../utils/keyboardLights'
 import { lockChord } from '../../utils/lockChord'
 import { t } from '../../utils/i18n'
 import { useKeyFingers } from '../../practice/keyFingers'
+import { DEFAULT_HAND_RH } from '../../utils/handPalette'
+import { WHITE_KEY_BLUE } from '../PianoRoll/waterfallColor'
 import { useWaitPulse } from '../../practice/practiceLights'
 import { devClickKey } from '../../practice/devPlay'
 
+const whiteKeyBlue = '#' + WHITE_KEY_BLUE.toString(16)
 const HAND_LH = 'var(--hand-lh)'
 const HAND_RH = 'var(--hand-rh)'
+
+function blackKeyLight(colour: string) {
+  if (colour === HAND_LH) return `hsl(${ORANGE_BLACK_KEY_HUE} 95% 62%)`
+  if (colour === HAND_RH) return `hsl(${BLACK_KEY_HUE} 95% 62%)`
+  return colour
+}
 const GLISSANDO_COLOR = 'var(--text-amber)'
 
 const CHORD_MIN_NOTES = 3
@@ -90,6 +99,8 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
   useEffect(() => { startKeyView() }, [])
   const activeKeys = useStore((s) => s.activeKeys)
   const activeKeyColors = useStore((s) => s.activeKeyColors)
+  const defaultBlue = useStore(s => s.handColorRH.toUpperCase() === DEFAULT_HAND_RH)
+  const whiteKeyLight = (colour: string) => defaultBlue && colour === HAND_RH ? whiteKeyBlue : colour
   const keyEffects = useStore(s => s.hitEffectsEnabled)
   const { info } = useLayoutChoice()
   const focused = usePianoLayout(s => s.focus)
@@ -539,6 +550,12 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
   }, [allActiveKeysRaw, foldedFrom])
 
   const freePlay = !midi && !practicing
+  // Preview and Wait cues can colour a key before it has actually sounded.
+  const keyGlow = (pitch: number) => {
+    if (!keyEffects) return false
+    const source = foldedFrom.get(pitch) ?? pitch
+    return practicing ? heldColors.has(source) : heldKeys.has(source) || activeKeys.has(source)
+  }
   const getColor = (midi: number): string | null => {
     if (!allActiveKeys.has(midi)) return null
     const from = foldedFrom.get(midi)
@@ -983,6 +1000,7 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
             if (!ratio || ratio.x >= 1 || ratio.x + ratio.width <= 0) return null
             const pulse = heldColors.has(k.midi) ? undefined : waitPulse.get(k.midi)
             const color = pulse ? null : getColor(k.midi)
+            const glowing = !!color && keyGlow(k.midi)
             const keyWidth = keyboardWidth * ratio.width
             const colorHand = showHandLetters && !keyFingers.has(k.midi) && keyWidth >= 12 ? getColorHand(color) : null
             const locked = lockedKeys.has(k.midi)
@@ -1006,7 +1024,8 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
                 // that key indefinitely — see docs/superpowers/specs
                 // (2026-08-20) for the real repro. ─────────────────────────
                 data-android-note={k.midi}
-                onMouseDown={e => { if (isAndroidApp || usesLiveScreenKeys(practicing)) return; e.preventDefault(); isMouseDown.current = true; handleKeyClick(k.midi) }}
+                data-key-glow={glowing || undefined}
+                onMouseDown={e => { if (isAndroidApp || !e.shiftKey || usesLiveScreenKeys(practicing)) return; e.preventDefault(); isMouseDown.current = true; handleKeyClick(k.midi) }}
                 onMouseEnter={() => { if (isMouseDown.current && !usesLiveScreenKeys(practicing)) handleKeyClick(k.midi, true) }}
                 tabIndex={0}
                 role="button"
@@ -1027,16 +1046,16 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
                 }}
                 onBlur={() => playFocusedKey(k.midi, false)}
                 style={{
-                  position: 'absolute', top: 0, bottom: 0, left: `${ratio.x * 100}%`, width: `${ratio.width * 100}%`,
+                  position: 'absolute', top: 0, bottom: 0, zIndex: pulse ? 1 : undefined, left: `${ratio.x * 100}%`, width: `${ratio.width * 100}%`,
                   touchAction: 'none', boxSizing: 'border-box', display: 'flex', flexDirection: 'column',
                   justifyContent: 'flex-end', alignItems: 'center', paddingBottom: 4, cursor: 'pointer',
-                  ['--pressed-key' as string]: color ?? (freePlay ? freePlayColor(freePlayHue(k.midi, keyView)) : undefined),
+                  ['--pressed-key' as string]: color ? whiteKeyLight(color) : (freePlay ? freePlayColor(freePlayHue(k.midi, keyView)) : undefined),
                   background: color ? 'var(--key-finish) var(--pressed-key)' : 'linear-gradient(180deg, #abb3bf 0%, #e4e9f0 10%, #fafbff 72%, #fff 94%, #b0bac9 96%, #798292 100%)',
                   borderRadius: '0 0 3px 3px',
                   borderRight: !color ? '1px solid var(--key-white-border)' : allActiveKeys.has(whiteKeys[i + 1]?.midi) ? '1px solid var(--key-active-border)' : '1px solid transparent',
                   borderLeft: color && allActiveKeys.has(whiteKeys[i - 1]?.midi) ? '1px solid var(--key-active-border)' : 'none',
-                  boxShadow: color && keyEffects
-                    ? `inset 1px 0 #ffffff45, inset -1px 0 #06132a30, 0 0 ${locked ? 10 : 7}px 1px color-mix(in srgb, ${color} ${locked ? 55 : 35}%, transparent)`
+                  boxShadow: glowing ? 'var(--played-key-shadow)' : color && keyEffects && locked && !practicing
+                    ? `inset 1px 0 #ffffff45, inset -1px 0 #06132a30, 0 0 10px 1px color-mix(in srgb, ${color} 55%, transparent)`
                     : 'inset 1px 0 1px #ffffff99, inset -2px 0 3px #17223530, inset 0 3px 5px #10142640',
                   transition: 'none',
                   minWidth: 0,
@@ -1074,7 +1093,7 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
                     {label}
                   </span>
                 )}
-                {pulse && <WaitPulse colour={pulse} />}
+                {pulse && <WaitPulse colour={whiteKeyLight(pulse)} />}
                 {keyFingers.has(k.midi) && <FingerCircle finger={keyFingers.get(k.midi)!} black={false} scale={Math.min(labelScale, Math.max(0.6, (keyWidth - 4) / 18))} suggested={keyFingersSuggested.has(k.midi)} />}
               </div>
             )
@@ -1091,6 +1110,7 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
             const widthPct = ratio.width * 100
             const pulse = heldColors.has(k.midi) ? undefined : waitPulse.get(k.midi)
             const color = pulse ? null : getColor(k.midi)
+            const glowing = !!color && keyGlow(k.midi)
             const keyWidth = keyboardWidth * ratio.width
             const colorHand = showHandLetters && !keyFingers.has(k.midi) && keyWidth >= 12 ? getColorHand(color) : null
             const locked = lockedKeys.has(k.midi)
@@ -1111,7 +1131,8 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
                 // (2026-08-20) for the real repro. ─────────────────────────
                 data-black-key=""
                 data-android-note={k.midi}
-                onMouseDown={e => { if (isAndroidApp || usesLiveScreenKeys(practicing)) return; e.preventDefault(); isMouseDown.current = true; handleKeyClick(k.midi) }}
+                data-key-glow={glowing || undefined}
+                onMouseDown={e => { if (isAndroidApp || !e.shiftKey || usesLiveScreenKeys(practicing)) return; e.preventDefault(); isMouseDown.current = true; handleKeyClick(k.midi) }}
                 onMouseEnter={() => { if (isMouseDown.current && !usesLiveScreenKeys(practicing)) handleKeyClick(k.midi, true) }}
                 tabIndex={0}
                 role="button"
@@ -1134,6 +1155,7 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
                 style={{
                   position: 'absolute', top: 0, cursor: 'pointer', pointerEvents: 'auto', touchAction: 'none',
                   left: `${leftPct}%`, width: `${widthPct}%`, height: '65%',
+                  ['--glow-color' as string]: glowing && color ? blackKeyLight(color) : undefined,
                   ['--pressed-key' as string]: color ?? (freePlay ? freePlayColor(freePlayHue(k.midi, keyView)) : undefined),
                   background: color ? 'var(--key-finish) var(--pressed-key)' : 'linear-gradient(180deg, #080b10 0%, #252a34 8%, #0c1017 75%, #343b47 90%, #596271 91%, #11151c 95%, #030506 100%)',
                   borderRadius: '0 0 4px 4px',
@@ -1148,8 +1170,8 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
                   borderRight:  color ? '1px solid var(--key-black-active-border)' : '1px solid var(--bg-modal-header)',
                   borderBottom: color ? '1px solid var(--key-black-active-border)' : '1px solid var(--bg-modal-header)',
                   borderTop: 'none',
-                  boxShadow: color && keyEffects
-                    ? `inset 1px 0 #ffffff50, inset -1px 0 #06132a50, 0 0 ${locked ? 9 : 6}px 1px color-mix(in srgb, ${color} ${locked ? 55 : 40}%, transparent)`
+                  boxShadow: glowing ? 'var(--played-key-shadow)' : color && keyEffects && locked && !practicing
+                    ? `inset 1px 0 #ffffff50, inset -1px 0 #06132a50, 0 0 9px 1px color-mix(in srgb, ${color} 55%, transparent)`
                     : 'inset 1px 0 1px #ffffff52, inset -2px 0 2px #000b, 1px 4px 4px #02061099',
                   transition: 'none',
                   zIndex: 2,
@@ -1174,7 +1196,7 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
                     {colorHand}
                   </span>
                 )}
-                {pulse && <WaitPulse colour={pulse} />}
+                {pulse && <WaitPulse colour={blackKeyLight(pulse)} />}
                 {keyFingers.has(k.midi) && <FingerCircle finger={keyFingers.get(k.midi)!} black scale={Math.min(labelScale, Math.max(0.6, (keyWidth - 4) / 15))} suggested={keyFingersSuggested.has(k.midi)} />}
                 {shortcut && <ComputerKeyLabel shortcut={shortcut} />}
                 {!shortcut && keyWidth >= 17 * labelScale && color && showNoteNamesOnKeyboard && noteNaming !== 'hidden' && (
@@ -1211,9 +1233,7 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
 // ── A key the song waits for: its note's colour on the roll, slowly coming and
 // going (all the notes of a chord together), until you play it (practice mode)
 function WaitPulse({ colour }: { colour: string }) {
-  return <span aria-hidden className="praxiano-wait-pulse" style={{
-    position: 'absolute', inset: 0, borderRadius: 'inherit', pointerEvents: 'none', background: colour,
-  }} />
+  return <span aria-hidden className="praxiano-wait-pulse" style={{ color: colour }} />
 }
 
 function ComputerKeyLabel({ shortcut }: { shortcut: string }) {

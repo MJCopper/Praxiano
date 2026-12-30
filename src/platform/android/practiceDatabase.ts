@@ -1,7 +1,9 @@
+import { mobileMidiLibrary } from './midiLibrary'
+import { midiLibrarySchema } from '../../practice/midiLibrarySql'
 import {migrateCatalogue,catalogSchema,courseYear,catalogue,type Request as CatalogRequest} from '../../practice/catalogSql'
 import { registerPlugin } from '@capacitor/core'
 import {
-  sheetWrites, readSheet, trainingWrite, dashboardQueries, dashboardRows, type TrainingAttempt, type TimedCheckpoint, checkpointWrites, readCheckpoints, unpackCheckpoints, historySchema, statement, indexSongs, moveIndexedSong, saveSongHistory, planSongHistory,
+  sheetWrites, readSheet, trainingWrite, dashboardQueries, dashboardRows, type TrainingAttempt, type TimedCheckpoint, checkpointWrites, readCheckpoints, unpackCheckpoints, historySchema, statement, indexSongs, saveSongHistory, planSongHistory,
   readSongHistory, unpackHistory, forgetSongHistory, type SqlStatement, type SqlRow,
 } from '../../practice/historySql'
 
@@ -27,7 +29,7 @@ export function androidPracticeDatabase(legacy: () => { path: string; data: unkn
   }
   function initialize() {
     return ready ??= (async () => {
-      await sqlite.batch({ statements: [...historySchema, ...librarySchema,...catalogSchema] })
+      await sqlite.batch({ statements: [...historySchema, ...librarySchema, ...catalogSchema, ...midiLibrarySchema] })
       const applied = new Set((await sqlite.query(statement('SELECT name FROM migrations'))).rows.map(row => row.name))
       async function migrate(marker: string, commands: () => SqlStatement[]) {
         if (applied.has(marker)) return
@@ -65,8 +67,19 @@ export function androidPracticeDatabase(legacy: () => { path: string; data: unkn
     return recentHistory?.path === path ? recentHistory.rows : query(readSongHistory(path, path))
   }
 
+  const library = mobileMidiLibrary(query, batch)
   return {
     initialize,
+    legacySongsImported: async () => (await query(statement("SELECT name FROM migrations WHERE name='ios-midi-v1'"))).length > 0,
+    markLegacySongsImported: () => batch([statement("INSERT OR IGNORE INTO migrations VALUES ('ios-midi-v1')")]),
+    songs: library.files,
+    songInfo: library.info,
+    readSong: library.read,
+    importSong: (path: string, data: string, modified?: number) => mutate(() => library.save(path, data, modified)),
+    deleteSong: (path: string) => mutate(async () => {
+      recentHistory = undefined
+      await library.remove(path)
+    }),
     async index(songs: readonly { path: string; name: string }[]) {
       // Each statement remains within SQLite's bind limit. Group several per
       // bridge call and transaction when scanning large libraries.
@@ -123,7 +136,7 @@ export function androidPracticeDatabase(legacy: () => { path: string; data: unkn
     move(from: string, to: string) {
       return mutate(() => {
         if (recentHistory?.path === from || recentHistory?.path === to) recentHistory = undefined
-        return batch(moveIndexedSong(from, to, from, to))
+        return library.move(from, to)
       })
     },
   }

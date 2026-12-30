@@ -90,7 +90,7 @@ export function PianoVideo() {
       try {
         if (audio) {
           setRunning(true)
-          setStatus(t`Rendering Studio audio…`)
+          setStatus(t`Rendering SoundFont audio…`)
           if (!encode) context = new AudioContext()
           cleanup.current = () => {
             cancelled = true
@@ -467,7 +467,7 @@ export function PianoVideo() {
         <div className="training-row">
           <label>
             <input type="checkbox" checked={audio} onChange={() => setAudio(!audio)} />
-            {t`Studio audio on export`}
+            {t`SoundFont audio on export`}
           </label>
           <select aria-label={t`Theme`} value={theme} onChange={(e) => setTheme(+e.target.value)}>
             {[t`Midnight`, t`Orchid`, t`Cartoon`, t`Forest`].map((name, i) => (
@@ -557,7 +557,7 @@ export function PianoVideo() {
           )}
           <label>
             <input type="checkbox" checked={pulse} disabled={!audio} onChange={() => setPulse(!pulse)} />
-            {t`Pulse background with Studio audio during export`}
+            {t`Pulse background with SoundFont audio during export`}
           </label>
           <input
             placeholder={t`Video title`}

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { create } from 'zustand'
-import { useStore } from '../store'
+import { audioPrefsRestored, useStore } from '../store'
 import type { SoundfontId, SoundfontInfo } from '../types'
-import { initSamplesEngine, loadSelectedSoundfont } from './useSamplesEngine'
+import { initSamplesEngine } from './useSamplesEngine'
 import { measuredOutputLatencySec } from '../audio/engine'
 import { stopNative, useNativeAudio } from '../audio/nativeClient'
 import { t } from '../utils/i18n'
@@ -71,7 +71,6 @@ export function refreshSoundfonts() {
 }
 export async function selectSoundfont(id: SoundfontId) {
   useStore.getState().setSelectedSoundfont(id)
-  if (useStore.getState().audioEngine === 'samples') loadSelectedSoundfont(id).catch(() => {})
 }
 export async function downloadSoundfont(id: SoundfontId) {
   setSf({ error: null })
@@ -106,13 +105,18 @@ export function useSoundfontService() {
     })
     return () => window.electronAPI.offSoundfontProgress()
   }, [])
-  // Saved engine is Samples → load it at launch (unchanged behaviour)
+  // Wait for saved output preferences before loading the default bank.
   useEffect(() => {
-    if (audioEngine !== 'samples' || useSoundfontState.getState().samplesStatus !== 'idle') return
-    setSf({ samplesStatus: 'loading', samplesProgress: 0 })
-    initSamplesEngine((p) => setSf({ samplesProgress: p }))
-      .then(() => { setSf({ samplesStatus: 'ready' }); useStore.getState().setSamplesIntroduced(true) })
-      .catch(() => setSf({ samplesStatus: 'error' }))
+    if (audioEngine !== 'samples') return
+    let cancelled = false
+    void audioPrefsRestored.then(() => {
+      if (cancelled || useStore.getState().audioEngine !== 'samples' || useSoundfontState.getState().samplesStatus !== 'idle') return
+      setSf({ samplesStatus: 'loading', samplesProgress: 0 })
+      return initSamplesEngine((p) => setSf({ samplesProgress: p }))
+        .then(() => { setSf({ samplesStatus: 'ready' }); useStore.getState().setSamplesIntroduced(true) })
+        .catch(() => setSf({ samplesStatus: 'error' }))
+    })
+    return () => { cancelled = true }
   }, [audioEngine])
 }
 

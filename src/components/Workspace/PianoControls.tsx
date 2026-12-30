@@ -1,3 +1,4 @@
+import { FreePlayButton } from './FreePlayButton'
 import { PianoMenu } from '../Keyboard/KeyboardControls'
 import PraxianoLogo from '../PraxianoLogo'
 import { useEffect, useState } from 'react'
@@ -104,6 +105,7 @@ export function PianoBar({ chordSlotRef }: { chordSlotRef: (node: HTMLDivElement
       </span>
       {practice && <CoachSlot />}
       <strong title={midi?.fileName}>{midi?.fileName || (practice ? t`Practice` : t`Free play`)}</strong>
+      <FreePlayButton />
       {!practice && !focus && <div className="pf-chord" ref={chordSlotRef} />}
       {!practice && !focus && <PianoMenu />}
       {usable && (

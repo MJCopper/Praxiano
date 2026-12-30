@@ -1,6 +1,7 @@
 package com.squarebow.praxiano;
 
 import android.content.Context;
+import android.util.Base64;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 
@@ -45,6 +46,10 @@ public class PraxianoPracticeDbPlugin extends Plugin {
                     JSONArray values = command.getJSONArray("args");
                     Object[] args = new Object[values.length()];
                     for (int j = 0; j < args.length; j++) args[j] = values.isNull(j) ? null : values.get(j);
+                    if (command.has("blobIndex")) {
+                        int index = command.getInt("blobIndex");
+                        args[index] = Base64.decode(values.getString(index), Base64.DEFAULT);
+                    }
                     db.execSQL(sql, args);
                 }
                 db.setTransactionSuccessful();
@@ -74,6 +79,7 @@ public class PraxianoPracticeDbPlugin extends Plugin {
                     for (int i = 0; i < columns.length; i++) {
                         String name = columns[i];
                         switch (cursor.getType(i)) {
+                            case Cursor.FIELD_TYPE_BLOB: row.put(name, Base64.encodeToString(cursor.getBlob(i), Base64.NO_WRAP)); break;
                             case Cursor.FIELD_TYPE_NULL: row.put(name, JSONObject.NULL); break;
                             case Cursor.FIELD_TYPE_INTEGER: row.put(name, cursor.getLong(i)); break;
                             case Cursor.FIELD_TYPE_FLOAT: row.put(name, cursor.getDouble(i)); break;

@@ -124,8 +124,8 @@ export default function ExportAudioDialog({ path, name, onClose }: { path: strin
         : kind === 'silent' ? t`The export came out silent — check the master volume and the muted parts.`
         : kind === 'quiet' ? t`The export was far too quiet to be worth a file — turn the volume up, or unmute some parts, and try again.`
         : kind === 'soundset' ? t`That sound set isn't installed any more — choose another one.`
-        : sound === 'native' ? t`Something went wrong while exporting. Try again, or choose Studio.`
-        : t`Something went wrong while exporting. Try again, or choose Native.`
+        : sound === 'native' ? t`Something went wrong while exporting. Try again, or choose Standard.`
+        : t`Something went wrong while exporting. Try again, or choose FluidSynth.`
       setPhase({ k: 'error', message })
     }
   }
@@ -168,8 +168,8 @@ export default function ExportAudioDialog({ path, name, onClose }: { path: strin
 
           <div style={label}>{t`Sound to play it with`}</div>
           <div style={{ display: 'grid', gridTemplateColumns: NATIVE_AVAILABLE ? 'repeat(2, minmax(0, 1fr))' : 'minmax(0, 1fr)', gap: 2, marginBottom: 6 }}>
-            <Radio name="sound" active={sound === 'studio'} title={t`Studio`} onPick={() => setSound('studio')}>{t`As Studio plays it.`}</Radio>
-            {NATIVE_AVAILABLE && <Radio name="sound" active={sound === 'native'} title={t`Native`} onPick={() => setSound('native')}>{t`As Native plays it.`}</Radio>}
+            <Radio name="sound" active={sound === 'studio'} title={t`Standard`} onPick={() => setSound('studio')}>{t`Use the Standard SoundFont renderer.`}</Radio>
+            {NATIVE_AVAILABLE && <Radio name="sound" active={sound === 'native'} title={t`FluidSynth`} onPick={() => setSound('native')}>{t`Use the SoundFont renderer from the low latency drivers.`}</Radio>}
           </div>
           <SettingsDropdown value={soundfont} onChange={setSoundfont} options={sets.map(sf => ({ value: sf.id, label: sf.name }))} />
 

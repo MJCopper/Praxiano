@@ -14,9 +14,11 @@ for (const [index, hand] of ['LH', 'RH'].entries()) {
   const track = exercise.addTrack()
   track.name = 'Piano ' + hand
   track.channel = index
-  for (let i = 0; i < 32; i++)
-    for (const degree of [0, 4, 7])
-      track.addNote({ midi: 48 + index * 12 + degree, time: i * 0.25, duration: 0.21 })
+  // Include sustained notes in previews to expose shading along the full bar.
+  const sustained = process.env.PRAXIANO_PREVIEW
+  for (let i = 0; i < 32; i += sustained && i >= 8 ? 8 : 1)
+    for (const degree of sustained ? [0, 3, 7] : [0, 4, 7])
+      track.addNote({ midi: 48 + index * 12 + degree, time: i * 0.25, duration: sustained && i >= 8 ? 1.96 : 0.21 })
 }
 const code = `
 import '/src/index.css'
@@ -25,10 +27,12 @@ import {createRoot} from 'react-dom/client'
 const android = location.hash === '#android'
 if (android) {document.documentElement.classList.add('praxiano-android');await import('/src/platform/android/android.css')}
 window.electronAPI=new Proxy({
-nativeSoundfontPaths:async()=>[],
+nativeSoundfontPaths:async id=>[id],
 connectNativeAudio:async()=>{
  const {port1,port2}=new MessageChannel()
  port1.onmessage=({data})=>{
+  if(data.t==='start')window.testBank=data.soundfonts[0]
+  if(data.t==='call'&&data.m==='setExclusive')window.testExclusive=data.a[0]
   if(data.t==='start')port1.postMessage({t:'started',status:{deviceName:'Test Windows Audio',mode:'shared',rate:48000,bufferFrames:256}})
   if(data.t==='stop')port1.postMessage({t:'stopped'})
  }
@@ -75,14 +79,38 @@ window.checkWaitScroll=async()=>{
  if(keys.length<2)throw Error('Expected a chord, got '+keys)
  const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve))
  await frame();await frame()
+ const cues=[...document.querySelectorAll('.praxiano-wait-pulse')]
+ if(!cues.length || cues.some(el=>{
+   const style=getComputedStyle(el)
+   return style.pointerEvents!=='none'||style.boxShadow==='none'||!style.backgroundImage.includes('radial-gradient')
+ }))throw Error('Missing Wait cue glow or glow intercepts input')
+ if(window.capturePulse){
+   const animations=cues.flatMap(el=>el.getAnimations())
+   for(const animation of animations){animation.pause();animation.currentTime=750}
+   await frame()
+   await window.capturePulse()
+   for(const animation of animations)animation.play()
+ }
  const top=()=>document.querySelector('[data-loop-end]')?.getBoundingClientRect().top
  const first=top()
  if(!Number.isFinite(first))throw Error('Missing loop marker')
+ const spawn=HitEffectsRenderer.prototype.spawn
+ let sustained=0
+ HitEffectsRenderer.prototype.spawn=function(...args){
+   if(args[6]===true)sustained++
+   return spawn.apply(this,args)
+ }
  press(61)
  for(const key of keys.slice(0,-1))playTouchNote(key,true)
  await frame();await frame()
+ await new Promise(resolve=>setTimeout(resolve,420))
+ if(!sustained)throw Error('No sustained strike while holding a partial Wait chord')
  if(window.captureHeld)await window.captureHeld()
  for(const key of keys.slice(0,-1))playTouchNote(key,false)
+ const atRelease=sustained
+ await new Promise(resolve=>setTimeout(resolve,250))
+ HitEffectsRenderer.prototype.spawn=spawn
+ if(sustained!==atRelease)throw Error('Sustained strikes continued after release')
  await frame();await frame()
  if(useWaiting.getState().at!==wait.at||top()!==first)throw Error('Wrong key or partial chord advanced the roll')
  const start=performance.now()
@@ -442,11 +470,20 @@ try {
               first = Math.min(first, y)
               last = y
             }
-          return { first, last, height: el.height }
+          let bodyStart = first, bodyEnd = last
+          while (bodyStart <= last && column[bodyStart * 4 + 3] < 240) bodyStart++
+          while (bodyEnd >= first && column[bodyEnd * 4 + 3] < 240) bodyEnd--
+          return { first, last, bodyStart, bodyEnd, edgeAlpha: column[first * 4 + 3], height: el.height, above: bodyStart - first, below: last - bodyEnd }
         })
       const held = await pixels()
+      if (held.first > 0 && (held.above < 12 || held.edgeAlpha > 5)) throw Error('Abrupt halo edge ' + JSON.stringify(held))
       const glow = await key.evaluate((el) => {
         const style = getComputedStyle(el)
+        const light = getComputedStyle(el, '::before')
+        if (!light.backgroundImage.includes('radial-gradient') || light.pointerEvents !== 'none')
+          throw Error('Missing key glow or glow intercepts input')
+        if (style.boxShadow.split('inset').at(-1).split('rgb').length < 3)
+          throw Error('Missing outer key halo')
         const [red, , blue] = style.backgroundColor.match(/\d+/g).map(Number)
         if (blue <= red || !style.backgroundImage.includes('linear-gradient'))
           throw Error('Missing Free Play key colour or shading')
@@ -457,6 +494,7 @@ try {
       await page.evaluate(() => window.store.setState({ hitEffectsEnabled: false }))
       await page.locator('.free-play[data-glow=false]').waitFor()
       await page.waitForTimeout(100)
+      if (await key.evaluate(el => el.hasAttribute('data-key-glow'))) throw Error('Glow remained with effects off')
       if (glow === 'none' || glow === (await key.evaluate((el) => getComputedStyle(el).boxShadow)))
         throw Error('Free Play key glow did not respond to the effects switch')
       if ((await pixels()).last < held.height - 3) throw Error('Disabling glow hid free play notes')
@@ -480,11 +518,18 @@ try {
       await page.waitForFunction(() => !window.store.getState().midiHeldKeys.size)
       await page.waitForTimeout(300)
       const released = await pixels()
-      if (released.last >= held.last || released.first >= held.first)
+      if (released.below < 3) throw Error('Glow missing below released note')
+      // Track the solid bar even when its fading light still touches the keyboard.
+      if (released.bodyEnd >= held.bodyEnd || (held.bodyStart > 0 && released.bodyStart >= held.bodyStart))
         throw Error('Note did not rise after release')
       await page.locator('canvas.free-play-trails[data-playing]').waitFor({ state: 'detached' })
       await page.evaluate(() => window.store.setState({ midiHeldKeys: new Set([60]) }))
       await page.locator('canvas.free-play-trails[data-playing]').waitFor()
+      await page.evaluate(() => window.store.setState({ midiHeldKeys: new Set() }))
+      await page.waitForTimeout(300)
+      const tap = await pixels()
+      if (tap.above < 3 || tap.below < 3) throw Error('Short note lost its glow ' + JSON.stringify(tap))
+      await page.evaluate(() => window.store.setState({ midiHeldKeys: new Set([60]) }))
       const prompt = page.locator('.free-play-prompt button')
       await prompt.focus()
       await page.waitForFunction(() => {
@@ -844,22 +889,40 @@ try {
     await page.evaluate(() => window.testStudio())
     await openGroup('audio')
     const output = page.locator('[data-tour=audio-output]').first()
-    for (const label of android ? ['Basic','Studio','MIDI','Basic'] : ['Basic','Studio','Native','MIDI','Basic']) {
+    for (const label of ['Basic','SoundFont','MIDI','Basic']) {
       const engine = setting('soundEngine').getByRole('button',{name:label,exact:true})
       await engine.click()
       await setting('soundEngine').getByRole('button',{name:label,exact:true,pressed:true}).waitFor()
       if (await setting('vstInstrument').count()) throw Error('Unexpected VST3 card in ' + label)
-      if (await setting('soundFonts').count() !== Number(!android && label === 'Studio')) throw Error('SoundFont visibility in ' + label)
+      if (await setting('soundFonts').count() !== Number(!android && label === 'SoundFont')) throw Error('SoundFont visibility in ' + label)
       if (!android && (await output.textContent()).trim() !== label) throw Error('Toolbar label ' + label)
-      if (label === 'Native') await setting('soundEngine').getByText('Low latency mode', {exact:true}).waitFor()
-      if (label === 'Studio' && !android) {
+      const driver = setting('soundEngine').getByRole('group',{name:'Audio driver'})
+      if (await driver.count() !== Number(!android && label === 'SoundFont')) throw Error('Unexpected driver visibility')
+      if (label === 'SoundFont' && !android) {
         await setting('soundFonts').getByRole('button',{name:/Import SoundFont/}).waitFor()
         const volume = setting('soundEngine').getByRole('slider',{name:'Primary output'})
         await volume.press('ArrowLeft')
         if ((await volume.inputValue()) !== '99') throw Error('Primary output level')
+        const choose = async name => {
+          await driver.getByRole('button',{name,exact:true}).click()
+          await driver.getByRole('button',{name,exact:true,pressed:true}).waitFor()
+          if ((await output.textContent()).trim() !== 'SoundFont') throw Error('Driver changed toolbar label')
+        }
+        await choose('Low Latency (Shared)')
+        await page.waitForFunction(()=>window.testBank==='generaluser-gs')
+        await setting('soundFonts').getByRole('button',{name:/^Long imported/}).click()
+        await page.waitForFunction(()=>window.testBank==='test.sf2')
+        await choose('Low Latency (Exclusive)')
+        await page.waitForFunction(()=>window.testExclusive===true)
+        await setting('soundEngine').getByRole('button',{name:'Basic',exact:true}).click()
+        await engine.click()
+        await driver.getByRole('button',{name:'Low Latency (Exclusive)',pressed:true}).waitFor()
+        await choose('Standard')
+        await setting('soundFonts').getByRole('button',{name:/^Long imported/,pressed:true}).waitFor()
+        await setting('soundFonts').getByRole('button',{name:/GeneralUser GS/}).click()
       }
       await checkSettings('Audio ' + label)
-      if (process.env.PRAXIANO_PREVIEW && label === 'Studio') await page.screenshot({path:tmp+'/'+(android?'phone':'desktop')+'-studio.png'})
+      if (process.env.PRAXIANO_PREVIEW && label === 'SoundFont') await page.screenshot({path:tmp+'/'+(android?'phone':'desktop')+'-studio.png'})
     }
     await closeSettings()
     const previous = await page.evaluate(() => window.store.getState().keyboardSize)
@@ -884,6 +947,16 @@ try {
     }
     await page.evaluate(() => window.showTestSong())
     await page.waitForTimeout(350)
+    if (!android) {
+      const key = await page.locator('[data-android-note="60"]').first().boundingBox()
+      await page.mouse.move(key.x + key.width / 2, key.y + key.height * 0.85)
+      await page.mouse.down()
+      await page.waitForTimeout(620)
+      if (!(await page.evaluate(() => window.store.getState().midiHeldKeys.has(60))))
+        throw Error('Mouse note stopped before release')
+      await page.mouse.up()
+      await page.waitForFunction(() => !window.store.getState().midiHeldKeys.has(60))
+    }
     const capture = async (name) => {
       if (process.env.PRAXIANO_PREVIEW)
         await page.screenshot({ path: tmp + '/' + (android ? 'phone' : 'desktop') + '-' + name + '.png' })
@@ -1018,9 +1091,18 @@ try {
         throw Error('Controls changed Wait')
     }
     await page.evaluate(() => window.store.setState({ hitEffectsEnabled: true, hitEffectPattern: 'neonMist' }))
-    if (process.env.PRAXIANO_PREVIEW) await page.exposeFunction('captureHeld', () => capture('held-chord'))
+    if (process.env.PRAXIANO_PREVIEW) {
+      await page.exposeFunction('capturePulse', () => capture('pulse'))
+      await page.exposeFunction('captureHeld', () => capture('held-chord'))
+    }
     console.log('Wait waterfall positions', await page.evaluate(() => window.checkWaitScroll()))
-    await page.evaluate(() => window.endTestPractice())
+    const freePlay = page.getByRole('button', { name: 'Free Play', exact: true })
+    if (await freePlay.count()) throw Error('Free Play visible during Practice')
+    await page.evaluate(() => { window.endTestPractice(); window.store.getState().resetBpm() })
+    await freePlay.click({ timeout: 5000 })
+    await page.locator('canvas.free-play-trails').waitFor({ timeout: 5000 })
+    if (await freePlay.count() || await page.evaluate(() => !!window.store.getState().midi))
+      throw Error('Free Play did not close the current song')
     if (errors.length) throw Error(errors.join('\n'))
     console.log(android ? 'Android shell passed' : 'Desktop shell passed')
     await page.close()

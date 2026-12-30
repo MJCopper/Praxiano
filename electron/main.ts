@@ -15,9 +15,9 @@ import { join, basename, dirname, extname, resolve } from 'path'
 import { execFile, spawn } from 'child_process'
 import { tmpdir } from 'os'
 import { createHash } from 'crypto'
-import { constants, readFileSync, writeFileSync, existsSync, readdirSync, createWriteStream, statSync } from 'fs'
+import { readFileSync, existsSync, readdirSync, createWriteStream, statSync } from 'fs'
 import { readPrefsFile } from './prefsFile'
-import { mkdir, access, copyFile, readdir, rename, rmdir, writeFile, readFile, stat, lstat, rm, cp } from 'fs/promises'
+import { mkdir, access, copyFile, readdir, rmdir, writeFile, readFile, stat, lstat, rm, cp } from 'fs/promises'
 import { resetSettings, SONG_KEYS, libraryParts, PART_FILES } from '../src/utils/resetPrefs'
 import { Midi } from '@tonejs/midi'
 import { Chord, Note } from 'tonal'
@@ -30,12 +30,10 @@ import { addReadings, allReadings, forgetReadings, type StoredReadings } from '.
 import { buildHandExportHint, withHandSuffix, nameHandFromSuffix, parseHandMapMeta, handsToRestore, RESTORED_CONFIDENCE, setHandsUnchecked } from '../src/utils/handMetadata'
 import { getGMGroup } from '../src/utils/gmInstruments'
 import { exportsDir, nextFreeName, safeExportBaseName } from './exportName'
-import { scanMidiFolder, listFolderNames } from './libraryScan'
 import { arrangedIn, originalCandidates, originalPlaces } from '../src/practice/arrangedMark'
 import { midiBytes, readMidi } from '../src/utils/midiBytes'
 import { fileFromArgs } from './openWith'
 import { practiceDatabase } from './practiceDatabase'
-import { findMovedSongs, pruneRecords } from './movedSongs'
 import { fileHasLyrics } from '../src/utils/lyricsCheck'
 import { KEYBOARD_GROUPS } from '../src/utils/keyboardGroups'
 import { nextPraxianoVersion, stripPraxianoSuffix, isPraxianoVersionBase } from '../src/utils/praxianoVersioning'
@@ -148,11 +146,11 @@ async function removeBundledDemos(libraryRoot: string): Promise<void> {
 // ── Resolve (and auto-create) the Praxiano output subfolder for a given source file ──
 // If the source is already inside an Praxiano/ subfolder, step up to its parent so
 // output always lands in a single Praxiano/ level — never Praxiano/Praxiano/.
-async function getPraxianoOutputDir(sourceFilePath: string): Promise<string> {
+function getPraxianoOutputDir(sourceFilePath: string): string {
   const sourceDir = dirname(sourceFilePath)
   const baseDir   = basename(sourceDir).toLowerCase() === 'praxiano' ? dirname(sourceDir) : sourceDir
   const praxianoDir  = join(baseDir, 'Praxiano')
-  await mkdir(praxianoDir, { recursive: true })
+  library().folder(praxianoDir)
   return praxianoDir
 }
 
@@ -174,7 +172,7 @@ function nextAvailablePraxianoPath(praxianoDir: string, rawBase: string): string
   const versionRe = new RegExp(`^${escaped}_PRAXIANO_v(\\d+)\\.mid$`, 'i')
   let existingMax = 0
   try {
-    for (const name of readdirSync(praxianoDir)) {
+    for (const name of libraryNames(praxianoDir)) {
       const m = name.match(versionRe)
       if (m) existingMax = Math.max(existingMax, parseInt(m[1], 10))
     }
@@ -187,8 +185,8 @@ function nextAvailablePraxianoPath(praxianoDir: string, rawBase: string): string
 // a change to the music → the next free _PRAXIANO_vN; anything else → the same
 // edit file, when the song open is already one of Praxiano's versions. The
 // original is never overwritten. ────────────────────────────────────────────
-async function saveOutputPath(sourcePath: string, newVersion: boolean): Promise<string> {
-  const praxianoDir = await getPraxianoOutputDir(sourcePath)
+function saveOutputPath(sourcePath: string, newVersion: boolean): string {
+  const praxianoDir = getPraxianoOutputDir(sourcePath)
   const rawBase  = basename(sourcePath).replace(/\.midi?$/i, '')
   const same = (a: string) => resolve(a).toLowerCase()   // either slash, any case (resolve also drops a trailing slash)
   const inPraxianoDir = same(dirname(sourcePath)) === same(praxianoDir)
@@ -307,7 +305,7 @@ ipcMain.handle('prefs:get', (_e, keys?: unknown) => practice().prefs(prefKeys(ke
 // first time: the library folder
 function dialogDir(kind: string): string | undefined {
   const dirs = practice().pref('dialogDirs') as Record<string, string> | undefined
-  return dirs?.[kind] ?? practice().pref('libraryFolder') as string | undefined
+  return dirs?.[kind]
 }
 function rememberDialogDir(kind: string, dir: string) {
   savePrefs({ dialogDirs: { ...practice().pref('dialogDirs') as Record<string, string> | undefined, [kind]: dir } })
@@ -354,12 +352,12 @@ ipcMain.handle('reset:library', async (e, asked: unknown) => {
   const backup = join(dir, 'Reset backups', stamp)
   try {
     await mkdir(backup, { recursive: true })
-    await findingLibraryMoves
     const database = practice()
     await database.backup(join(backup, 'history.sqlite'))
     const files = ['praxiano-prefs.json', ...parts.flatMap(p => PART_FILES[p]).filter(file => file !== 'practice')]
     for (const f of files) if (existsSync(join(dir, f))) await cp(join(dir, f), join(backup, f), { recursive: true })
     database.clearLibrary(parts)
+    if (parts.includes('folder')) savePrefs({ libraryFolder: library().root() })
     if (parts.includes('folder')) { forgetReadings(); handReadsLoaded = false }
   } catch (err) { console.error('[Praxiano] reset:library failed:', err); resetting = false; return false }
   reloadAfterReset(BrowserWindow.fromWebContents(e.sender))
@@ -515,12 +513,6 @@ function appendFileLogEvent(filePath: string, event: FileLogEvent) {
   try { practice().appendFileLog(filePath, event) }
   catch (error) { console.error('[Praxiano] Could not save file event:', error) }
 }
-function remapFileLog(pairs: { oldPath: string; newPath: string }[]) {
-  if (!pairs.length) return
-  try { practice().remap(pairs) }
-  catch (error) { console.error('[Praxiano] Could not remap song records:', error) }
-}
-
 // ── Embedded history meta-events — text format is
 // "PRAXIANO_HISTORY:<timestamp>:<type>:<summary>". summary is free text (may
 // itself contain colons, e.g. quoted filenames), so parsing splits on the
@@ -586,6 +578,12 @@ function practice() {
     })(),
   })
 }
+function library() { return practice().library }
+function libraryNames(dir: string) {
+  return library().names(dir)
+}
+function songBytes(path: string) { return library().read(path) }
+
 // a new version of a song carries on its practice history (practiceHistory.ts carry)
 function carryPracticeHistory(from: string | undefined, to: string): void {
   if (from) try { practice().carry(from, to) } catch {}
@@ -614,7 +612,8 @@ ipcMain.handle('sheet:bytes',async (_e,path:string,link?:string)=>{
   } else {
     const root=practice().pref('libraryFolder')
     if (typeof root!=='string'||!root||!(/\.(mid|midi|kar)$/i.test(path))) return null
-    const folder=await realpath(dirname(path))
+    const folder=await realpath(dirname(path)).catch(() => null)
+    if (!folder) return null
     const rel=relative(await realpath(root),folder)
     if (rel.startsWith('..')||isAbsolute(rel)) return null
     const names=(await readdir(folder,{withFileTypes:true})).filter(entry=>entry.isFile()).map(entry=>entry.name)
@@ -653,7 +652,7 @@ ipcMain.handle('fileinfo:getLog', async (_e, filePath: string) => {
   let sidecar: FileLogEvent[] = []
   try { sidecar = practice().fileLog(filePath) } catch {}
   let embedded: FileLogEvent[] = []
-  try { embedded = parseHistoryFromMidi(new Midi(readFileSync(filePath))) } catch {}
+  try { embedded = parseHistoryFromMidi(new Midi(songBytes(filePath))) } catch {}
   return [...embedded, ...sidecar].sort((a, b) => a.timestamp - b.timestamp)
 })
 ipcMain.handle('fileinfo:logEvent', async (_e, filePath: string, type: string, summary: string) => {
@@ -668,13 +667,13 @@ ipcMain.handle('fileinfo:listVersions', async (_e, filePath: string) => {
     const dir = dirname(filePath)
     const strippedTarget = stripPraxianoSuffix(basename(filePath).replace(/\.midi?$/i, ''))
     const versions: { name: string; path: string; version: number; mtime: number }[] = []
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (!entry.isFile() || !/\.midi?$/i.test(entry.name)) continue
-      const base = entry.name.replace(/\.midi?$/i, '')
+    for (const name of libraryNames(dir)) {
+      if (!/\.midi?$/i.test(name)) continue
+      const base = name.replace(/\.midi?$/i, '')
       if (stripPraxianoSuffix(base) !== strippedTarget) continue
       const m = base.match(/_PRAXIANO_v(\d+)$/i)
-      const entryPath = join(dir, entry.name)
-      versions.push({ name: entry.name, path: entryPath, version: m ? parseInt(m[1], 10) : 0, mtime: statSync(entryPath).mtimeMs })
+      const entryPath = join(dir, name)
+      versions.push({ name, path: entryPath, version: m ? parseInt(m[1], 10) : 0, mtime: library().info(entryPath)!.mtime })
     }
     return versions.sort((a, b) => a.version - b.version)
   } catch {
@@ -683,8 +682,7 @@ ipcMain.handle('fileinfo:listVersions', async (_e, filePath: string) => {
 })
 // ── Returns path to userData/Demo/ if demo files were installed, else null ───
 ipcMain.handle('app:getDemoFolder', async () => {
-  const demoPath = join(app.getPath('userData'), 'Demo')
-  return existsSync(demoPath) ? demoPath : null
+  return null
 })
 
 // ── Licenses window: the copies that ship with the app (extraResources) ──────
@@ -700,8 +698,23 @@ ipcMain.handle('app:readLicenses', () => {
 
 // ── Open MIDI file ─────────────────────────────────────────────────────────
 ipcMain.handle('shell:openExternal', (_e, url: string) => shell.openExternal(url))
-ipcMain.handle('shell:openFolder', (_e, folderPath: string) => shell.openPath(folderPath))
-ipcMain.handle('shell:showItemInFolder', (_e, filePath: string) => shell.showItemInFolder(filePath))
+ipcMain.handle('shell:openFolder', async (_e, folderPath: string) => {
+  const choice = await openDialog({ title: t`Export library to folder`, properties: ['openDirectory', 'createDirectory'] })
+  if (choice.canceled || !choice.filePaths[0]) return
+  const dest = join(choice.filePaths[0], 'Praxiano Library ' + Date.now())
+  try {
+    await library().exportFolder(resolve(folderPath), dest)
+    await shell.openPath(dest)
+  } catch (error) { dialog.showErrorBox(t`Export failed`, String(error)) }
+})
+ipcMain.handle('shell:showItemInFolder', async (_e, path: string) => {
+  if (!library().info(path)) return shell.showItemInFolder(path)
+  const choice = await saveDialog({ title: t`Export a copy`, defaultPath: basename(path) })
+  if (!choice.canceled && choice.filePath) {
+    try { await writeFile(choice.filePath, songBytes(path), { flag: 'wx' }) }
+    catch (error) { dialog.showErrorBox(t`Choose a new file name`, String(error)) }
+  }
+})
 
 // ── Downloadable extra soundfonts (Samples engine) ────────────────────────────
 // Both are MIT-licensed GM soundfonts — safe to redistribute. Never bundled at
@@ -752,10 +765,7 @@ function nativeDir() {
 }
 // FluidSynth reads files itself, so the bundled set must be a real file —
 // unpacked from the asar in the packaged app
-installOfflineVideo(() => {
-  const folder = practice().pref('libraryFolder')
-  return typeof folder === 'string' ? folder : null
-})
+installOfflineVideo(() => null)
 installRecognition()
 installVstHost(join(nativeDir(), 'praxiano-vst.exe'))
 function bundledSoundfontPath() {
@@ -931,32 +941,33 @@ ipcMain.handle('dialog:openMidi', async () => {
   if (result.canceled || !result.filePaths[0]) return null
   const filePath = result.filePaths[0]
   rememberDialogDir('midi', dirname(filePath))
-  const fileName = filePath.split(/[\\/]/).pop() ?? filePath
-  return { fileName, filePath, base64: readFileSync(filePath).toString('base64') }
+  const path = await library().importFile(filePath)
+  return { fileName: basename(path), filePath: path, base64: songBytes(path).toString('base64') }
 })
 
-// ── Library folder ─────────────────────────────────────────────────────────
-ipcMain.handle('dialog:openFolder', async () => {
-  const result = await openDialog({
-    // createDirectory: macOS only offers New Folder when asked; Windows always does.
-    // message: a macOS sheet shows no title
-    title: t`Select MIDI Library Folder`, message: t`Select MIDI Library Folder`, defaultPath: practice().pref('libraryFolder') as string | undefined, properties: ['openDirectory', 'createDirectory'],
-  })
-  if (result.canceled || !result.filePaths[0]) return null
-  const folderPath = result.filePaths[0]
-  savePrefs({ libraryFolder: folderPath })
-  await removeBundledDemos(folderPath).catch(error => console.error('[Praxiano] Demo cleanup failed:', error))
-  return folderPath
-})
-ipcMain.handle('fs:scanMidiFolder', async (_e, folderPath: string) => {
-  const songs = await scanMidiFolder(folderPath)
+async function importDirectory(path: string, legacy = false) {
   try {
-    for (let i = 0; i < songs.length && !resetting; i += 500) {
-      if (i !== 0) await new Promise<void>(resolve => setImmediate(resolve))
-      if (!resetting) practice().index(songs.slice(i, i + 500))
-    }
-  } catch (error) { console.error('[Praxiano] Could not index practice songs:', error) }
-  return songs
+    const { total, failed, inaccessible } = await library().importFolder(path, legacy)
+    if (failed || inaccessible || !total) await dialog.showMessageBox({
+      type: 'warning', message: inaccessible ? t`Some folders could not be read.` : failed ? t`Some files could not be imported.` : t`No supported songs found.`,
+      detail: t`Imported or matched ${total - failed} of ${total} files. Your originals are unchanged.`,
+    })
+  } catch (error) {
+    dialog.showErrorBox(t`Library import incomplete`, String(error))
+  }
+}
+ipcMain.handle('dialog:openFolder', async () => {
+  const result = await openDialog({ title: t`Import folder into Praxiano`, properties: ['openDirectory'] })
+  if (result.canceled || !result.filePaths[0]) return null
+  await importDirectory(result.filePaths[0])
+  return library().root()
+})
+let migration: Promise<void> | undefined
+ipcMain.handle('fs:scanMidiFolder', async (_e, folderPath: string) => {
+  const lib = library()
+  if (lib.needsImport()) await (migration ??= importDirectory(lib.root(), true))
+  if (!lib.inside(folderPath)) return []
+  return lib.files(folderPath)
 })
 
 // ── Lesson versions: the original a version came from, and removing a version.
@@ -965,11 +976,11 @@ ipcMain.handle('fs:scanMidiFolder', async (_e, folderPath: string) => {
 // _PRAXIANO_vN file can be removed, and it goes to the bin, never deleted outright.
 function originalOfVersion(versionPath: string): string | null {
   try {
-    const kept = arrangedIn((new Midi(readFileSync(versionPath)).header as any).meta)
-    for (const p of kept ? originalPlaces(versionPath, kept.original) : []) if (existsSync(p) && resolve(p) !== resolve(versionPath)) return p
+    const kept = arrangedIn((new Midi(songBytes(versionPath)).header as any).meta)
+    for (const p of kept ? originalPlaces(versionPath, kept.original) : []) if (library().info(p) && resolve(p) !== resolve(versionPath)) return p
   } catch { /* unreadable: try the name */ }
   if (!isPraxianoVersionBase(basename(versionPath).replace(/\.midi?$/i, ''))) return null
-  for (const p of originalCandidates(versionPath)) if (existsSync(p)) return p
+  for (const p of originalCandidates(versionPath)) if (library().info(p)) return p
   return null
 }
 ipcMain.handle('library:originalOf', (_e, versionPath: string) => originalOfVersion(versionPath))
@@ -981,14 +992,14 @@ ipcMain.handle('library:versionsOf', (_e, songPath: string) => {
   if (typeof songPath !== 'string' || !songPath) return { original: null, versions: [] }
   const rawBase = basename(songPath).replace(/\.midi?$/i, '')
   const isVersion = isPraxianoVersionBase(rawBase)
-  const original = isVersion ? originalOfVersion(songPath) : (existsSync(songPath) ? songPath : null)
+  const original = isVersion ? originalOfVersion(songPath) : (library().info(songPath) ? songPath : null)
   const fromDir = dirname(isVersion && original ? original : songPath)
   const praxianoDir = basename(fromDir).toLowerCase() === 'praxiano' ? fromDir : join(fromDir, 'Praxiano')
   const base = stripPraxianoSuffix(isVersion && original ? basename(original).replace(/\.midi?$/i, '') : rawBase)
   const re = new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}_PRAXIANO_v(\\d+)\\.mid$`, 'i')
   const versions: { path: string; n: number }[] = []
   try {
-    for (const name of readdirSync(praxianoDir)) {
+    for (const name of libraryNames(praxianoDir)) {
       const m = name.match(re)
       if (m) versions.push({ path: join(praxianoDir, name), n: parseInt(m[1], 10) })
     }
@@ -1001,46 +1012,29 @@ ipcMain.handle('library:versionsOf', (_e, songPath: string) => {
 })
 ipcMain.handle('library:removeVersion', async (_e, versionPath: string) => {
   if (!isPraxianoVersionBase(basename(versionPath).replace(/\.midi?$/i, ''))) return { ok: false }
-  try { await shell.trashItem(versionPath); return { ok: true } } catch (e: any) { return { ok: false, message: e?.message } }
+  try {
+    const trash = join(app.getPath('userData'), 'Removed versions')
+    await mkdir(trash, { recursive: true })
+    const copy = join(trash, Date.now() + '-' + basename(versionPath))
+    await writeFile(copy, songBytes(versionPath), { flag: 'wx' })
+    await shell.trashItem(copy)
+    library().remove(versionPath)
+    return { ok: true }
+  } catch (e: any) { return { ok: false, message: e?.message } }
 })
 // ── Size + modified time for many files at once (no reads) — lets the
 // tempo-warning Library scan skip files it has already checked. ─────────
 ipcMain.handle('fs:statFiles', async (_e, paths: string[]) => {
   const out: { path: string; size: number; mtime: number }[] = []
   for (const p of Array.isArray(paths) ? paths : []) {
-    try { const st = await stat(p); out.push({ path: p, size: st.size, mtime: Math.round(st.mtimeMs) }) } catch {}
+    const st = library().info(p)
+    if (st) out.push({ path: p, size: st.size, mtime: st.mtime })
   }
   return out
 })
 
-// ── Songs moved or renamed outside Praxiano (electron/movedSongs.ts): the marked
-// songs (tags, queue, stars, hidden) gone from their place, and where in the
-// Library each went. The file log and practice history follow here; the
-// renderer moves the rest. dryRun (Dev Tools): only finds, changes nothing.
-async function findLibraryMoves(wanted: string[], library: string[], dryRun?: boolean) {
-  if (!Array.isArray(wanted) || !Array.isArray(library)) return []
-  const database = practice()
-  const previous = database.fileSignatures()
-  const records = { ...previous }
-  const legacy = scanKeys(database.pref('libraryTrustIndex'))
-  const pairs = await findMovedSongs(wanted, library, records, {
-    stat: async (p) => { try { const st = await stat(p); return st.isFile() ? { size: st.size, mtime: Math.round(st.mtimeMs) } : null } catch { return null } },
-    read: async (p) => new Uint8Array(await readFile(p)),
-    legacyKey: (p) => legacy.get(p.replace(/\\/g, '/').toLowerCase()),
-  })
-  if (dryRun || resetting) return pairs
-  pruneRecords(records, [...wanted, ...library])
-  database.updateFileSignatures(previous, records, pairs)
-  return pairs
-}
-
-let findingLibraryMoves: Promise<unknown> = Promise.resolve()
-ipcMain.handle('library:findMoved', (_e, wanted: string[], library: string[], dryRun?: boolean) => {
-  if (resetting) return []
-  const result = findingLibraryMoves.then(() => findLibraryMoves(wanted, library, dryRun))
-  findingLibraryMoves = result.catch(() => {})
-  return result
-})
+// External folder changes no longer move imported songs.
+ipcMain.handle('library:findMoved', () => [])
 
 // ── Lyrics check for the Library's lyrics mark: a handful of songs per call, read
 // here so no file travels to the page. Only MIDI-family files; anything over 5 MB
@@ -1050,9 +1044,8 @@ ipcMain.handle('lyrics:check', async (_e, paths: string[]) => {
   for (const p of Array.isArray(paths) ? paths.slice(0, 50) : []) {
     if (typeof p !== 'string' || !/\.(mid|midi|kar)$/i.test(p)) continue
     try {
-      const st = await stat(p)
-      const lyrics = st.size <= 5_000_000 && fileHasLyrics(await readFile(p))
-      out.push({ path: p, size: st.size, mtime: Math.round(st.mtimeMs), lyrics })
+      const st = library().info(p)
+      if (st) out.push({ path: p, size: st.size, mtime: st.mtime, lyrics: st.size <= 5_000_000 && fileHasLyrics(songBytes(p)) })
     } catch {}
   }
   return out
@@ -1061,7 +1054,10 @@ ipcMain.handle('lyrics:check', async (_e, paths: string[]) => {
 // ── Export to audio: writes the finished file to <library>/Praxiano/Exports,
 // never over an existing one (wx: two exports at once can't collide either)
 ipcMain.handle('export:save', async (_e, songPath: string, libraryFolder: string | null, fileName: string, bytes: Uint8Array) => {
-  const dir = exportsDir(libraryFolder, app.getPath('music'))
+  if (/\.(mid|midi|kar)$/i.test(fileName)) {
+    return library().write(join(library().root(), 'Recordings', basename(fileName)), bytes)
+  }
+  const dir = exportsDir(null, app.getPath('music'))
   await mkdir(dir, { recursive: true })
   // The name arrives from the renderer: one plain name inside dir, never a path.
   const base = safeExportBaseName(dir, fileName)
@@ -1076,55 +1072,20 @@ ipcMain.handle('export:save', async (_e, songPath: string, libraryFolder: string
 
 ipcMain.handle('fs:loadMidiFromPath', async (_e, filePath: string) => {
   try {
-    const fileName = filePath.split(/[\\/]/).pop() ?? filePath
-    return { fileName, filePath, base64: (await readFile(filePath)).toString('base64') }
+    const path = library().info(filePath)?.path
+    if (!path) return null
+    return { fileName: basename(path), filePath: path, base64: songBytes(path).toString('base64') }
   } catch { return null }
 })
-
-// ── Foreign format import cache — read ────────────────────────────────────────
-// Returns base64 of the cached MIDI if it exists and is not stale
-// (cache mtime >= source mtime). Returns null if conversion is needed.
-ipcMain.handle('fs:getCachedImport',
-  async (_e, sourcePath: string, cachePath: string): Promise<string | null> => {
-  try {
-    const { statSync: s } = require('fs') as typeof import('fs')
-    const srcMtime   = s(sourcePath).mtimeMs
-    const cacheMtime = s(cachePath).mtimeMs
-    if (cacheMtime < srcMtime) return null // stale
-    return readFileSync(cachePath).toString('base64')
-  } catch {
-    return null // source or cache doesn't exist
-  }
+ipcMain.handle('fs:getCachedImport', (_e, source: string, path: string) => {
+  const original = library().info(source), cached = library().info(path)
+  return original && cached && cached.mtime >= original.mtime ? songBytes(path).toString('base64') : null
 })
-
-// ── Foreign format import cache — write ───────────────────────────────────────
-// Writes converted MIDI bytes (base64-encoded) to destPath.
-ipcMain.handle('fs:writeCachedImport',
-  async (_e, destPath: string, base64: string): Promise<void> => {
-  await mkdir(dirname(destPath), { recursive: true })
-  writeFileSync(destPath, Buffer.from(base64, 'base64'))
-  appendFileLogEvent(destPath, { type: 'import', timestamp: Date.now(), summary: 'Imported and converted to MIDI' })
+ipcMain.handle('fs:writeCachedImport', (_e, path: string, base64: string) => {
+  library().write(path, Buffer.from(base64, 'base64'), true)
+  appendFileLogEvent(path, { type: 'import', timestamp: Date.now(), summary: 'Imported and converted to MIDI' })
 })
-
-// ── Copy a MIDI file into the library folder with collision-safe renaming ──────
-// Never moves or overwrites — source file is always left intact.
-// Returns the final destination path so the renderer can load it directly.
-ipcMain.handle('fs:copyMidiToLibrary', async (_e, sourcePath: string, libraryFolder: string) => {
-  const origName = basename(sourcePath)
-  const ext      = extname(origName)                     // '.mid' / '.midi'
-  const stem     = origName.slice(0, origName.length - ext.length)
-
-  let destPath = join(libraryFolder, origName)
-  for (let counter = 2; ; counter++) {
-    try {
-      await copyFile(sourcePath, destPath, constants.COPYFILE_EXCL)
-      return destPath
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-      destPath = join(libraryFolder, `${stem} (${counter})${ext}`)
-    }
-  }
-})
+ipcMain.handle('fs:copyMidiToLibrary', (_e, source: string) => library().importFile(source))
 
 // ── Library folder management — create/rename/delete/move, all scoped to
 // libraryFolder. `Demo` and `Praxiano` are reserved: never renamed, deleted, or
@@ -1145,23 +1106,12 @@ function isReadOnlyFolderName(name: string): boolean {
   return name.toLowerCase() === 'demo'
 }
 
-function listFilesRecursive(dir: string): string[] {
-  const results: string[] = []
-  try {
-    for (const e of readdirSync(dir, { withFileTypes: true })) {
-      const full = join(dir, e.name)
-      if (e.isDirectory()) results.push(...listFilesRecursive(full))
-      else results.push(full)
-    }
-  } catch { /* folder vanished mid-walk — skip */ }
-  return results
-}
-
+function taken(path: string) { return library().folderExists(path) || !!library().info(path) }
 // Finds a collision-free name for `libraryFolder/<baseName>` (or its "(2)" etc. variants).
 async function uniqueFolderName(libraryFolder: string, baseName: string): Promise<string> {
   let name = baseName
   let counter = 2
-  while (await access(join(libraryFolder, name)).then(() => true).catch(() => false)) {
+  while (taken(join(libraryFolder, name))) {
     name = `${baseName} (${counter})`
     counter++
   }
@@ -1170,12 +1120,12 @@ async function uniqueFolderName(libraryFolder: string, baseName: string): Promis
 
 // Real subfolder names at libraryFolder root (one level) — includes empty folders,
 // unlike the file-derived grouping the renderer builds from scanMidiFolder results.
-ipcMain.handle('fs:listLibraryFolders', (_e, libraryFolder: string) => listFolderNames(libraryFolder))
+ipcMain.handle('fs:listLibraryFolders', (_e, libraryFolder: string) => library().directories().filter(p => dirname(p) === libraryFolder).map(p => basename(p)))
 
 ipcMain.handle('fs:createLibraryFolder', async (_e, libraryFolder: string, name: string) => {
   const baseName = basename(name).trim() || 'New Folder'
   const finalName = await uniqueFolderName(libraryFolder, baseName)
-  await mkdir(join(libraryFolder, finalName))
+  library().folder(join(libraryFolder, finalName))
   return finalName
 })
 
@@ -1188,10 +1138,9 @@ ipcMain.handle('fs:renameLibraryFolder', async (_e, libraryFolder: string, oldNa
   const finalName = await uniqueFolderName(libraryFolder, baseName)
   const newPath = join(libraryFolder, finalName)
 
-  const oldFiles = listFilesRecursive(oldPath)
-  await rename(oldPath, newPath)
+  const oldFiles = library().files(oldPath).map(f => f.path)
   const pairs = oldFiles.map(f => ({ oldPath: f, newPath: join(newPath, f.slice(oldPath.length + 1)) }))
-  remapFileLog(pairs)
+  library().move(pairs, oldPath, newPath)
   return { ok: true, name: finalName, pairs }
 })
 
@@ -1205,10 +1154,9 @@ ipcMain.handle('fs:renameLibraryFile', async (_e, filePath: string, newName: str
   if (!finalName) return { ok: false, reason: 'empty' }
   const newPath = join(dir, finalName)
   if (newPath === filePath) return { ok: true, newPath }
-  if (await access(newPath).then(() => true).catch(() => false)) return { ok: false, reason: 'exists' }
+  if (taken(newPath)) return { ok: false, reason: 'exists' }
   try {
-    await rename(filePath, newPath)
-    remapFileLog([{ oldPath: filePath, newPath }])
+    library().move([{ oldPath: filePath, newPath }])
     appendFileLogEvent(newPath, { type: 'rename', timestamp: Date.now(), summary: `Renamed from "${basename(filePath)}" to "${finalName}"` })
     return { ok: true, newPath }
   } catch {
@@ -1220,8 +1168,7 @@ ipcMain.handle('fs:deleteLibraryFolder', async (_e, libraryFolder: string, name:
   if (isProtectedFolderName(name)) return { ok: false, reason: 'protected' }
   const target = join(libraryFolder, basename(name))
   try {
-    if (readdirSync(target).length > 0) return { ok: false, reason: 'not-empty' }
-    await rmdir(target)
+    if (!library().removeFolder(target)) return { ok: false, reason: 'not-empty' }
     return { ok: true }
   } catch {
     return { ok: false, reason: 'error' }
@@ -1247,16 +1194,15 @@ ipcMain.handle('fs:moveLibraryFiles', async (
       let destName   = origName
       let destPath   = join(destDir, destName)
       let counter    = 2
-      while (await access(destPath).then(() => true).catch(() => false)) {
+      while (taken(destPath)) {
         destName = `${stem} (${counter})${ext}`
         destPath = join(destDir, destName)
         counter++
       }
-      await rename(srcPath, destPath)
+      library().move([{ oldPath: srcPath, newPath: destPath }])
       results.push({ oldPath: srcPath, newPath: destPath })
     } catch { /* skip this file, continue with the rest */ }
   }
-  remapFileLog(results)
   for (const { newPath } of results) {
     appendFileLogEvent(newPath, { type: 'moved', timestamp: Date.now(), summary: destFolderName ? `Moved to "${destFolderName}"` : 'Moved to library root' })
   }
@@ -1294,7 +1240,7 @@ ipcMain.handle('editor:save', async (_e, payload: {
 }) => {
   try {
     if (!payload.filePath) return { ok: false, message: t`No source file loaded` }
-    const midi = readMidi(readFileSync(payload.filePath))
+    const midi = readMidi(songBytes(payload.filePath))
 
     // ── Restore any hand tags the file already carries — name-suffix (whole-
     // track) or PRAXIANO_HAND_MAP (mixed-track, now possibly with a parallel
@@ -1375,7 +1321,7 @@ ipcMain.handle('editor:save', async (_e, payload: {
       || payload.includedTracks.some(it => it.splitHand)
       || (payload.bpmRatio !== undefined && payload.bpmRatio !== 1)
       || !!payload.transposeSemitones
-    const outputPath = await saveOutputPath(payload.filePath, changesMusic)
+    const outputPath = saveOutputPath(payload.filePath, changesMusic)
 
     // Mixer values, written the same way mixer:save does, before any track moves
     for (const ch of payload.mixer ?? []) {
@@ -1645,7 +1591,7 @@ ipcMain.handle('editor:save', async (_e, payload: {
     })
 
     const outBuf = Buffer.from(midiBytes(midi))
-    writeFileSync(outputPath, outBuf)
+    library().write(outputPath, outBuf, true)
     carryPracticeHistory(payload.filePath, outputPath)
 
     // ── Return file data so the renderer can reload inline ────────────────────
@@ -1666,7 +1612,7 @@ ipcMain.handle('mixer:save', async (_e, payload: {
 }) => {
   try {
     if (!payload.filePath) return { ok: false, message: t`No source file loaded` }
-    const midi = readMidi(readFileSync(payload.filePath))
+    const midi = readMidi(songBytes(payload.filePath))
 
     const noteTrackIndices: number[] = []
     midi.tracks.forEach((t, i) => { if (t.notes.length > 0) noteTrackIndices.push(i) })
@@ -1695,10 +1641,10 @@ ipcMain.handle('mixer:save', async (_e, payload: {
     })
 
     // the Mixer never changes the music: the same edit file (saveOutputPath)
-    const outputPath = await saveOutputPath(payload.filePath, false)
+    const outputPath = saveOutputPath(payload.filePath, false)
 
     const outBuf = Buffer.from(midiBytes(midi))
-    writeFileSync(outputPath, outBuf)
+    library().write(outputPath, outBuf, true)
     carryPracticeHistory(payload.filePath, outputPath)
 
     const fileName = outputPath.split(/[\\/]/).pop() ?? outputPath
@@ -1722,7 +1668,7 @@ ipcMain.handle('tempoKey:save', async (_e, payload: {
 }) => {
   try {
     if (!payload.filePath) return { ok: false, message: t`No source file loaded` }
-    const midi = readMidi(readFileSync(payload.filePath))
+    const midi = readMidi(songBytes(payload.filePath))
 
     if (payload.bpmRatio !== 1) {
       if (midi.header.tempos.length === 0) {
@@ -1766,10 +1712,10 @@ ipcMain.handle('tempoKey:save', async (_e, payload: {
     })
 
     // tempo or key saved into the song: a new version (saveOutputPath)
-    const outputPath = await saveOutputPath(payload.filePath, true)
+    const outputPath = saveOutputPath(payload.filePath, true)
 
     const outBuf = Buffer.from(midiBytes(midi))
-    writeFileSync(outputPath, outBuf)
+    library().write(outputPath, outBuf, true)
     carryPracticeHistory(payload.filePath, outputPath)
 
     const fileName = outputPath.split(/[\\/]/).pop() ?? outputPath
@@ -1922,7 +1868,7 @@ function drawKeyboardThumbnail(
 ipcMain.handle('transcript:generate', async (_e, midiFilePath: string, noteNaming: string, accidentals: string) => {
   try {
     // ── 1. Parse MIDI ──────────────────────────────────────────────────────────
-    const buf = readFileSync(midiFilePath)
+    const buf = songBytes(midiFilePath)
     const midi = new Midi(buf)
     const tempos = midi.header.tempos.length > 0
       ? midi.header.tempos
@@ -2028,7 +1974,8 @@ ipcMain.handle('transcript:generate', async (_e, midiFilePath: string, noteNamin
     }
 
     // ── 9. Generate PDF ────────────────────────────────────────────────────────
-    const praxianoDir   = await getPraxianoOutputDir(midiFilePath)
+    const praxianoDir = exportsDir(null, app.getPath('music'))
+    await mkdir(praxianoDir, { recursive: true })
     const songName   = basename(midiFilePath).replace(/\.midi?$/i, '')
     const outputPath = join(praxianoDir, `${songName}_CHORD_TRANSCRIPT.pdf`)
 
@@ -2286,7 +2233,7 @@ ipcMain.handle('noteEditor:save', async (_e, payload: {
     if (!payload.filePath) return { ok: false, message: t`No source file loaded` }
     const tempoKey = (!!payload.bpmRatio && payload.bpmRatio !== 1) || !!payload.transposeSemitones
     // notes, tempo or key changed: a new version; only hands assigned or confirmed: the same file
-    const outputPath = await saveOutputPath(payload.filePath, payload.newVersion !== false || tempoKey)
+    const outputPath = saveOutputPath(payload.filePath, payload.newVersion !== false || tempoKey)
 
     // Renderer already serialized the edit buffer to bytes — parse it back
     // just to append the PRAXIANO_HISTORY meta-event, same convention as every
@@ -2313,7 +2260,7 @@ ipcMain.handle('noteEditor:save', async (_e, payload: {
       text: historyMetaText({ type: 'save', timestamp: Date.now(), summary: payload.summary ?? 'Saved' }),
     })
     const buf = Buffer.from(midiBytes(midi))
-    writeFileSync(outputPath, buf)
+    library().write(outputPath, buf, true)
     carryPracticeHistory(payload.filePath, outputPath)
     const fileName = outputPath.split(/[\\/]/).pop() ?? ''
     return { ok: true, filePath: outputPath, fileName, base64: buf.toString('base64') }
@@ -2575,9 +2522,9 @@ ipcMain.handle('handReads:forget', () => {
   forgetReadings()
 })
 
-ipcMain.handle('openWith:simulate', (_e, filePath: string) => {
-  bringWindowForward()
-  openSong(filePath)
+ipcMain.handle('openWith:simulate', async () => {
+  const result = await openDialog({ properties: ['openFile'], filters: [{ name: 'MIDI', extensions: ['mid', 'midi', 'kar'] }] })
+  if (!result.canceled && result.filePaths[0]) openSong(result.filePaths[0])
 })
 
 // ── Launch ─────────────────────────────────────────────────────────────────
@@ -2590,8 +2537,11 @@ app.whenReady().then(async () => {
   // after ready: the computer's language isn't known before it
   const language = practice().pref('language')
   applyChoice(typeof language === 'string' ? language : defaultChoice())
-  const libraryRoot = practice().pref('libraryFolder') as string | undefined
-  for (const root of new Set([app.getPath('userData'), ...(libraryRoot ? [libraryRoot] : [])])) {
+  const previousRoot = practice().pref('libraryFolder')
+  const legacy = typeof previousRoot === 'string' && isAbsolute(previousRoot)
+  const libraryRoot = library().initialize(legacy ? previousRoot : join(app.getPath('userData'), 'Library'), legacy)
+  if (previousRoot !== libraryRoot) savePrefs({ libraryFolder: libraryRoot })
+  for (const root of [app.getPath('userData')]) {
     await removeBundledDemos(root).catch(error => console.error('[Praxiano] Demo cleanup failed:', error))
   }
   // ── No default menu — this app has its own custom title bar and no menu

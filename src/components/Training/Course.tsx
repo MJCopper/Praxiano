@@ -590,7 +590,7 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
       )}
       {ready && !items.length && (
         <Card title={t`Welcome to Praxiano`}>
-          <Action primary onClick={openFiles}>{t`Choose a MIDI library`}</Action>
+          <Action primary onClick={openFiles}>{t`Import songs`}</Action>
           <Action onClick={() => visit('exercises')}>{t`Exercises`}</Action>
         </Card>
       )}

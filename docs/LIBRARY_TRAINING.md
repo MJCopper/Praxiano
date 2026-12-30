@@ -4,6 +4,10 @@
 
 Open **Library → Open file** for one song or **Folders and files** for a collection. If you have several versions of a song, start with **Simple** for the melody or **Easy** for a fuller arrangement.
 
+Praxiano copies imported songs into its local SQLite database alongside your progress. You can disconnect the original drive after import. Changes to the originals won’t appear automatically. Import an updated song again to keep both versions.
+
+On desktop, keep your old library folder connected the first time you open Praxiano after upgrading. Use **Import folder** to add more songs. Choose **Export library…** to save a copy of your songs in a new folder. This export doesn’t include practice history.
+
 For a smaller keyboard, use **Filters → Fits my keyboard**. Results appear as Praxiano checks your songs. **Settings → Practice → Notes beyond your keyboard** can bring distant notes within reach during practice without changing the file.
 
 ## Learn a few bars

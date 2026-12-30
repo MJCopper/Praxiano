@@ -1,3 +1,4 @@
+import { openSongByPath } from '../../../utils/queueControl'
 import {LearningPreferences} from '../../Workspace/LearningPreferences'
 import { isAndroidApp } from '../../../platform/android/runtime'
 import { useEffect, useState } from 'react'
@@ -229,7 +230,7 @@ export function HandReadingPanel() {
   const stats = readingStats()
   const reopen = async () => {
     const path = (midi as any)?._filePath as string | undefined
-    if (path) await window.electronAPI.simulateOpenWith(path)
+    if (path) await openSongByPath(path)
   }
   const compare = () => {
     if (!midi) return
@@ -447,7 +448,7 @@ export function ArrangerPanel() {
       setResult({ a, mode, names, notesL: L.length, notesR: R.length, awkward: p.moments ? p.bad / p.moments : 0, busiest: busy[Math.floor(0.95 * (busy.length - 1))] ?? 0 })
     } catch (e) { setError(String(e)) }
   }
-  const back = async () => { if (arrangedFrom?.path) await window.electronAPI.simulateOpenWith(arrangedFrom.path) }
+  const back = async () => { if (arrangedFrom?.path) await openSongByPath(arrangedFrom.path) }
   return (
     <div style={devBox}>
       <div style={devHead}>The arranger · rebuild · nothing saved</div>

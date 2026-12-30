@@ -11,7 +11,7 @@ export type { HitEffectPattern }
 const GRAVITY_PX_PER_S2 = 220
 
 // ── Small color helpers — hex int <-> HSL, for the color-shifting effects.
-function hexToHsl(hex: number): { h: number; s: number; l: number } {
+export function hexToHsl(hex: number): { h: number; s: number; l: number } {
   const r = ((hex >> 16) & 0xff) / 255, g = ((hex >> 8) & 0xff) / 255, b = (hex & 0xff) / 255
   const max = Math.max(r, g, b), min = Math.min(r, g, b)
   let h = 0, s = 0
@@ -163,8 +163,25 @@ export class HitEffectsRenderer {
     }
   }
 
-  spawn(pattern: HitEffectPattern, x: number, y: number, color: number, now = performance.now(), keyWidth = 24): void {
+  spawn(pattern: HitEffectPattern, x: number, y: number, color: number, now = performance.now(), keyWidth = 24, sustained = false): void {
+    if (sustained && this.clock.count >= 64) return // Reserve room for fresh attacks.
     if (pattern === 'neonGlow' || pattern === 'mist' || pattern === 'neonMist') {
+      if (sustained && !this.destroyed) {
+        const width = Math.max(10, Math.min(36, keyWidth))
+        if (pattern !== 'mist') this.light(color, now, 310, (sprite, t) => {
+          sprite.position.set(x, y - 2)
+          sprite.width = width * (1.7 + t)
+          sprite.height = 14 + 10 * t
+          sprite.alpha = 0.48 * Math.sin(Math.PI * t)
+        })
+        if (pattern !== 'neonGlow') this.light(color, now, 550, (sprite, t) => {
+          sprite.position.set(x + Math.sin(now * 0.01 + x) * width * t, y - 3 - 34 * t)
+          sprite.width = width * (0.8 + t)
+          sprite.height = 16 + 22 * t
+          sprite.alpha = 0.17 * Math.sin(Math.PI * t)
+        })
+        return
+      }
       const count = pattern === 'neonMist' ? 5 : pattern === 'mist' ? 3 : 2
       if (this.destroyed || this.clock.count + count > 96) return
       const width = Math.max(10, Math.min(36, keyWidth))
@@ -175,7 +192,7 @@ export class HitEffectsRenderer {
     // Admit whole strikes only. Leave room for a ten-finger chord of eight
     // particles per key. Individually blurred graphics cost extra GPU passes.
     const limit = pattern === 'smokePlume' || pattern === 'colorAura' ? 30 : 96
-    const count = pattern === 'particleBurst' ? 4 + Math.floor(Math.random() * 5)
+    const count = sustained ? 1 : pattern === 'particleBurst' ? 4 + Math.floor(Math.random() * 5)
       : pattern === 'smokePlume' || pattern === 'rippleRing' ? 3 : 1
     if (this.destroyed || this.clock.count + count > limit) return
 

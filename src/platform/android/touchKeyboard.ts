@@ -33,14 +33,14 @@ function changeNote(pointer: number, next?: HTMLElement) {
   if (fingers === 0) playTouchNote(note, true)
 }
 
-export function installTouchKeyboard(enabled = () => true) {
+export function installTouchKeyboard(enabled: (event: PointerEvent) => boolean = () => true) {
   const controller = new AbortController()
   const options = { signal: controller.signal }
   const tracked = new Set<number>()
   document.addEventListener('pointerdown', event => {
     const target = event.target as Element
     const key = keyAt(target)
-    if (!key || event.button !== 0 || (event.pointerType !== 'touch' && !enabled())) return
+    if (!key || event.button !== 0 || (event.pointerType !== 'touch' && !enabled(event))) return
     event.preventDefault()
     tracked.add(event.pointerId)
     key.setPointerCapture(event.pointerId)

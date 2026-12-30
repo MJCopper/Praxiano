@@ -4,7 +4,7 @@ import { clientPref, setClientPref } from '../../utils/clientPrefs'
 import { androidStorage as practice } from './storage'
 import { base64ToBytes, bytesToBase64, detectForeignFormat } from '../../utils/foreignFormatImport'
 import { setAndroidFullscreen, withAndroidSystemBars, useAndroidWindow } from './window'
-import { registerPlugin, type PluginListenerHandle } from '@capacitor/core'
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { App as AndroidApp } from '@capacitor/app'
 import { Browser } from '@capacitor/browser'
 import { Directory, Filesystem } from '@capacitor/filesystem'
@@ -14,7 +14,9 @@ import { basename, dirname, extname, join } from './path'
 type AndroidImportResult = { paths: string[]; imported: number; existing: number; failed: number; skipped: number }
 
 export async function importAndroidLibrary(folder: boolean) {
-  return withAndroidSystemBars(() => folder ? files.importFolder() : files.importFiles({ multiple: true }))
+  const report = await withAndroidSystemBars(() => folder ? files.importFolder() : files.importFiles({ multiple: true }))
+  const saved = await collectImports(report.paths)
+  return { ...report, paths: saved.paths, existing: saved.existing, imported: saved.paths.length - saved.existing, failed: report.failed + saved.failed }
 }
 
 const library = '/Library'
@@ -36,35 +38,80 @@ function childPath(parent: string, name: string) {
   if (!name.trim() || /[\\/]/.test(name) || name === '.' || name === '..') throw new Error('Invalid file name')
   return join(parent, name)
 }
-async function scan(path: string): Promise<LibraryFile[]> {
-  const directories = [path]
-  const songs: LibraryFile[] = []
-  for (let i = 0; i < directories.length; i++) {
-    const parent = directories[i]
-    const { files: entries } = await Filesystem.readdir(fileOptions(parent))
-    for (const entry of entries) {
-      const child = childPath(parent, entry.name)
-      if (entry.type === 'directory') directories.push(child)
-      else if (midiExtension.test(entry.name)||detectForeignFormat(entry.name)) songs.push({ name: entry.name, path: child })
+// Native document pickers stage copies in app-private storage. Never remove
+// the selected document. Verify the database copy before retiring a staged file.
+let imports = Promise.resolve()
+const recovered = new Map<string, string>()
+const ios = Capacitor.getPlatform() === 'ios'
+function stagingOptions(path: string, legacy: boolean) {
+  const options = fileOptions(path)
+  if (ios && !legacy) options.path = 'MidiInbox' + path.slice(library.length)
+  return options
+}
+function collectImports(paths: string[], recovering = false, legacy = false) {
+  const result = imports.then(async () => {
+    const saved = { paths: [] as string[], existing: 0, failed: 0 }
+    for (const path of paths) {
+      try {
+        const options = stagingOptions(path, legacy)
+        if (recovered.has(path) && !await Filesystem.stat(options).catch(() => null)) {
+          saved.paths.push(recovered.get(path)!)
+          recovered.delete(path)
+          saved.existing++
+          continue
+        }
+        const info = await Filesystem.stat(options)
+        const { data } = await Filesystem.readFile(options)
+        if (typeof data !== 'string') throw Error('Invalid staged file')
+        const entry = await practice.importSong(path, data, info.mtime)
+        if (await practice.readSong(entry.path) !== data) throw Error('MIDI verification failed')
+        if (recovering && !legacy && entry.path !== path) recovered.set(path, entry.path)
+        saved.paths.push(entry.path)
+        if (entry.existing) saved.existing++
+        if (!legacy) await Filesystem.deleteFile(options).catch(console.error)
+      } catch (error) {
+        if (await practice.songInfo(path) && !await Filesystem.stat(stagingOptions(path, legacy)).catch(() => null)) {
+          saved.paths.push(path)
+          saved.existing++
+        } else {
+          saved.failed++
+          console.error('[Praxiano] Import will retry on startup', error)
+        }
+      }
     }
+    return saved
+  })
+  imports = result.then(() => {}, () => {})
+  return result
+}
+async function recoverImports(legacy = false) {
+  let failed = 0
+  const directories = [library]
+  for (const parent of directories) {
+    const entries = await Filesystem.readdir(stagingOptions(parent, legacy))
+    const staged: string[] = []
+    for (const entry of entries.files) {
+      const path = childPath(parent, entry.name)
+      if (entry.type === 'directory') directories.push(path)
+      else if (midiExtension.test(entry.name) || detectForeignFormat(entry.name)) staged.push(path)
+    }
+    if (staged.length) failed += (await collectImports(staged, true, legacy)).failed
   }
-  try { await practice.index(songs) }
-  catch (error) { console.error('[Praxiano] Could not index practice songs:', error) }
-  return songs.sort((a, b) => a.name.localeCompare(b.name))
+  return failed
+}
+async function scan(path: string): Promise<LibraryFile[]> {
+  fileOptions(path)
+  return (await practice.songs()).filter(s => s.path.startsWith(path + '/')).sort((a,b) => a.name.localeCompare(b.name))
 }
 async function load(path: string): Promise<MidiFileResult | null> {
-  try {
-    const fileName = basename(path)
-    const { data } = await Filesystem.readFile(fileOptions(path))
-    if (typeof data !== 'string') return null
-    return { fileName, filePath: path, base64: data }
-  } catch { return null }
+  fileOptions(path)
+  const base64 = await practice.readSong(path)
+  return base64 ? { fileName: basename(path), filePath: path, base64 } : null
 }
 async function statSong(path: string) {
-  try {
-    const info = await Filesystem.stat(fileOptions(path))
-    return { path, size: info.size, mtime: info.mtime }
-  } catch { return null }
+  fileOptions(path)
+  const info = await practice.songInfo(path)
+  return info ? { path, size: Number(info.size), mtime: Number(info.mtime) } : null
 }
 
 async function exists(path: string) {
@@ -73,27 +120,18 @@ async function exists(path: string) {
 }
 async function move(path: string, target: string) {
   if (path === target) return
-  if (await exists(target)) throw new Error('That name is already in use')
-  const from = fileOptions(path).path, to = fileOptions(target).path
-  await Filesystem.rename({ from, directory: Directory.Data, to })
-  try { await practice.move(path, target) }
-  catch (error) {
-    await Filesystem.rename({ from: to, directory: Directory.Data, to: from })
-    throw error
-  }
+  fileOptions(path)
+  fileOptions(target)
+  if (await exists(target) || await practice.songInfo(target)) throw new Error('That name is already in use')
+  await practice.move(path, target)
 }
 async function copy(path: string, folder: string) {
   if (dirname(path) === folder) return path
   const result = await load(path)
   if (!result) throw new Error('Could not read the MIDI file')
-  const name = basename(path)
-  let target = childPath(folder, name)
-  const extension = extname(name)
-  for (let number = 2; await exists(target); number++) {
-    target = childPath(folder, basename(name, extension) + ' (' + number + ')' + extension)
-  }
-  await Filesystem.writeFile({ ...fileOptions(target), data: result.base64 })
-  return target
+  const target = childPath(folder, basename(path))
+  fileOptions(target)
+  return (await practice.importSong(target, result.base64)).path
 }
 
 const unsupported = async (): Promise<never> => { throw new Error('This action is unavailable on Android') }
@@ -103,11 +141,18 @@ const defaultPrefs = { libraryFolder: library, audioEngine: 'samples', samplesIn
 export async function installAndroidBridge() {
   useAndroidWindow.setState({ orientation: clientPref('androidOrientation') === 'landscape' ? 'landscape' : 'system' })
   if (!(await exists(library))) await Filesystem.mkdir({ ...fileOptions(library), recursive: true })
+  if (ios) {
+    // Documents/Library may include user-owned originals. Read it once and
+    // keep it intact. Only copies in the dedicated inbox are disposable.
+    await Filesystem.mkdir({ ...stagingOptions(library, false), recursive: true }).catch(() => {})
+    if (!await practice.legacySongsImported() && !await recoverImports(true)) await practice.markLegacySongsImported()
+  }
+  await recoverImports()
   let openListener: ((path: string) => void) | undefined
   let initialIntentRead = false
   let incoming = Promise.resolve()
   async function collectPending(): Promise<string | null> {
-    const { paths } = await files.takePending()
+    const { paths } = await collectImports((await files.takePending()).paths)
     if (paths.length) window.dispatchEvent(new Event('praxiano-library-changed'))
     return paths.at(-1) ?? null
   }
@@ -127,7 +172,8 @@ export async function installAndroidBridge() {
   })
   window.electronAPI = {
     async openMidiFile() {
-      const result = await withAndroidSystemBars(() => files.importFiles())
+      const result = await collectImports((await withAndroidSystemBars(() => files.importFiles())).paths)
+      if (result.failed) throw Error('Could not store the song in the library')
       if (result.paths.length) window.dispatchEvent(new Event('praxiano-library-changed'))
       return result.paths[0] ? load(result.paths[0]) : null
     },
@@ -184,7 +230,11 @@ export async function installAndroidBridge() {
     },
     async renameLibraryFolder() { return { ok: false, reason: 'Folder renaming is unavailable on Android' } },
     async deleteLibraryFolder(path, name) {
-      try { await Filesystem.rmdir(fileOptions(childPath(path, name))); return { ok: true } }
+      try {
+        const folder = childPath(path, name)
+        if ((await scan(folder)).length) throw Error('Folder is not empty')
+        await Filesystem.rmdir(fileOptions(folder)); return { ok: true }
+      }
       catch { return { ok: false, reason: 'The folder must be empty' } }
     },
     async renameLibraryFile(path, name) {
@@ -237,6 +287,7 @@ export async function installAndroidBridge() {
       let options={directory:Directory.Data,path:'SheetMusic/'+link+'.pdf'}
       if (!link) {
         const folder=dirname(path)
+        if (!await exists(folder)) return null
         const entries=await Filesystem.readdir(fileOptions(folder))
         const match=siblingPdf(path,entries.files.filter(f=>f.type==='file').map(f=>f.name))
         if (!match) return null
@@ -261,7 +312,10 @@ export async function installAndroidBridge() {
       return collectPending()
     },
     onOpenWithFile(listener) { openListener = listener },
-    async simulateOpenWith(path) { openListener?.(path) },
+    async simulateOpenWith() {
+      const file = await window.electronAPI.openMidiFile()
+      if (file?.filePath) openListener?.(file.filePath)
+    },
     getPathForFile: () => '',
     async setLanguage(code) { await practice.savePrefs({ language: code }) },
     i18nBoot: () => ({ locale: navigator.language, texts: 0, seenReady: [], downloaded: {}, stats: null, fetchedAt: null, remote: null }),
@@ -301,9 +355,9 @@ export async function installAndroidBridge() {
     saveFileDialog: unsupported, async saveExport(_song, _folder, name, bytes) {
       if (!/^Lesson-\d+ - (Simple|Easy|Medium|Hard)\.mid$/.test(name)&&!/^(Recording|Transcription|Arrangement|Fingering)-\d+\.mid$/.test(name)) throw new Error('Unsupported export')
       const target = childPath(library + '/Recordings', name.startsWith('Lesson-')?name:name.replace('.mid', '-' + crypto.randomUUID() + '.mid'))
-      await Filesystem.writeFile({ ...fileOptions(target), recursive: true, data: bytesToBase64(bytes) })
+      const saved = await practice.importSong(target, bytesToBase64(bytes))
       window.dispatchEvent(new Event('praxiano-library-changed'))
-      return target
+      return saved.path
     }, saveMidiEditor: unsupported, saveMixerChannels: unsupported,
     saveTempoKey: unsupported, saveNoteEditor: unsupported, transcriptGenerate: unsupported, saveHandShare: unsupported,
     showItemInFolder: unsupported, openFolderInExplorer: unsupported,
@@ -315,7 +369,8 @@ export async function installAndroidBridge() {
 }
 
 export async function deleteAndroidSong(path: string) {
-  await Filesystem.deleteFile(fileOptions(path))
+  fileOptions(path)
+  await practice.deleteSong(path)
 }
 
 export function updateAndroidLastSong(oldPath: string, newPath?: string) {

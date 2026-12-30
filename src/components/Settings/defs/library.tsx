@@ -23,23 +23,8 @@ function OpenWithDescription() {
       : t`To make Praxiano your default MIDI player, right-click a file, choose Open with › Choose another app, pick Praxiano and click Always.`
   return <>{how}</>
 }
-// Under the switch row: what the switch does
-function OpenWithExtra() {
-  return <HelpText>{t`Switch on to copy the song into your Library, same as when you drop a file onto Praxiano.`}</HelpText>
-}
-
-// A labelled switch under the name: on its own, a switch beside "Open with Praxiano"
-// would read as turning double-click opening off
-function AddToLibraryRow() {
-  const v = useStore(s => s.openWithAddsToLibrary)
-  const label = t`Add to Library on double click`
-  return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', alignItems: 'center', columnGap: 8, minHeight: 22,
-      fontSize: 'var(--text-xs)', fontFamily: 'var(--font-ui)', color: 'var(--text-default)' }}>
-      <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
-      <Switch value={v} onChange={x => useStore.getState().setOpenWithAddsToLibrary(x)} label={label} />
-    </div>
-  )
+function ImportNotice() {
+  return <HelpText>{t`Opening a song imports a copy into Praxiano. Your original file stays unchanged.`}</HelpText>
 }
 
 // ── Tags: rename by clicking a tag, delete with ✕ (asked first when songs carry it), add at the end ──
@@ -210,8 +195,7 @@ export function LyricsTestPanel() {
 export function OpenWithTestPanel() {
   if (!simAvailable) return null
   const pick = async () => {
-    const file = await window.electronAPI.openMidiFile()
-    if (file?.filePath) await window.electronAPI.simulateOpenWith(file.filePath)
+    await window.electronAPI.simulateOpenWith()
   }
   return (
     <div style={{ marginTop: 12, padding: 8, border: '1px dashed var(--border2)', borderRadius: 4 }}>
@@ -228,7 +212,7 @@ export const LIBRARY_DEFS: SettingDef[] = [
     id: 'chordTranscription', icon: FileMusic, kind: 'switch', badge: 'beta',
     Control: () => { const v = useStore(s => s.chordTranscriptionEnabled); return <Switch value={v} onChange={x => { const skipped = useStore.getState().skipEmptyBars; useStore.getState().setChordTranscriptionEnabled(x); if (skipped && !useStore.getState().skipEmptyBars) void applySkipEmptyBarsChange() }} label={t`Chord Transcription`} /> },
   },
-  { id: 'openWith', icon: MousePointerClick, kind: 'choice', Control: AddToLibraryRow, Description: OpenWithDescription, Extra: OpenWithExtra },
+  { id: 'openWith', icon: MousePointerClick, kind: 'choice', Control: ImportNotice, Description: OpenWithDescription },
   { id: 'tags', icon: Tags, kind: 'choice', Control: TagsManager },
   {
     id: 'practiceQueue', icon: ListOrdered, kind: 'switch', Extra: QueueEndChoice,

@@ -150,7 +150,7 @@ function CompressorPresetKnob({ presetIndex, onChange, disabled, interactive }: 
   // the same "switch engines" explanation instead of its own preset info —
   // there's nothing preset-specific to say if you can't select any of them.
   const content = hoverPreset === null ? null
-    : disabled ? { title: 'Compressor', description: t`Switch to the Studio or Native engine to use the Compressor.` }
+    : disabled ? { title: 'Compressor', description: t`Switch to SoundFont to use the Compressor.` }
     : hovered ? { title: hovered.label, description: t`${hovered.ratio}:1 ratio, ${hovered.threshold} dB threshold` }
     : null
 
@@ -663,14 +663,14 @@ export default function MasterStrip() {
           accentColor="var(--knob-chorus)" size={52}
           disabled={knobsDisabled} label={'Chorus'} labelOffset={-10}
           title={'Chorus'} description={t`Thickens the overall mix by layering slightly detuned copies of it`}
-          disabledHint={t`Switch to the Studio or Native engine to use Chorus.`}
+          disabledHint={t`Switch to SoundFont to use Chorus.`}
         />
         <MixerKnob
           value={reverb} onChange={handleReverb}
           accentColor="var(--knob-reverb)" size={52}
           disabled={knobsDisabled} label={'Reverb'} labelOffset={-10}
           title={'Reverb'} description={t`Adds room/space ambience to the mix`}
-          disabledHint={t`Switch to the Studio or Native engine to use Reverb.`}
+          disabledHint={t`Switch to SoundFont to use Reverb.`}
         />
       </div>
 
@@ -705,7 +705,7 @@ export default function MasterStrip() {
             accentColor="var(--knob-tone)" size={52}
             disabled={knobsDisabled} bipolar
             title={t`Tone`} description={t`Tilts the overall EQ darker or brighter`}
-            disabledHint={t`Switch to the Studio or Native engine to use Tone.`}
+            disabledHint={t`Switch to SoundFont to use Tone.`}
           />
           <span style={{
             position: 'absolute', top: '100%', left: '50%', transform: 'translateX(-50%)',
@@ -724,7 +724,7 @@ export default function MasterStrip() {
         <Tooltip
           title={knobsDisabled ? 'Compressor' : masterCompEnabled ? t`Compressor on` : t`Compressor off`}
           description={knobsDisabled
-            ? t`Switch to the Studio or Native engine to use the Compressor.`
+            ? t`Switch to SoundFont to use the Compressor.`
             : t`Automatically pulls down the loudest peaks so playback stays clear of digital clipping, without a blanket volume cut. Click to toggle.`}
         >
         <button

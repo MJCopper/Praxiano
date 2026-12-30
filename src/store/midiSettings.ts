@@ -23,6 +23,7 @@ export interface MidiPrefs {
   listenMode: 'all' | 'selected'
   selectedDevices: string[]       // device keys (cleaned model names) to listen to in 'selected' mode
   autoReconnect: boolean          // a re-plugged keyboard is listened to again without a click
+  nativeExclusive: boolean
   autoLowLatency: boolean         // Native: a keyboard plugged in switches to Exclusive, the last one out back to Shared
   liveResponse: LiveResponse
   latencyOffsetMs: number         // manual alignment on top of the measured output delay
@@ -53,6 +54,7 @@ export const MIDI_DEFAULTS: MidiPrefs = {
   selectedDevices: [],
   autoReconnect: true,
   autoLowLatency: true,
+  nativeExclusive: false,
   liveResponse: 'low',
   latencyOffsetMs: 0,
   velocityCurve: 'normal',
@@ -112,9 +114,6 @@ interface MidiLive {
   auxPedals: number
   sustainDown: boolean
   diagVersion: number                           // bumped (throttled) when new timing samples arrive
-  // Native engine: exclusive (Low latency) vs shared with other apps. Not saved:
-  // off by default, on while a keyboard is connected (useNativeEngine.ts)
-  nativeExclusive: boolean
   rangePrompt: RangePrompt | null
   simRanges: Record<string, KeyRange>  // simulated keyboards: session only, never saved
   simRangeAsked: string[]
@@ -142,7 +141,6 @@ export const useMidiSettings = create<MidiState>((set) => ({
   auxPedals: 0,
   sustainDown: false,
   diagVersion: 0,
-  nativeExclusive: false,
   rangePrompt: null,
   simRanges: {},
   simRangeAsked: [],
@@ -205,6 +203,8 @@ export const midiPrefsReady: Promise<void> = (async () => {
       else merged.lastMidi = output
       if (!merged.lastVst?.startsWith('vst3:')) merged.lastVst = ''
       if (merged.lastMidi?.startsWith('vst3:')) merged.lastMidi = ''
+      // Automatic mode follows connected keyboards, not yesterday's device state.
+      if (merged.autoLowLatency !== false) delete merged.nativeExclusive
       useMidiSettings.setState(merged)
     }
   } catch {}

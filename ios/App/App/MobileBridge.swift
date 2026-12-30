@@ -115,18 +115,18 @@ public class PraxianoFiles: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
         defer { if granted { url.stopAccessingSecurityScopedResource() } }
         let fm = FileManager.default
         let dir = try fm.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-            .appendingPathComponent("Library", isDirectory: true)
+            .appendingPathComponent(ext == "pdf" ? "Library" : "MidiInbox", isDirectory: true)
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { return nil }
         var dest = dir.appendingPathComponent(url.lastPathComponent)
-        if dest.standardizedFileURL == url.standardizedFileURL { return "/Library/" + dest.lastPathComponent }
+        if dest.standardizedFileURL == url.standardizedFileURL { return nil }
         var n = 2
         while fm.fileExists(atPath: dest.path) {
             dest = dir.appendingPathComponent("\(url.deletingPathExtension().lastPathComponent) (\(n)).\(ext)")
             n += 1
         }
         try fm.copyItem(at: url, to: dest)
-        return "/Library/" + dest.lastPathComponent
+        return ext == "pdf" ? nil : "/Library/" + dest.lastPathComponent
     }
     @objc func printPages(_ call: CAPPluginCall) {
         guard let id = call.getString("id"), UUID(uuidString: id) != nil,

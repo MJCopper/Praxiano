@@ -49,7 +49,7 @@ export function tourSteps(id: TourId): TourStep[] {
       text: t`Right-click any song in your Library to see what you can do with it: tag it, put it in your practice queue, show it in its folder, and more.` },
     { title: t`Sound`, side: 'right', targets: ['audio-output'],
       teaser: t`Real instruments instead of the basic sound.`,
-      text: t`Open Settings → Audio to choose Basic, Studio, Native, MIDI or VST3.` },
+      text: t`Open Settings → Audio to choose Basic, SoundFont, MIDI or VST3.` },
     { title: t`Your keyboard`, side: 'bottom', targets: ['midi-keyboard'],
       teaser: t`Plug in and play along.`,
       text: t`When you plug in your USB keyboard, its name shows here. Click the MIDI icon to open the Keyboard settings.` },

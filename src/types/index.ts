@@ -328,7 +328,7 @@ declare global {
       // Open with Praxiano
       takeOpenWithFile:    () => Promise<string | null>
       onOpenWithFile:      (fn: (filePath: string) => void) => void
-      simulateOpenWith:    (filePath: string) => Promise<void>
+      simulateOpenWith:    () => Promise<void>
       /** dev and test builds: the trained hand model reads hands in the main process too (saving) */
       setHandModel:        (on: boolean) => Promise<void>
       handReadsLoad:       () => Promise<{ readings: [string, string][]; done: string[] }>

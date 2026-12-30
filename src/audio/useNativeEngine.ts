@@ -309,10 +309,31 @@ function refillVisuals() {
 }
 
 // ── Engine lifetime ─────────────────────────────────────────────────────────
-async function startEngine() {
-  const paths = await window.electronAPI.nativeSoundfontPaths(useStore.getState().selectedSoundfont)
+// Only one start may own the audio host handshake. Coalesce rapid bank changes.
+let starts = Promise.resolve()
+let revision = 0
+function startEngine() {
+  const request = ++revision
+  const current = () => request === revision && useStore.getState().audioEngine === 'native'
+  starts = starts.then(async () => {
+    if (!current()) return
+    const paths = await window.electronAPI.nativeSoundfontPaths(useStore.getState().selectedSoundfont)
+    if (!current()) return
+    await startBank(paths, current)
+  }).catch(error => {
+    if (!current()) return
+    useNativeAudio.setState({ error: String(error) })
+    useStore.getState().setAudioEngine('samples')
+  })
+}
+
+async function startBank(paths: string[], current: () => boolean) {
   _liveChDirty = true
-  const ok = await startNative({ soundfonts: paths, exclusive: useMidiSettings.getState().nativeExclusive })
+  const exclusive = useMidiSettings.getState().nativeExclusive
+  const ok = await startNative({ soundfonts: paths, exclusive })
+  if (!current()) return
+  if (ok && exclusive !== useMidiSettings.getState().nativeExclusive)
+    nativeCall('setExclusive', useMidiSettings.getState().nativeExclusive)
   if (!ok) {
     console.error('[Praxiano Native] could not start — falling back to the Samples engine:', useNativeAudio.getState().error)
     if (useStore.getState().audioEngine === 'native') useStore.getState().setAudioEngine('samples')
@@ -329,22 +350,23 @@ async function startEngine() {
 export function useNativeEngine() {
   useEffect(() => {
     let prev = useStore.getState()
-    if (prev.audioEngine === 'native') void startEngine()
+    if (prev.audioEngine === 'native') startEngine()
 
     const unsub = useStore.subscribe((s) => {
       const p = prev
       prev = s
       if (s.audioEngine !== p.audioEngine) {
-        if (s.audioEngine === 'native') { void startEngine(); return }
+        if (s.audioEngine === 'native') { startEngine(); return }
         if (p.audioEngine === 'native') { clearVisuals(); void stopNative(); return }
       }
-      if (s.audioEngine !== 'native' || !isNativeRunning()) return
+      if (s.audioEngine !== 'native') return
+      if (s.selectedSoundfont !== p.selectedSoundfont) { startEngine(); return }
+      if (!isNativeRunning()) return
 
       const changes = s.tracks !== p.tracks ? nativeTrackChanges(p.tracks, s.tracks) : null
 
       if (s.midi !== p.midi) { sendSong(); sendSongClicks(); if (s.playbackState !== 'playing') nativeCall('seek', s.currentTime) }
       if (s.metronomeEnabled !== p.metronomeEnabled || s.metronomeVolume !== p.metronomeVolume) sendMetronome()
-      if (s.selectedSoundfont !== p.selectedSoundfont) { void startEngine(); return }
       if (s.masterVolume !== p.masterVolume) nativeCall('setMasterGain', s.masterVolume * NATIVE_BOOST)
       if (s.masterCompEnabled !== p.masterCompEnabled || s.masterCompPreset !== p.masterCompPreset) nativeCall('setCompressor', s.masterCompEnabled, s.masterCompPreset)
       if (changes?.mix && s.midi === p.midi) sendTrackState(s.tracks)

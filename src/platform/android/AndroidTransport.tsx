@@ -1,3 +1,4 @@
+import { FreePlayButton } from '../../components/Workspace/FreePlayButton'
 import { PianoMenu } from '../../components/Keyboard/KeyboardControls'
 import {SongPosition} from '../../components/Workspace/SongPosition'
 import {PlayerMenu} from '../../components/Workspace/PlayerMenu'
@@ -168,6 +169,10 @@ export default function AndroidTransport({ chordSlotRef }: { chordSlotRef: (node
       <div className="android-transport-actions">
         <PlayerMenu closePanel={closePanel} />
         <button aria-label={t`Library`} aria-expanded={library} onClick={toggleLibrary}><Library size={19} /><ToolbarLabel>{t`Library`}</ToolbarLabel></button>
+        <FreePlayButton onClosed={() => {
+          closePanel()
+          void setClientPref('androidLastSong', undefined).catch(console.error)
+        }} />
         {midi && <button aria-label={playing || holding ? t`Pause` : t`Play`} disabled={!midi || (practicing && !songReady)} onClick={togglePlayback}>
           {playing || holding ? <Pause size={21} /> : <Play size={21} />}
           <ToolbarLabel>{playing || holding ? t`Pause` : t`Play`}</ToolbarLabel>

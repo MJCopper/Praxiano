@@ -72,7 +72,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getDemoFolder:      () => ipcRenderer.invoke('app:getDemoFolder'),
   readLicenses:       () => ipcRenderer.invoke('app:readLicenses'),
   loadMidiFromPath:   (path: string) => ipcRenderer.invoke('fs:loadMidiFromPath', path),
-  saveExport:         (songPath: string, libraryFolder: string | null, fileName: string, bytes: Uint8Array) => ipcRenderer.invoke('export:save', songPath, libraryFolder, fileName, bytes),
+  saveExport: async (songPath: string, libraryFolder: string | null, fileName: string, bytes: Uint8Array) => {
+    const path = await ipcRenderer.invoke('export:save', songPath, libraryFolder, fileName, bytes)
+    if (/\.(mid|midi|kar)$/i.test(fileName)) window.dispatchEvent(new CustomEvent('praxiano-midi-saved', { detail: path }))
+    return path
+  },
   statFiles:          (paths: string[]) => ipcRenderer.invoke('fs:statFiles', paths),
   checkLyrics:        (paths: string[]) => ipcRenderer.invoke('lyrics:check', paths),
   // MIDI Editor
@@ -123,7 +127,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Open with Praxiano: a song double-clicked in the system
   takeOpenWithFile:   () => ipcRenderer.invoke('openWith:take'),
   onOpenWithFile:     (fn: (filePath: string) => void) => { ipcRenderer.removeAllListeners('app:open-file'); ipcRenderer.on('app:open-file', (_e, filePath) => fn(filePath)) },
-  simulateOpenWith:   (filePath: string) => ipcRenderer.invoke('openWith:simulate', filePath),
+  simulateOpenWith:   () => ipcRenderer.invoke('openWith:simulate'),
   setHandModel:       (on: boolean) => ipcRenderer.invoke('hands:model', on),
   handReadsLoad:      () => ipcRenderer.invoke('handReads:load'),
   handReadsAdd:       (readings: [string, string][], done: string[]) => ipcRenderer.invoke('handReads:add', readings, done),

@@ -416,12 +416,12 @@ function LiveResponseControl() {
   return (
     <div style={{ display: 'grid', rowGap: 14 }}>
       <div style={{ minWidth: 0 }}>
-        {heading(engine === 'gm' ? t`With Basic` : engine === 'external' ? (vst ? t`With VST3` : t`With MIDI`) : engine === 'native' ? t`With Native` : t`With Studio`)}
+        {heading(engine === 'gm' ? t`With Basic` : engine === 'external' ? (vst ? t`With VST3` : t`With MIDI`) : t`With SoundFont`)}
         {engine === 'gm' && <HelpText>{t`Basic plays your keys through the built-in synthesizer.`}</HelpText>}
         {engine === 'external' && <HelpText>{vst ? t`Adjust the driver and buffer under Audio.` : t`Adjust latency on the receiving instrument.`}</HelpText>}
         {engine === 'native' && <HelpText>{nativeExclusive
-          ? t`Native is in Exclusive mode: your keys go straight to the sound card, the shortest delay this computer can do.`
-          : t`Native is sharing the sound card with other apps, which adds Windows' usual delay. For the shortest delay choose Exclusive under Settings › Audio › Sound engine.`}</HelpText>}
+          ? t`Low Latency (Exclusive) requests direct access to your sound card.`
+          : t`Low Latency (Shared) lets other apps play audio. For less delay, choose Exclusive in Settings › Audio › SoundFont.`}</HelpText>}
         {engine === 'samples' && (
           <>
             <ButtonRow>
@@ -441,9 +441,9 @@ function LiveResponseControl() {
           {heading(t`When a keyboard is plugged in`)}
           <SwitchRow label={t`Auto-switch to Exclusive`} value={autoLow} onChange={x => set({ autoLowLatency: x })} />
           <HelpText>{t`Recommended when you play along on a keyboard and nothing else on the computer needs sound.`}</HelpText>
-          <HelpText><b style={{ fontWeight: 600, fontStyle: 'normal', color: 'var(--text-default)' }}>{t`Keyboard plugged in:`}</b> {t`Native switches to Exclusive, for the shortest delay.`}</HelpText>
-          <HelpText><b style={{ fontWeight: 600, fontStyle: 'normal', color: 'var(--text-default)' }}>{t`Keyboard unplugged:`}</b> {t`once no keyboard is plugged in any more, Native switches back to Shared.`}</HelpText>
-          <HelpText>{t`Switched off, Native stays in the mode you choose.`}</HelpText>
+          <HelpText><b style={{ fontWeight: 600, fontStyle: 'normal', color: 'var(--text-default)' }}>{t`Keyboard plugged in:`}</b> {t`The low latency driver switches to Exclusive.`}</HelpText>
+          <HelpText><b style={{ fontWeight: 600, fontStyle: 'normal', color: 'var(--text-default)' }}>{t`Keyboard unplugged:`}</b> {t`The low latency driver returns to Shared when the last keyboard disconnects.`}</HelpText>
+          <HelpText>{t`Turn this off to keep your selected mode. Standard is unaffected.`}</HelpText>
         </div>
       )}
     </div>

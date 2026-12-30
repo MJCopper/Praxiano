@@ -1,3 +1,4 @@
+import { barHalo, heldHalo, barRadius, barWidth, shadeWaterfallBar } from './waterfallColor'
 import { useEffect, useRef } from 'react'
 import { isBlackKey } from '../../utils/midiParser'
 import { useStore } from '../../store'
@@ -7,6 +8,20 @@ import { rollGeometry } from '../../utils/rollGeometry'
 import { freePlayColor, freePlayHue } from '../../utils/freePlayColor'
 
 type Trail = { note: number; start: number; end: number }
+
+function contour(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  ctx.beginPath()
+  if (ctx.roundRect) ctx.roundRect(x, y, w, h, r)
+  else {
+    ctx.moveTo(x + r, y)
+    ctx.arcTo(x + w, y, x + w, y + h, r)
+    ctx.arcTo(x + w, y + h, x, y + h, r)
+    ctx.arcTo(x, y + h, x, y, r)
+    ctx.arcTo(x, y, x + w, y, r)
+    ctx.closePath()
+  }
+  ctx.fill()
+}
 
 // Follow the keyboard itself, including its octave and range transitions.
 // Keep live input off the React render path and stop drawing after the last tail.
@@ -52,7 +67,7 @@ export default function FreePlay() {
         for (let i = trails.length - 1; i >= 0; i--) {
           const { note, start, end } = trails[i]
           const bottom = height - Math.max(0, now - end) * speed
-          if (bottom <= 0) {
+          if (bottom <= (neon ? -barHalo[0].pad : 0)) {
             trails.splice(i, 1)
             continue
           }
@@ -63,36 +78,29 @@ export default function FreePlay() {
             if (end !== Infinity) moving = true
             continue
           }
-          const top = Math.max(-12, Math.min(bottom - 8, height - (now - start) * speed))
-          if (top > -12 || end !== Infinity) moving = true
-          const w = Math.max(2, key.width * 0.87)
+          const top = Math.max(-24, Math.min(bottom - 8, height - (now - start) * speed))
+          if (top > -24 || end !== Infinity) moving = true
+          const w = barWidth(key.width)
           const x = offset + key.x + (key.width - w) / 2
           const hue = freePlayHue(pitch, keyView)
           const color = freePlayColor(hue)
           const sounding = hitEffectsEnabled && end === Infinity
+          const h = bottom - top
+          const radius = barRadius(w, h)
           if (neon || sounding) {
-            const spread = sounding ? 12 : 7
-            const edge = spread / (w + 2 * spread)
-            const light = 'hsl(' + hue + (sounding ? ' 100% 65% / 62%)' : ' 95% 62% / 32%)')
-            const halo = ctx.createLinearGradient(x - spread, 0, x + w + spread, 0)
-            halo.addColorStop(0, 'transparent')
-            halo.addColorStop(edge, light)
-            halo.addColorStop(1 - edge, light)
-            halo.addColorStop(1, 'transparent')
-            ctx.fillStyle = halo
-            ctx.fillRect(x - spread, top, w + 2 * spread, bottom - top)
+            const layers = sounding ? heldHalo : barHalo
+            ctx.fillStyle = 'hsl(' + hue + (sounding ? ' 100% 65%)' : ' 95% 62%)')
+            for (const layer of layers) {
+              const pad = layer.pad
+              ctx.globalAlpha = layer.alpha * (sounding ? 1.25 : 0.55)
+              contour(ctx, x - pad, top - pad, w + 2 * pad, h + 2 * pad, radius + pad)
+            }
+            ctx.globalAlpha = 1
           }
           const fill = ctx.createLinearGradient(x, 0, x + w, 0)
-          fill.addColorStop(0, color)
-          fill.addColorStop(0.14, 'hsl(' + hue + ' 82% 60%)')
-          if (neon) fill.addColorStop(0.54, 'hsl(' + hue + (sounding ? ' 88% 47%)' : ' 82% 31%)'))
-          fill.addColorStop(0.9, 'hsl(' + hue + ' 78% 51%)')
-          fill.addColorStop(1, color)
-          ctx.beginPath()
-          if (ctx.roundRect) ctx.roundRect(x, top, w, bottom - top, Math.min(w * 0.24, 5))
-          else ctx.rect(x, top, w, bottom - top)
+          shadeWaterfallBar(fill, hue, neon, sounding)
           ctx.fillStyle = fill
-          ctx.fill()
+          contour(ctx, x, top, w, h, radius)
           ctx.lineWidth = 1
           ctx.strokeStyle = 'hsl(' + hue + ' 70% 78% / 65%)'
           ctx.stroke()

@@ -372,7 +372,7 @@ export default function ChannelStrip({ trackIndex, locked, isDragging, onDragSta
           accentColor="var(--knob-chorus)" size={52}
           disabled={knobsDisabled} label={'Chorus'} labelOffset={-10}
           title={'Chorus'} description={t`Thickens the tone`}
-          disabledHint={t`Switch to the Studio or Native engine to use Chorus.`}
+          disabledHint={t`Switch to SoundFont to use Chorus.`}
         />
       </div>
 
@@ -387,7 +387,7 @@ export default function ChannelStrip({ trackIndex, locked, isDragging, onDragSta
           accentColor="var(--knob-reverb)" size={52}
           disabled={knobsDisabled} label={'Reverb'} labelOffset={-10}
           title={'Reverb'} description={t`Adds room/space ambience`}
-          disabledHint={t`Switch to the Studio or Native engine to use Reverb.`}
+          disabledHint={t`Switch to SoundFont to use Reverb.`}
         />
       </div>
 
@@ -408,7 +408,7 @@ export default function ChannelStrip({ trackIndex, locked, isDragging, onDragSta
           accentColor="var(--text-amber)" size={52}
           disabled={knobsDisabled} bipolar label={t`Pan`}
           title={t`Pan`} description={t`Left/right position in the stereo field`}
-          disabledHint={t`Switch to the Studio or Native engine to use Pan.`}
+          disabledHint={t`Switch to SoundFont to use Pan.`}
         />
         <span style={{
           fontSize: 9, fontFamily: 'var(--font-mono)', letterSpacing: '0.06em',

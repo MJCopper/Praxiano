@@ -134,7 +134,7 @@ export function renderOutcome(length: number, isCancelled: () => boolean, notes:
   { k: 'cancelled' } | { k: 'audio' } | { k: 'failed'; reason: string } {
   if (isCancelled()) return { k: 'cancelled' }
   if (length > 0) return { k: 'audio' }
-  return { k: 'failed', reason: notes.sectionsFailedWith ? t`the Studio sound gave up: ${notes.sectionsFailedWith}` : t`the sound produced no audio` }
+  return { k: 'failed', reason: notes.sectionsFailedWith ? t`SoundFont rendering failed: ${notes.sectionsFailedWith}` : t`the sound produced no audio` }
 }
 
 /** Exports one song; resolves to the saved file's path, or null when cancelled */

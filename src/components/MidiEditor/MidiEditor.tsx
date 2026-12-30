@@ -1818,7 +1818,7 @@ export default function MidiEditor() {
               onMouseEnter={e => { e.currentTarget.style.color = 'var(--text-amber)'; e.currentTarget.style.borderColor = 'var(--accent-amber-strong)' }}
               onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-muted)'; e.currentTarget.style.borderColor = 'var(--border2)' }}
             >
-              <FolderOpen size={11} /> {t`Show in folder`}
+              <FolderOpen size={11} /> {t`Export a copy…`}
             </button>
             </Tooltip>
           ) : (

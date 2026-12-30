@@ -410,6 +410,7 @@ interface PraxianoStore {
   setAutoLevelOnLoad: (v: boolean) => void
 
   audioEngine: 'gm' | 'samples' | 'native' | 'external'
+  soundfontDriver: 'samples' | 'native'
   setAudioEngine: (engine: 'gm' | 'samples' | 'native' | 'external') => void
 
   chordPrompterEnabled: boolean
@@ -424,8 +425,6 @@ interface PraxianoStore {
 
   hideDemoFolder: boolean
   setHideDemoFolder: (v: boolean) => void
-  openWithAddsToLibrary: boolean
-  setOpenWithAddsToLibrary: (v: boolean) => void
   // Library lyrics mark (Settings › Show files with lyrics) and its remembered check results
   showLyricsMark: boolean
   showLanguageSwitcher: boolean
@@ -1041,7 +1040,9 @@ export const useStore = create<PraxianoStore>((set, get) => ({
   resetAll: () => {
     ;(window as any).__praxianoPlayer?.stop?.()
     set({
-      midi: null, tracks: [], barStarts: [],
+      midi: null, tracks: [], barStarts: [], mixerBaseline: {}, songKey: null, countIn: null,
+      metronomeEnabled: get().tapSession?.prevMetronome ?? get().metronomeEnabled,
+      tapSession: null,
       bpm: 120, originalBpm: 120, detectedKey: null,
       activeKeys: new Set(), activeKeyColors: new Map(),
       explorerKeys: new Set(), explorerKeyColors: new Map(),
@@ -1057,8 +1058,10 @@ export const useStore = create<PraxianoStore>((set, get) => ({
     })
   },
 
-  audioEngine: 'gm',
-  setAudioEngine: (audioEngine) => set({ audioEngine }),
+  audioEngine: 'samples',
+  soundfontDriver: 'samples',
+  setAudioEngine: (audioEngine) => set(audioEngine === 'native' || audioEngine === 'samples'
+    ? { audioEngine, soundfontDriver: audioEngine } : { audioEngine }),
 
   noteEditorEnabled: true,
   setNoteEditorEnabled: (noteEditorEnabled) => set({ noteEditorEnabled }),
@@ -1215,8 +1218,6 @@ export const useStore = create<PraxianoStore>((set, get) => ({
   // ── Demo folder visibility — persisted, default visible ───────────────────
   hideDemoFolder: false,
   setHideDemoFolder: (hideDemoFolder) => set({ hideDemoFolder }),
-  openWithAddsToLibrary: false,
-  setOpenWithAddsToLibrary: (openWithAddsToLibrary) => set({ openWithAddsToLibrary }),
   showLyricsMark: false,
   setShowLyricsMark: (showLyricsMark) => set({ showLyricsMark }),
   showLanguageSwitcher: false,
@@ -1549,6 +1550,10 @@ export function applySamplesIntroducedPref(
 }
 
 // ── Restore persisted library on startup ──────────────────────────────────────
+// SoundFont startup needs the saved output, but should not wait for a folder scan.
+let audioReady: () => void
+export const audioPrefsRestored = new Promise<void>(resolve => { audioReady = resolve })
+
 async function restoreLibraryPrefs() {
   // Analysis workers import shared store helpers without a renderer bridge.
   if (typeof window === 'undefined') return
@@ -1556,6 +1561,18 @@ async function restoreLibraryPrefs() {
     const prefs = await window.electronAPI?.getPrefs?.()
     if (!prefs) return
     const store = useStore.getState()
+    // Restore the bank before starting either driver, including imported files.
+    const bank = prefs.selectedSoundfont
+    if (bank === 'fluidr3-gm' || bank === 'musescore-general' ||
+        (typeof bank === 'string' && /^custom:[^/\\]+\.sf[23]$/i.test(bank))) store.setSelectedSoundfont(bank)
+    if (prefs.soundfontDriver === 'native' && navigator.userAgent.includes('Windows'))
+      useStore.setState({ soundfontDriver: 'native' })
+    if (prefs.audioEngine === 'gm' || prefs.audioEngine === 'external') store.setAudioEngine(prefs.audioEngine)
+    if (prefs.audioEngine === 'samples') store.setAudioEngine('samples')
+    // Native (beta) is Windows-only; elsewhere fall back to Samples
+    if (prefs.audioEngine === 'native') store.setAudioEngine(navigator.userAgent.includes('Windows') ? 'native' : 'samples')
+    applySamplesIntroducedPref(prefs, store)
+    audioReady()
     if (prefs.libraryFolder) {
       const files = await window.electronAPI.scanMidiFolder(prefs.libraryFolder)
       store.setLibraryFolderAndFiles(prefs.libraryFolder, files)
@@ -1602,11 +1619,6 @@ async function restoreLibraryPrefs() {
     if (typeof prefs.masterCompEnabled === 'boolean') store.setMasterCompEnabled(prefs.masterCompEnabled)
     if (typeof prefs.masterCompPreset === 'number') store.setMasterCompPreset(prefs.masterCompPreset)
     if (typeof prefs.autoLevelOnLoad === 'boolean') store.setAutoLevelOnLoad(prefs.autoLevelOnLoad)
-    if (prefs.audioEngine === 'external') store.setAudioEngine('external')
-    if (prefs.audioEngine === 'samples') store.setAudioEngine('samples')
-    // Native (beta) is Windows-only; elsewhere fall back to Samples
-    if (prefs.audioEngine === 'native') store.setAudioEngine(navigator.userAgent.includes('Windows') ? 'native' : 'samples')
-    applySamplesIntroducedPref(prefs, store)
     if (typeof prefs.showBarNumbers === 'boolean') store.setShowBarNumbers(prefs.showBarNumbers)
     if (typeof prefs.noteEditorEnabled === 'boolean') store.setNoteEditorEnabled(prefs.noteEditorEnabled)
     if (typeof prefs.practiceWaitOnEntry === 'boolean') useStore.setState({ practiceWaitOnEntry: prefs.practiceWaitOnEntry })
@@ -1653,7 +1665,6 @@ async function restoreLibraryPrefs() {
     if (typeof prefs.chordPrompterEnabled === 'boolean') store.setChordPrompterEnabled(prefs.chordPrompterEnabled)
     if (typeof prefs.chordTranscriptionEnabled === 'boolean') store.setChordTranscriptionEnabled(prefs.chordTranscriptionEnabled)
     if (typeof prefs.hideDemoFolder === 'boolean') store.setHideDemoFolder(prefs.hideDemoFolder)
-    if (typeof prefs.openWithAddsToLibrary === 'boolean') store.setOpenWithAddsToLibrary(prefs.openWithAddsToLibrary)
     if (typeof prefs.showLyricsMark === 'boolean') store.setShowLyricsMark(prefs.showLyricsMark)
     if (typeof prefs.showLanguageSwitcher === 'boolean') store.setShowLanguageSwitcher(prefs.showLanguageSwitcher)
     if (Array.isArray(prefs.menuLanguages)) store.setMenuLanguages(prefs.menuLanguages.filter((c: unknown): c is string => typeof c === 'string'))
@@ -1722,7 +1733,6 @@ async function restoreLibraryPrefs() {
     if (typeof prefs.hitEffectBloomSpread === 'number') store.setHitEffectBloomSpread(prefs.hitEffectBloomSpread)
     if (prefs.hitEffectScope === 'keyboard' || prefs.hitEffectScope === 'all') store.setHitEffectScope(prefs.hitEffectScope)
     if (typeof prefs.hitEffectColor === 'string' || prefs.hitEffectColor === null) store.setHitEffectColor(prefs.hitEffectColor)
-    if (prefs.selectedSoundfont === 'fluidr3-gm' || prefs.selectedSoundfont === 'musescore-general') store.setSelectedSoundfont(prefs.selectedSoundfont)
     // The language in use (Follow system, or chosen before the tick list existed) is ticked, as the menu lists it
     const menuNow = useStore.getState().menuLanguages
     const menuWithInUse = withLanguageInUse(menuNow, currentLanguage, c => hasWords(c))
@@ -1736,7 +1746,7 @@ async function restoreLibraryPrefs() {
 // Settles once the saved Library and settings are back, so a file opened at
 // launch (double-clicked in the system) loads with them in place
 export const libraryRestored: Promise<void> = new Promise(done => {
-  setTimeout(() => { void restoreLibraryPrefs().finally(done) }, 500)
+  setTimeout(() => { void restoreLibraryPrefs().finally(() => { audioReady(); done() }) }, 500)
 })
 
 // ── Persist Library tags — only after the restore, debounced 1 s ──
@@ -1903,7 +1913,6 @@ let _prevNoteEditorToolbarY:   number  | null = null
 let _prevChordPrompterEnabled: boolean | null = null
 let _prevChordTranscriptionEnabled: boolean | null = null
 let _prevHideDemoFolder: boolean | null = null
-let _prevOpenWithAddsToLibrary: boolean | null = null
 let _prevShowLyricsMark: boolean | null = null
 let _prevShowLanguageSwitcher: boolean | null = null
 let _prevMenuLanguages: string[] | null = null
@@ -2001,7 +2010,6 @@ const _unsubPrefs = useStore.subscribe((state) => {
     _prevChordPrompterEnabled = state.chordPrompterEnabled
     _prevChordTranscriptionEnabled = state.chordTranscriptionEnabled
     _prevHideDemoFolder = state.hideDemoFolder
-    _prevOpenWithAddsToLibrary = state.openWithAddsToLibrary
     _prevShowLyricsMark = state.showLyricsMark
     _prevShowLanguageSwitcher = state.showLanguageSwitcher
     _prevMenuLanguages = state.menuLanguages
@@ -2102,7 +2110,6 @@ const _unsubPrefs = useStore.subscribe((state) => {
     state.chordPrompterEnabled !== _prevChordPrompterEnabled ||
     state.chordTranscriptionEnabled !== _prevChordTranscriptionEnabled ||
     state.hideDemoFolder !== _prevHideDemoFolder ||
-    state.openWithAddsToLibrary !== _prevOpenWithAddsToLibrary ||
     state.showLyricsMark !== _prevShowLyricsMark ||
     state.showLanguageSwitcher !== _prevShowLanguageSwitcher ||
     state.menuLanguages !== _prevMenuLanguages ||
@@ -2195,7 +2202,6 @@ const _unsubPrefs = useStore.subscribe((state) => {
     _prevChordPrompterEnabled = state.chordPrompterEnabled
     _prevChordTranscriptionEnabled = state.chordTranscriptionEnabled
     _prevHideDemoFolder = state.hideDemoFolder
-    _prevOpenWithAddsToLibrary = state.openWithAddsToLibrary
     _prevShowLyricsMark = state.showLyricsMark
     _prevShowLanguageSwitcher = state.showLanguageSwitcher
     _prevMenuLanguages = state.menuLanguages
@@ -2257,6 +2263,7 @@ const _unsubPrefs = useStore.subscribe((state) => {
       masterCompPreset: state.masterCompPreset,
       autoLevelOnLoad: state.autoLevelOnLoad,
       audioEngine: state.audioEngine,
+      soundfontDriver: state.soundfontDriver,
       showBarNumbers: state.showBarNumbers,
       noteEditorEnabled: state.noteEditorEnabled,
       practiceWaitOnEntry: state.practiceWaitOnEntry,
@@ -2294,7 +2301,6 @@ const _unsubPrefs = useStore.subscribe((state) => {
       chordPrompterEnabled: state.chordPrompterEnabled,
       chordTranscriptionEnabled: state.chordTranscriptionEnabled,
       hideDemoFolder: state.hideDemoFolder,
-      openWithAddsToLibrary: state.openWithAddsToLibrary,
       showLyricsMark: state.showLyricsMark,
       showLanguageSwitcher: state.showLanguageSwitcher,
       menuLanguages: state.menuLanguages,

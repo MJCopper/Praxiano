@@ -107,6 +107,11 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
   const indexedFiles=useStore(s=>s.libraryFiles.length)
   useEffect(()=>{if(indexedFiles) libraryLoaded()},[indexedFiles])
   useEffect(installLessonCheckpoints, [])
+  useEffect(() => {
+    const saved = (event: Event) => void useStore.getState().notifyLibrarySaved((event as CustomEvent<string>).detail)
+    window.addEventListener('praxiano-midi-saved', saved)
+    return () => window.removeEventListener('praxiano-midi-saved', saved)
+  }, [])
   useStoreReviewService()
   useIndexLesson()
   useLoadTrills()
@@ -152,7 +157,14 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
   useComputerPianoInput()
   useEffect(() => {
     if (isAndroidApp) return
-    const dispose = installTouchKeyboard(() => usesLiveScreenKeys(usePractice.getState().active))
+    const dispose = installTouchKeyboard(event => {
+      if (usesLiveScreenKeys(usePractice.getState().active)) return true
+      // Keep Shift-click for chord locking. Normal previews follow pointer up.
+      if (event.shiftKey) return false
+      const state = useStore.getState()
+      if (state.lockedKeys.size) state.clearLockedKeys()
+      return true
+    })
     const unsubscribe = usePractice.subscribe((state, previous) => {
       if (previous.active && !state.active) window.dispatchEvent(new Event('praxiano-release-touch'))
     })
@@ -207,24 +219,9 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
   // Copy external files into the library before opening through the shared loader.
   const loadDroppedFilePath = useCallback(async (filePath: string) => {
     const request = beginSongOpen()
+    await libraryRestored
     const libraryFolder = useStore.getState().libraryFolder
-
-    if (!libraryFolder) {
-      // No library configured — load directly from wherever the file lives
-      await loadFileIntoPlayer(filePath, request)
-      return
-    }
-
-    const normLib  = libraryFolder.replace(/\\/g, '/').replace(/\/$/, '').toLowerCase()
-    const normFile = filePath.replace(/\\/g, '/').toLowerCase()
-    const isInside = normFile.startsWith(normLib + '/')
-
-    if (isInside) {
-      await loadFileIntoPlayer(filePath, request)
-      return
-    }
-
-    // File is outside the library — copy in, rescan, then load the copy
+    if (!libraryFolder || !isCurrentSongOpen(request)) return
     try {
       const destPath = await window.electronAPI.copyMidiToLibrary(filePath, libraryFolder)
       const files    = await window.electronAPI.scanMidiFolder(libraryFolder)
@@ -239,12 +236,6 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
     }
   }, [showDropError, loadFileIntoPlayer])
 
-  // ── Open with Praxiano: a song double-clicked in the system ──────────────────
-  // Opens where it lives, or, with "Add to Library on double click" on, is
-  // copied into the Library first exactly as a dropped file is. The double
-  // click was the choice, so no "replace the open file?" question; the unsaved
-  // changes warning still comes first. A song from launch waits until the
-  // saved Library is back, so it opens with the same settings as any other.
   // ── Practice queue: how a queued song is opened (the usual way, so the unsaved
   // changes warning still comes first) and started; used by ↓ / ↑, the queue's
   // buttons and the end-of-song card (utils/queueControl.ts) ──
@@ -275,7 +266,7 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
 
   const openWithRef = useRef<(filePath: string) => void>(() => {})
   openWithRef.current = (filePath: string) => {
-    if (useStore.getState().openWithAddsToLibrary) { void loadDroppedFilePath(filePath); return }
+    if (!isAndroidApp) { void loadDroppedFilePath(filePath); return }
     void loadFileIntoPlayer(filePath).then(result => {
       if (result === 'failed') showDropError(t`Could not open this file.`)
     }).catch(() => showDropError(t`Could not open this file.`))

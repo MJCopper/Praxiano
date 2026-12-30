@@ -46,7 +46,12 @@ public class PraxianoPracticeDb: CAPPlugin, CAPBridgedPlugin {
         for (i, value) in args.enumerated() {
             let index = Int32(i+1)
             let result: Int32
-            if value is NSNull {
+            if let blob = command["blobIndex"] as? Int, blob == i {
+                guard let text = value as? String, let data = Data(base64Encoded: text) else { throw CocoaError(.coderInvalidValue) }
+                result = data.withUnsafeBytes { bytes in
+                    sqlite3_bind_blob(stmt, index, bytes.baseAddress, Int32(bytes.count), unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+                }
+            } else if value is NSNull {
                 result = sqlite3_bind_null(stmt, index)
             } else if let text = value as? String {
                 result = sqlite3_bind_text(stmt, index, text, Int32(text.utf8.count), unsafeBitCast(-1, to: sqlite3_destructor_type.self))
@@ -64,6 +69,10 @@ public class PraxianoPracticeDb: CAPPlugin, CAPBridgedPlugin {
             for i in 0..<sqlite3_column_count(stmt) {
                 let name = String(cString: sqlite3_column_name(stmt, i))
                 switch sqlite3_column_type(stmt, i) {
+                case SQLITE_BLOB:
+                    let count = Int(sqlite3_column_bytes(stmt, i))
+                    guard let bytes = sqlite3_column_blob(stmt, i) else { throw CocoaError(.coderInvalidValue) }
+                    row[name] = Data(bytes: bytes, count: count).base64EncodedString()
                 case SQLITE_NULL: row[name] = NSNull()
                 case SQLITE_INTEGER: row[name] = sqlite3_column_int64(stmt, i)
                 case SQLITE_FLOAT: row[name] = sqlite3_column_double(stmt, i)

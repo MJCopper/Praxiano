@@ -371,6 +371,14 @@
   grid-template-columns: repeat(auto-fit, minmax(min(84px, 100%), 1fr));
   gap: 6px;
 }
+.soundfont-driver-label {
+  margin: 12px 0 6px;
+  color: var(--text-default);
+  font-weight: 600;
+}
+.audio-engines.soundfont-drivers {
+  grid-template-columns: repeat(auto-fit, minmax(min(146px, 100%), 1fr));
+}
 .audio-engines button,
 .studio-fonts button {
   display: flex;

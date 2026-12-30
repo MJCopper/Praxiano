@@ -1,3 +1,4 @@
+import { midiLibrary } from './midiLibrary'
 import {migrateCatalogue,catalogSchema,courseYear,catalogue,type Request as CatalogRequest} from '../src/practice/catalogSql'
 import { DatabaseSync, backup } from 'node:sqlite'
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
@@ -30,6 +31,7 @@ export function practiceDatabase(dir: string, options: DatabaseOptions = {}) {
   mkdirSync(dir, { recursive: true })
   const db = new DatabaseSync(join(dir, 'history.sqlite'))
   db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000')
+  const library = midiLibrary(db)
   const prepared = new Map<string, ReturnType<DatabaseSync['prepare']>>()
   function prepare(sql: string) {
     let query = prepared.get(sql)
@@ -56,6 +58,8 @@ export function practiceDatabase(dir: string, options: DatabaseOptions = {}) {
   let lastFingerprint: { path: string; size: number; mtime: number; key: string | null } | undefined
   const fingerprintOf = options.keyOf ?? ((path: string) => {
     try {
+      const stored = library.info(path)
+      if (stored) return stored.fingerprint
       const { size, mtimeMs } = statSync(path)
       if (lastFingerprint?.path === path && lastFingerprint.size === size && lastFingerprint.mtime === mtimeMs) return lastFingerprint.key
       const key = readFingerprint(path)
@@ -63,7 +67,7 @@ export function practiceDatabase(dir: string, options: DatabaseOptions = {}) {
       return key
     } catch { return null }
   })
-  const isPresent = options.exists ?? existsSync
+  const isPresent = options.exists ?? ((path: string) => !!library.info(path) || existsSync(path))
 
   function saveTranslations(values: Record<string, unknown>) {
     return Object.entries(values).map(([key, value]) => value === undefined
@@ -108,6 +112,7 @@ export function practiceDatabase(dir: string, options: DatabaseOptions = {}) {
     return snapshot(path)
   }
   return {
+    library,
     index(songs: readonly { path: string; name: string }[]) {
       batch(indexSongs(songs))
     },

@@ -391,7 +391,7 @@ function LibraryPanel({ hidden = false }: { hidden?: boolean }) {
   const [dragOverFolder, setDragOverFolder] = useState<string | null>(null)
   const [renamingFolder, setRenamingFolder] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
-  // Real subfolder names from disk — includes empty folders, which the file-derived
+  // Library subfolder names — includes empty folders, which the file-derived
   // folder list below can't see on its own (it only knows about folders that hold midi files).
   const [libraryFolderNames, setLibraryFolderNames] = useState<string[]>([])
   useEffect(() => {
@@ -449,19 +449,13 @@ function LibraryPanel({ hidden = false }: { hidden?: boolean }) {
 
     const currentLibraryFolder = (useStore.getState() as any).libraryFolder as string | null
     if (!currentLibraryFolder) {
-      showDropError(t`Set a library folder first.`)
+      showDropError(t`The library is still loading.`)
       return
     }
 
     const filePath = window.electronAPI.getPathForFile(file)
-    const normLib  = currentLibraryFolder.replace(/\\/g, '/').replace(/\/$/, '').toLowerCase()
-    const normFile = filePath.replace(/\\/g, '/').toLowerCase()
-    const isInside = normFile.startsWith(normLib + '/')
-
     try {
-      if (!isInside) {
-        await window.electronAPI.copyMidiToLibrary(filePath, currentLibraryFolder)
-      }
+      await window.electronAPI.copyMidiToLibrary(filePath, currentLibraryFolder)
       const files = await window.electronAPI.scanMidiFolder(currentLibraryFolder)
       setLibraryFiles(files)
     } catch (err) {
@@ -693,7 +687,7 @@ function LibraryPanel({ hidden = false }: { hidden?: boolean }) {
   }
 
   // ── Folder picker — opens Electron folder dialog and scans for MIDI files ─
-  // "Set your MIDI folder" blinks to say where to start, until it's clicked, and
+  // "Import a MIDI folder" blinks to say where to start, until it's clicked, and
   // never while a tour is showing (its rings blink the same way: a blink left
   // after closing the tour looked like a step that hadn't closed)
   const [folderAsked, setFolderAsked] = useState(false)
@@ -702,9 +696,9 @@ function LibraryPanel({ hidden = false }: { hidden?: boolean }) {
   const handlePickFolder = async () => {
     setFolderAsked(true)
     try {
-      const result = await window.electronAPI.openFolder()
-      if (!result) return
       setLoading(true)
+      const result = await window.electronAPI.openFolder()
+      if (!result) { setLoading(false); return }
       const files = await window.electronAPI.scanMidiFolder(result)
       setLibraryFolderAndFiles(result, files)
       setLoading(false)
@@ -787,7 +781,7 @@ function LibraryPanel({ hidden = false }: { hidden?: boolean }) {
     }
 
     // ── Include empty folders too (no midi files yet), so a freshly-created or
-    // pre-existing-on-disk empty folder still gets a row to drop files into ──
+    // previously created empty folder still gets a row to drop files into ──
     for (const name of libraryFolderNames) if (!folderMap.has(name)) folderMap.set(name, [])
 
     const folders: FolderGroup[] = []
@@ -1076,14 +1070,6 @@ function LibraryPanel({ hidden = false }: { hidden?: boolean }) {
             {!hidden && <><ResumeLesson /><LessonVersions /></>}
             {/* Current folder display */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-              <Tooltip title={t`Change library folder`} oneLine wrapperStyle={{ flexShrink: 0 }}>
-              <button
-                onClick={handlePickFolder}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, display: 'flex', flexShrink: 0 }}
-              >
-                <FolderOpen size={11} style={{ color: 'var(--text-amber)' }} />
-              </button>
-              </Tooltip>
               {/* ── Fuzzy search — any artist/song/filename, across all subfolders ── */}
               <div style={{
                 flex: 1, display: 'flex', alignItems: 'center', gap: 4,
@@ -1129,21 +1115,17 @@ function LibraryPanel({ hidden = false }: { hidden?: boolean }) {
               </Tooltip>
             </div>
 
-            {/* Active library path — click opens the folder (shows files; the folder-picker dialog above never does, that's OS-level) */}
-            <Tooltip title={t`Open folder`} oneLine wrapperStyle={{ display: 'block', width: '100%' }}>
-            <div
-              onClick={() => libraryFolder && window.electronAPI.openFolderInExplorer(libraryFolder)}
-              style={{
-                fontSize: 10, lineHeight: '11px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)',
-                padding: '4px 2px', marginBottom: 6, cursor: 'pointer',
-                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-              }}
-              onMouseEnter={e => e.currentTarget.style.color = 'var(--text-amber)'}
-              onMouseLeave={e => e.currentTarget.style.color = 'var(--text-muted)'}
-            >
-              {libraryFolder}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
+              <button type="button" data-tour="library-folder" onClick={handlePickFolder} disabled={loading}
+                style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 'var(--text-xs)', color: 'var(--text-amber)' }}>
+                <FolderOpen size={13} />{t`Import folder`}
+              </button>
+              <button type="button" disabled={loading || !libraryFiles.length}
+                onClick={() => window.electronAPI.openFolderInExplorer(libraryFolder)}
+                style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                {t`Export library…`}
+              </button>
             </div>
-            </Tooltip>
 
             {controls}
             {/* Filter tabs, then the tags row under them */}
@@ -1261,7 +1243,7 @@ function LibraryPanel({ hidden = false }: { hidden?: boolean }) {
             }}
           >
             <FolderOpen size={13} />
-            {t`Set your MIDI folder`}
+            {t`Import a MIDI folder`}
           </button>
         )}
       </div>
@@ -1322,7 +1304,7 @@ function LibraryPanel({ hidden = false }: { hidden?: boolean }) {
             <ContextMenuItem
               onClick={() => { window.electronAPI.showItemInFolder(contextMenu.path); setContextMenu(null) }}
             >
-              {t`Show in folder`}
+              {t`Export a copy…`}
             </ContextMenuItem>
             {/* ── A lesson version (prepared or rebuilt): its original, or away to the bin ── */}
             {isLessonVersion(contextMenu.path) && (
@@ -1477,7 +1459,7 @@ function LibraryPanel({ hidden = false }: { hidden?: boolean }) {
             <ContextMenuItem
               onClick={() => { const folder = folderContextMenu.folder; setFolderContextMenu(null); if (libraryFolder) window.electronAPI.openFolderInExplorer(`${libraryFolder}/${folder}`) }}
             >
-              {t`Show in folder`}
+              {t`Export folder…`}
             </ContextMenuItem>
             {!isProtectedFolder(folderContextMenu.folder) && (<>
               <ContextMenuItem

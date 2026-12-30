@@ -16,6 +16,7 @@ export function runSettingsWindowStoreTest(): number {
   S().closeSettingsWindow()
   check(!S().settingsWindowOpen, 'closes')
 
+  check(S().audioEngine === 'samples' && S().soundfontDriver === 'samples', 'SoundFont Standard is the default')
   check(S().samplesIntroduced === false, 'samplesIntroduced starts false')
   S().setSamplesIntroduced(true)
   check(S().samplesIntroduced === true, 'setter works')

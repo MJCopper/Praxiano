@@ -1107,11 +1107,10 @@ export function useSamplesEngine() {
 
   // ── Live soundfont switching (Settings panel dropdown) ────────────────────
   useEffect(() => {
-    let prevId = useStore.getState().selectedSoundfont
-    const unsub = useStore.subscribe((state) => {
-      if (state.selectedSoundfont === prevId) return
-      prevId = state.selectedSoundfont
-      if (_synthReady) loadSelectedSoundfont(prevId).catch(() => {})
+    const unsub = useStore.subscribe((state, previous) => {
+      if (!_synthReady || state.audioEngine !== 'samples') return
+      if (previous.audioEngine !== 'samples' || state.selectedSoundfont !== previous.selectedSoundfont)
+        loadSelectedSoundfont(state.selectedSoundfont).catch(() => {})
     })
     return () => unsub()
   }, [])

@@ -25,7 +25,7 @@ import { isCountingIn, cancelCountIn } from '../../utils/countInRunner'
 import { ContextMenu, ContextMenuItem, ContextMenuDivider, useMenuDismiss } from '../ContextMenu'
 import { t } from '../../utils/i18n'
 import { songTitle, versionWords } from '../../utils/songTitle'
-import { confirmSongAway } from '../../utils/unsavedPrompt'
+import { closePlayerSong, FreePlayButton } from '../Workspace/FreePlayButton'
 import { SaveBadge } from './SaveBadge'
 import { QueueButton } from './QueueButton'
 
@@ -135,7 +135,6 @@ export default function TopBar() {
   const accidentals = useStore((s) => s.accidentals)
   const chordExplorerOpen = useStore((s) => s.chordExplorerOpen)
   const explorerPausesPlayback = useStore((s) => s.explorerPausesPlayback)
-  const resetAll = useStore((s) => s.resetAll)
   const barStarts = useStore((s) => s.barStarts)
   const chordSequence = useStore((s) => s.chordSequence)
 
@@ -148,10 +147,6 @@ export default function TopBar() {
     if (isCountingIn()) { cancelCountIn(); return }
     if (playbackState === 'playing') pause(); else play()
   }, [playbackState, play, pause])
-
-  const handleReset = useCallback(async () => {
-    if (await confirmSongAway(t`Save your changes before closing the song?`, t`Close Without Saving`, t`Save All & Close`)) resetAll()
-  }, [resetAll])
 
   const handleScrubStart = useCallback(() => {
     wasPlayingRef.current = playbackState === 'playing'
@@ -291,7 +286,7 @@ export default function TopBar() {
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1 }}>
           <Tooltip title={t`Reset`} description={t`Closes the file and resets tempo,
 transpose, and playback to defaults.`} placement="bottom">
-            <span onClick={handleReset} className="app-no-drag" style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2 }}>
+            <span onClick={closePlayerSong} className="app-no-drag" style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2 }}>
               <PraxianoLogo />
               <span style={{ color: 'var(--text-inactive)', fontSize: 10, fontFamily: 'var(--font-mono)', whiteSpace: 'nowrap' }}>
                 v{__APP_VERSION__}
@@ -302,6 +297,7 @@ transpose, and playback to defaults.`} placement="bottom">
           </Tooltip>
           <LogoTools />
         </div>
+        <FreePlayButton />
         <Tooltip title={t`Open a file (Ctrl+O)`} description={t`Loads a supported file from
 disk to start a new session.`} placement="bottom">
           <button

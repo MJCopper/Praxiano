@@ -734,10 +734,31 @@ textarea:focus-visible,
 @keyframes praxiano-countin-pop { from { transform: scale(1.25); opacity: 0.2 } to { transform: scale(1); opacity: 0.85 } }
 .praxiano-countin-pop { animation: praxiano-countin-pop 0.15s ease-out }
 @media (prefers-reduced-motion: reduce) { .praxiano-countin-pop { animation: none } }
-/* practice mode: a key the song waits for, slowly coming and going (Keyboard.tsx WaitPulse) */
-@keyframes praxiano-wait-pulse { 0%, 100% { opacity: 0.25 } 50% { opacity: 0.9 } }
-.praxiano-wait-pulse { animation: praxiano-wait-pulse 1.2s ease-in-out infinite }
-@media (prefers-reduced-motion: reduce) { .praxiano-wait-pulse { animation: none; opacity: 0.7 } }
+/* Keep the key finish and labels visible. Only opacity changes during a cue. */
+@keyframes praxiano-wait-pulse {
+  0%, 100% { opacity: .38 }
+  50% { opacity: .95 }
+}
+.praxiano-wait-pulse {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 62% 54% at 50% 22%, #ffffff70, transparent),
+    linear-gradient(90deg, currentColor, transparent 45%, currentColor),
+    linear-gradient(180deg, currentColor, transparent 70%, currentColor);
+  box-shadow:
+    inset 0 0 0 1px #ffffff88,
+    inset 0 0 8px currentColor,
+    0 0 5px 1px currentColor,
+    0 0 15px 2px color-mix(in srgb, currentColor 70%, transparent);
+  animation: praxiano-wait-pulse 1.5s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .praxiano-wait-pulse { animation: none; opacity: .8 }
+}
 /* practice mode: HOW IT WENT while there are words not read yet (PracticeTopBar) */
 @keyframes praxiano-soft-pulse { 0%, 100% { opacity: 1 } 50% { opacity: 0.35 } }
 .praxiano-soft-pulse { animation: praxiano-soft-pulse 2.4s ease-in-out infinite }
@@ -754,6 +775,27 @@ textarea:focus-visible,
 }
 [data-android-note][data-black-key] {
   --key-finish: linear-gradient(90deg, #03112640, transparent 9%, #ffffff1a 24%, transparent 78%, #03112652), linear-gradient(180deg, #0b162944, transparent 10%, #10162833 79%, #ffffff38 89%, #09132466 93%);
+}
+/* Lift played keys within their own layer so light reaches both neighbours.
+   The black-key layer stays above the white keys and handles its own touches. */
+[data-android-note][data-key-glow] {
+  --key-light: var(--glow-color, var(--pressed-key));
+  --played-key-shadow:
+    inset 0 0 0 1px #ffffff70,
+    inset 0 0 7px var(--key-light),
+    0 0 4px 1px var(--key-light),
+    0 0 clamp(8px, 1vw, 15px) 2px color-mix(in srgb, var(--key-light) 64%, transparent);
+  z-index: 1;
+}
+[data-android-note][data-key-glow]::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset: 0 -9px -5px;
+  background:
+    radial-gradient(ellipse 40% 46% at 50% 0, #ffffff42, transparent),
+    radial-gradient(ellipse 50% 72% at 50% 38%, var(--key-light) 0%, transparent 100%);
+  opacity: .48;
 }
 [data-android-note][data-touch-pressed] {
   background-color: var(--pressed-key, var(--text-amber)) !important;

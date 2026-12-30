@@ -65,7 +65,7 @@ function onHostMessage(e: MessageEvent) {
   else if (m.t === 'render-error') _renders.fail(m.id, m.message)
   else if (m.t === 'stopped') { stoppedWaiters.forEach(w => w()); stoppedWaiters = [] }
   else if (m.t === 'started') {
-    useNativeAudio.setState({ phase: 'running', status: m.status, error: null })
+    if (startOpts) useNativeAudio.setState({ phase: 'running', status: m.status, error: null })
     startedWaiters.forEach(w => w(true)); startedWaiters = []
   } else if (m.t === 'error') {
     console.error('[Praxiano Native]', m.during, m.message)
@@ -89,6 +89,7 @@ export async function startNative(opts: { soundfonts: string[]; exclusive: boole
   startOpts = opts
   useNativeAudio.setState({ phase: 'connecting', error: null })
   if (!port && !(await connect())) return false
+  if (startOpts !== opts) return false
   useNativeAudio.setState({ phase: 'starting' })
   const started = new Promise<boolean>(res => startedWaiters.push(res))
   port!.postMessage({ t: 'start', ...opts })
@@ -98,6 +99,7 @@ export async function startNative(opts: { soundfonts: string[]; exclusive: boole
 /** Stops the engine; resolves once the sound card is released (in exclusive
  *  mode nothing else can play until then — the Web Audio engines included) */
 export function stopNative(): Promise<void> {
+  startOpts = null
   const wasOn = useNativeAudio.getState().phase !== 'off'
   useNativeAudio.setState({ phase: 'off', status: null })
   if (!port || !wasOn) return Promise.resolve()
@@ -121,7 +123,7 @@ export async function nativeRenderOffline(
   packed: { job: unknown; times: Float64Array; tracks: Uint16Array; bytes: Uint8Array; trackCount: number; duration: number },
   onProgress?: (p: number) => void, isCancelled?: () => boolean,
 ): Promise<Float32Array[] | null> {
-  if (!port && !(await connect())) throw new Error(useNativeAudio.getState().error ?? t`Native sound is unavailable`)
+  if (!port && !(await connect())) throw new Error(useNativeAudio.getState().error ?? t`Low latency sound is unavailable`)
   const id = ++_renderId
   const cancelWatch = setInterval(() => { if (isCancelled?.()) port?.postMessage({ t: 'render-cancel', id }) }, 100)
   if (onProgress) _renderProgress.set(id, onProgress)
@@ -138,6 +140,7 @@ export async function nativeRenderOffline(
 /** One engine call; silently dropped while the engine isn't running */
 export function nativeCall(method: string, ...args: unknown[]) {
   if (useNativeAudio.getState().phase !== 'running') return
+  if (method === 'setExclusive' && startOpts) startOpts.exclusive = Boolean(args[0])
   port?.postMessage({ t: 'call', m: method, a: args })
 }
 

@@ -5,10 +5,19 @@ Open **Settings → Audio → Sound engine**. The choices depend on your device.
 | Choose | When you want to… |
 |---|---|
 | **Basic** | Start playing with the built-in sounds |
-| **Studio** | Load a SoundFont for a different piano sound |
-| **Native** | Use the native audio engine where available |
+| **SoundFont** | Play sampled instruments |
 | **MIDI** | Send notes to another app or a hardware instrument |
 | **VST3** | Play a compatible plug-in inside Praxiano on Windows |
+
+## Choose a SoundFont
+
+On desktop, choose **SoundFont** and select a sound set or import an SF2 or SF3 file. On Windows, **Audio driver** offers three options that share your selection.
+
+- **Standard** uses system audio and supports extra outputs.
+- **Low Latency (Shared)** lets you hear other apps while you play.
+- **Low Latency (Exclusive)** requests direct access to the device for the shortest delay. Other apps may fall silent.
+
+To keep your chosen low latency mode when connecting a keyboard, turn off **Auto-switch to Exclusive** under **MIDI Keyboard → Sound & Latency**.
 
 ## Use a VST3 instrument
 
