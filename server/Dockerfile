@@ -1,4 +1,6 @@
 FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
+LABEL org.opencontainers.image.source="https://github.com/MJCopper/Praxiano" \
+      org.opencontainers.image.description="Personal MIDI library and practice sync for Praxiano"
 WORKDIR /app
 RUN mkdir /data && chown node:node /data
 COPY server.mts ./

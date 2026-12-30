@@ -1,7 +1,7 @@
 services:
   praxiano-server:
-    image: praxiano-server:1
-    build: .
+    image: ${PRAXIANO_IMAGE:-ghcr.io/mjcopper/praxiano-server:1}
+    platform: linux/amd64
     restart: unless-stopped
     logging:
       driver: local

@@ -4,7 +4,8 @@ Run `praxiano-server` on your Docker host to keep your MIDI library and practice
 
 | Setting | Default |
 |---|---|
-| Image | `praxiano-server:1` |
+| Image | `ghcr.io/mjcopper/praxiano-server:1` |
+| Platform | Linux AMD64 (Intel or AMD 64-bit) |
 | Host address | `http://127.0.0.1:8725` |
 | SQLite database | `/data/praxiano.sqlite` in the Docker volume `data` |
 | API token | `./secrets/api_token` on the host |
@@ -12,10 +13,15 @@ Run `praxiano-server` on your Docker host to keep your MIDI library and practice
 
 ## 1. Prepare the server
 
-You’ll need Docker with Compose, OpenSSL and a Linux host. Choose one installation method and run the remaining commands from the directory containing [compose.yaml](../server/compose.yaml).
+Use Docker with Compose and OpenSSL on your Linux x64 host. After the [first publication](#publish-from-github), download [compose.yaml](../server/compose.yaml) into a dedicated directory. Run the remaining commands there.
 
-- **Prebuilt image for Linux x64** — copy `compose.yaml` and `praxiano-server-1-linux-amd64.tar.gz` from `release/Praxiano-Sync/` into a dedicated directory on your server. If you also copied `server.sha256`, run `sha256sum -c server.sha256` to verify both files.
-- **Build from source** — open the repository’s `server/` directory. The [Dockerfile](../server/Dockerfile) builds independently of the Praxiano app.
+```sh
+mkdir -p praxiano-server
+cd praxiano-server
+curl -fsSL https://raw.githubusercontent.com/MJCopper/Praxiano/main/server/compose.yaml -o compose.yaml
+```
+
+**Already running Praxiano Server?** Back up first. Replace the Compose file in your existing project directory, preserving any custom ports or networks. Keep your existing project name, `data` volume and `secrets/api_token`. Skip token creation and go to step 2. Changing the Compose project name can start a new, empty volume.
 
 Create the token once. This command refuses to overwrite an existing token.
 
@@ -29,17 +35,11 @@ The image runs as UID 1000. If your host user has a different UID, give the cont
 
 ## 2. Start the container
 
-**With the prebuilt image**, run
+For a public image you can pull directly. For a private image, run `docker login ghcr.io -u YOUR_GITHUB_USERNAME` first. At the password prompt enter a GitHub personal access token (classic) with `read:packages` and access to the package. The Praxiano API token is only for connecting your devices.
 
 ```sh
-docker load -i praxiano-server-1-linux-amd64.tar.gz
-docker compose up -d --no-build
-```
-
-**With the source files**, run
-
-```sh
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
 
 Check that the service is ready.
@@ -90,7 +90,7 @@ Restore checks database integrity and MIDI hashes, refuses to overwrite an exist
 
 ## Updates and token rotation
 
-- **Update the image** — back up first, then repeat the start commands for your installation method in the same directory and Compose project. Keep the token and volume.
+- **Update the image** — back up first, then run `docker compose pull` and `docker compose up -d` in the same directory and Compose project. Keep the token and volume.
 - **Replace a lost or exposed token** — run the commands below, then enter the new token on each trusted device. Previously downloaded copies remain on disconnected devices.
 
 ```sh
@@ -115,3 +115,24 @@ The container listens on TCP port 8725. Mount persistent storage at `/data`. The
 | `PRAXIANO_DB` | Optional database path inside the container. Keep it on a persistent volume. |
 
 The [OpenAPI reference](../server/openapi.yaml) describes the versioned endpoints. The health check is public. Data requests require an `Authorization: Bearer …` header.
+
+## Publish from GitHub
+
+The [Publish Praxiano Server workflow](../.github/workflows/publish-server.yml) runs when a push to `main` changes `server/` or the workflow itself. You can also run it manually from **Actions → Publish Praxiano Server → Run workflow** on `main`. The runner builds for Intel and AMD x64, runs the server tests and checks authenticated access through Compose before publishing to GitHub Container Registry (GHCR).
+
+1. Push the workflow to `main` and check the [Actions run](https://github.com/MJCopper/Praxiano/actions/workflows/publish-server.yml). The workflow uses GitHub’s automatic `GITHUB_TOKEN` with package write access.
+2. Open the [container package](https://github.com/users/MJCopper/packages/container/package/praxiano-server). New packages default to private. For anonymous pulls, the package owner can change visibility to public in **Package settings**. Otherwise keep it private and sign in on the Docker host.
+3. Run the pull and start commands from step 2. Publishing an image leaves running servers on their current version until you update them.
+
+| Tag | When it is published |
+|---|---|
+| `1` | Default for Compose, tracking the current v1 build on main |
+| `latest` | Same tested build from main |
+| `sha-<full commit SHA>` | Each published commit |
+| `1.0.0` | Example release built by pushing Git tag `server-v1.0.0` |
+
+To choose a specific published version, set `PRAXIANO_IMAGE=ghcr.io/mjcopper/praxiano-server:1.0.0` in the Compose directory’s `.env` file, then pull and start again. See [GitHub’s Container Registry guide](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) for package access.
+
+### Run without GHCR
+
+If the image hasn’t been published yet, build locally from the repository’s `server/` directory with `docker build --platform linux/amd64 -t praxiano-server:1 .`. Alternatively, load the previous offline archive with `docker load -i praxiano-server-1-linux-amd64.tar.gz`. Set `PRAXIANO_IMAGE=praxiano-server:1` in the Compose directory’s `.env` and run `docker compose up -d --pull never`. Remove that override when switching to GHCR.

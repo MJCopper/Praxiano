@@ -1,0 +1,59 @@
+name: Publish Praxiano Server
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'server/**'
+      - '.github/workflows/publish-server.yml'
+    tags: ['server-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish-server-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/mjcopper/praxiano-server
+
+jobs:
+  publish:
+    if: github.repository == 'MJCopper/Praxiano' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/server-v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Build Linux AMD64 and test the image
+        run: |
+          docker build --platform linux/amd64 \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$IMAGE:sha-$GITHUB_SHA" server
+          scripts/with-test-stage.sh bash server/tests/image.sh "$IMAGE:sha-$GITHUB_SHA"
+      - name: Publish the tested image
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/ghcr.XXXXXXXX")"
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          source_image="$IMAGE:sha-$GITHUB_SHA"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" =~ ^server-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+            tags=("${GITHUB_REF_NAME#server-v}")
+          else
+            tags=(1 latest)
+          fi
+          echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$source_image"
+          for tag in "${tags[@]}"; do
+            docker tag "$source_image" "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done
+          docker pull --platform linux/amd64 "$IMAGE:${tags[0]}"
+          test "$(docker image inspect "$source_image" --format '{{.Id}}')" = "$(docker image inspect "$IMAGE:${tags[0]}" --format '{{.Id}}')"
