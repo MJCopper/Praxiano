@@ -8,7 +8,7 @@ Run `praxiano-server` on your Docker host to keep your MIDI library and practice
 | Platform | Linux AMD64 (Intel or AMD 64-bit) |
 | Host address | `http://127.0.0.1:8725` |
 | SQLite database | `/data/praxiano.sqlite` in the Docker volume `data` |
-| API token | `./secrets/api_token` on the host |
+| API token | `PRAXIANO_API_TOKEN` in `.env` |
 | Maximum MIDI file size | 16 MiB |
 
 ## 1. Prepare the server
@@ -21,17 +21,15 @@ cd praxiano-server
 curl -fsSL https://raw.githubusercontent.com/MJCopper/Praxiano/main/server/compose.yaml -o compose.yaml
 ```
 
-**Already running Praxiano Server?** Back up first. Replace the Compose file in your existing project directory, preserving any custom ports or networks. Keep your existing project name, `data` volume and `secrets/api_token`. Skip token creation and go to step 2. Changing the Compose project name can start a new, empty volume.
+**Already running Praxiano Server?** Back up first. Keep your existing Compose project name, directory, ports and volume. If you used `secrets/api_token`, copy its existing value into `.env` as `PRAXIANO_API_TOKEN=your-existing-token`. Longer tokens still work. Skip generation and continue to step 2.
 
-Create the token once. This command refuses to overwrite an existing token.
+**New installation** — generate a random 32-character token in `.env` beside `compose.yaml`. This command refuses to overwrite an existing file.
 
 ```sh
-mkdir -p secrets backups
-chmod 700 secrets backups
-(umask 077; set -C; openssl rand -hex 32 > secrets/api_token)
+(umask 077; set -C; token=$(openssl rand -hex 16) && printf 'PRAXIANO_API_TOKEN=%s\n' "$token" > .env)
 ```
 
-The image runs as UID 1000. If your host user has a different UID, give the container user read access to the token file and write access to the backups directory. Keep the data volume on local disk.
+If you already have a `.env` file, add a line named `PRAXIANO_API_TOKEN` with the output of `openssl rand -hex 16`. Keep the file private with `chmod 600 .env`. Anyone with access to the container environment can read the token.
 
 ## 2. Start the container
 
@@ -65,13 +63,13 @@ piano.example.org {
 
 If your proxy runs in Docker, put it on the same private Docker network and use `praxiano-server:8725` as the upstream. Forward the Authorization header and OPTIONS requests, and allow uploads up to 16 MiB.
 
-Open **Settings → Sync** in Praxiano. Enter the base URL, such as `https://piano.example.org`, and paste the contents of `secrets/api_token`. Choose **Preview**, then **Connect and sync**. Start with the device holding your music. Once it finishes, repeat on your other devices.
+Open **Settings → Sync** in Praxiano. Enter the base URL, such as `https://piano.example.org`, and paste only the token value after `PRAXIANO_API_TOKEN=`. Choose **Preview**, then **Connect and sync**. Start with the device holding your music. Once it finishes, repeat on your other devices.
 
 See [Sync your devices](PERSONAL_SYNC.md) for folder selection, progress-only sync and offline practice.
 
 ## Back up and restore
 
-MIDI files and practice history share one SQLite database. Create a verified snapshot while the server is running. Use a new filename for each backup and copy it to separate storage.
+MIDI files and practice history share one SQLite database. Create a `backups` directory on the host with `mkdir -p backups` and give the container user (UID 1000) write access. Create a verified snapshot while the server is running. Use a new filename for each backup and copy it to separate storage.
 
 ```sh
 docker compose run --rm -T --no-deps -v "$PWD/backups:/backup" praxiano-server backup /backup/piano.sqlite
@@ -91,14 +89,7 @@ Restore checks database integrity and MIDI hashes, refuses to overwrite an exist
 ## Updates and token rotation
 
 - **Update the image** — back up first, then run `docker compose pull` and `docker compose up -d` in the same directory and Compose project. Keep the token and volume.
-- **Replace a lost or exposed token** — run the commands below, then enter the new token on each trusted device. Previously downloaded copies remain on disconnected devices.
-
-```sh
-(umask 077; openssl rand -hex 32 > secrets/api_token.new) &&
-  mv secrets/api_token.new secrets/api_token
-```
-
-If you granted UID 1000 special access to the old file, grant it again on the replacement. Then restart the service.
+- **Replace a lost or exposed token** — generate a new value with `openssl rand -hex 16`, replace `PRAXIANO_API_TOKEN` in `.env`, then recreate the container. Enter the new token on each trusted device.
 
 ```sh
 docker compose up -d --no-build --force-recreate
@@ -110,8 +101,8 @@ The container listens on TCP port 8725. Mount persistent storage at `/data`. The
 
 | Environment variable | Purpose |
 |---|---|
-| `PRAXIANO_API_TOKEN_FILE` | Path inside the container to the token file. Compose sets this to `/run/secrets/api_token`. |
-| `PRAXIANO_API_TOKEN` | Alternative token when no token file is configured. Use 32–512 printable ASCII characters without spaces. |
+| `PRAXIANO_API_TOKEN_FILE` | Optional path to a mounted token file. Takes precedence when set. |
+| `PRAXIANO_API_TOKEN` | Default for Compose. Use 32–512 printable ASCII characters without spaces. |
 | `PRAXIANO_DB` | Optional database path inside the container. Keep it on a persistent volume. |
 
 The [OpenAPI reference](../server/openapi.yaml) describes the versioned endpoints. The health check is public. Data requests require an `Authorization: Bearer …` header.

@@ -43,24 +43,19 @@ services:
     ports:
       - "127.0.0.1:8725:8725"
     environment:
-      PRAXIANO_API_TOKEN_FILE: /run/secrets/api_token
-    secrets:
-      - api_token
+      PRAXIANO_API_TOKEN: "${PRAXIANO_API_TOKEN:?Set PRAXIANO_API_TOKEN in .env}"
     volumes:
       - data:/data
     read_only: true
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
-secrets:
-  api_token:
-    file: ./secrets/api_token
 volumes:
   data:
 ```
 
 - Listen on `0.0.0.0:8725` inside the container. Provide a non-root image user with write access to the volume, a built-in health check and bounded logs. For a proxy container, use a shared private Docker network and the service name on port 8725. Desktop and phone use the proxy’s trusted HTTPS URL. Document LAN/VPN deployment and keep the port off the public internet.
-- Provide `Dockerfile`, `.dockerignore`, Compose, an OpenAPI contract, tests and a short setup guide. Show how to generate a random 32-byte token locally, restrict access to the secret file, grant the service user read access and start with `docker compose pull && docker compose up -d`. Exclude secrets and data from Git and Docker build context.
+- Provide `Dockerfile`, `.dockerignore`, Compose, an OpenAPI contract, tests and a short setup guide. Show how to generate a random 32-character token locally, restrict access to `.env` and start with `docker compose pull && docker compose up -d`. Exclude secrets and data from Git and Docker build context.
 - Measure image size, idle CPU, resident memory and peak usage with 5,000 songs. Initial targets are under 100 MiB idle RAM and under 1% idle CPU on the test host. Record hardware and measured results before setting resource limits. Avoid idle polling and full-library reads.
 
 ## Access model

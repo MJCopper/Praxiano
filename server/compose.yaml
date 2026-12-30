@@ -9,17 +9,12 @@ services:
     ports:
       - "127.0.0.1:8725:8725"
     environment:
-      PRAXIANO_API_TOKEN_FILE: /run/secrets/api_token
-    secrets:
-      - api_token
+      PRAXIANO_API_TOKEN: "${PRAXIANO_API_TOKEN:?Set PRAXIANO_API_TOKEN in .env}"
     volumes:
       - data:/data
     read_only: true
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
-secrets:
-  api_token:
-    file: ./secrets/api_token
 volumes:
   data:
