@@ -996,3 +996,25 @@
     width: 356px;
   }
 }
+
+.sync-indicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  background: transparent;
+  border: none;
+  padding: 6px;
+  min-width: 30px;
+  cursor: pointer;
+}
+@container (min-width: 541px) {
+  .training-workspace .ws-navigation:has(> .sync-indicator) {
+    grid-template-columns: var(--ws-control) repeat(7, minmax(0, 1fr)) repeat(2, var(--ws-control));
+  }
+}
+@container (max-width: 540px) {
+  .training-workspace .ws-navigation:has(> .sync-indicator) {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}

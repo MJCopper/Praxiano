@@ -1,3 +1,4 @@
+import { syncAfterWrite } from '../../sync/changes'
 import { currentCheckpoint, validCheckpoint } from '../../practice/checkpoints'
 import { allTakes, loadHistory } from '../../practice/history'
 import { initialSpeed, markStep, stepMark, type LessonProgress } from '../../practice/lessonProgress'
@@ -71,7 +72,7 @@ export default function GuidedPractice({ close }: { close: () => void }) {
         strict: practice.strictRounds,
         rounds: practice.cleanRounds,
       }
-      await api.saveLessonCheckpoint(path, imported)
+      await syncAfterWrite(api.saveLessonCheckpoint(path, imported))
       if (live) setSaved(imported)
     }
     void restore().catch(console.error)

@@ -7,7 +7,11 @@ export interface Options {
   folder: string
   progressOnly: boolean
 }
+export class SyncAuthError extends Error {}
 export interface Hooks {
+  poll?: boolean
+  followUp?: () => void
+  review?: () => void
   local: SyncCall
   authenticated?: () => Promise<void>
   busy: (path: string) => boolean
@@ -78,10 +82,8 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     })
     if (!response.ok && response.status === 422 && route.startsWith('blobs/') && method === 'PUT')
       return { invalid: true }
-    if (!response.ok)
-      throw Error(
-        response.status === 401 ? 'Check your API token.' : 'Sync request failed (' + response.status + ').',
-      )
+    if (response.status === 401 || response.status === 403) throw new SyncAuthError('Check your API token.')
+    if (!response.ok) throw Error('Sync request failed (' + response.status + ').')
     if (route.startsWith('blobs/') && method === 'GET') {
       if (Number(response.headers.get('content-length')) > 16777216) throw Error('File too large')
       return new Uint8Array(await response.arrayBuffer())
@@ -97,6 +99,11 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     throw Error('Different server. Disconnect before switching.')
   await h.authenticated?.()
   const fresh = cursor.generation !== generation
+  // Idle polls need no library scan, device write or transfer of cached history.
+  if (h.poll && !fresh && !preview) {
+    const page = await api('changes?after=' + cursor.after + '&limit=1')
+    if (page.generation === generation && page.through === cursor.after) return ''
+  }
   const remote = new Map<string, Change>()
   const remember = (row: Change) => remote.set(row.kind + ':' + row.id, row)
   if (!fresh) for (const row of await local('remote')) remember(row)
@@ -104,6 +111,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     await set('device', device)
     await api('devices/' + device, { label: 'Praxiano' }, 'PUT')
   }
+  let finishing = false
   let after = fresh ? 0 : cursor.after
   async function pull(snapshot: boolean) {
     let through: number | undefined
@@ -118,7 +126,10 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
       )
         throw Error('Sync snapshot changed. Retry.')
       through = page.through
-      for (const event of page.events) remember(event)
+      for (const event of page.events) {
+        if (finishing && event.device !== device) h.followUp?.()
+        remember(event)
+      }
       if (!preview)
         await local('page', {
           events: page.events,
@@ -344,7 +355,14 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     await flush()
   }
   const takes = new Map<string, Change[]>()
-  const attempts = new Map<string, any>((await local('attempts')).map((a: any) => [a.id, a]))
+  const attempts = new Map<string, any>()
+  for (const attempt of await local('attempts')) {
+    // Older exercises use timestamp/seed. Keep their local ID and use a
+    // deterministic wire ID so a downloaded copy is never counted twice.
+    const key = /^[a-zA-Z0-9_-]{1,128}$/.test(attempt.id)
+      ? attempt.id : 'exercise-' + await hash(attempt.id)
+    attempts.set(key, { ...attempt, id: key })
+  }
   for (const r of remote.values()) {
     if (r.kind === 'take') {
       const list = takes.get(r.data.song) ?? []
@@ -362,6 +380,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
       await push('attempt', id, 0, data, 'Exercise')
     }
   for (const [id, s] of linked) {
+    signal?.throwIfAborted()
     const ref = { song: id, digest: s.digest }
     const added = new Map<number, SessionRecord>()
     const existing = new Set<string>()
@@ -447,7 +466,9 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
   }
   await send()
   await flush()
+  finishing = true
   await pull(false)
+  if (conflicts.length) h.review?.()
   await api('ack', { generation, device, cursor: after })
   return (
     uploaded +

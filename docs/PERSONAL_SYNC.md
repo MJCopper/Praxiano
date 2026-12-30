@@ -9,7 +9,13 @@ Start the [personal server](SERVER.md) and keep your token private. Sync starts 
 
 **Progress only** updates songs already matched on both devices. Android can wait for Wi-Fi before transferring MIDI files. Favourites, tags, tempo corrections, lesson grades, checkpoints, scored takes and exercise results travel with your progress. Audio devices, keyboard settings, PDFs and note replay recordings stay local.
 
-You can practise offline. Keep Praxiano open to sync. Choose **Sync now** before switching devices. If a song is open, close it to receive pending changes. Use **Sync now** to resolve conflicting marks and checkpoints. Different versions can appear as separate songs with a local suffix.
+You can practise offline. While Praxiano is open and visible, changes sync three seconds after the last edit or save. Praxiano checks for remote changes every minute when idle. Playback interrupts transfers. Pause or stop playing to let them resume.
+
+The cloud icon opens **Settings → Sync** and shows pending changes, transfers, offline status and errors. Failed connections retry after 5, 10, 20 and 40 seconds, then once a minute. After an authentication error, check the token and choose **Sync now**.
+
+Praxiano gives pending changes up to 2.5 seconds to sync when you close the desktop app or leave the mobile app. Your phone may suspend the app sooner. Changes saved locally are checked again next time you open it.
+
+Choose **Sync now** before switching devices. If a song is open, close it to receive pending changes. Use **Sync now** to resolve conflicting marks and checkpoints. Different versions can appear as separate songs with a local suffix.
 
 **Pause** stops automatic transfers. **Disconnect** forgets this connection and keeps your local songs. Removing a downloaded song on Android leaves the server copy in place. **Restore removed downloads** allows those songs to download again.
 

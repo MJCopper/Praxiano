@@ -1,3 +1,4 @@
+import { syncChanged } from '../sync/changes'
 import type { TakeRecord } from './take'
 
 // ── Practice history per song (practice stage 4) ────────────────────────────
@@ -72,6 +73,7 @@ export function loadHistory(song: string): Promise<SongHistory> {
 export const cachedHistory = (song: string): SongHistory | null => memory.get(key(song)) ?? null
 
 let writing: Promise<unknown> = Promise.resolve()
+export const pendingHistoryWrites = () => writing
 function enqueue<T>(action: () => Promise<T>): Promise<T> {
   const result = writing.then(action)
   writing = result.catch(() => {})
@@ -102,7 +104,7 @@ async function flushSessions(song: string): Promise<SongHistory> {
     const saved = await api()?.practiceSave?.(song, history, latest)
     if (saved === false) throw new Error('Practice history write failed')
     if (unsaved.get(k) === pending) unsaved.delete(k)
-    if(typeof window!=='undefined')window.dispatchEvent?.(new Event('praxiano-progress-saved'))
+    syncChanged()
   } catch (error) {
     console.warn('[Praxiano] Practice history will be retried', error)
   }

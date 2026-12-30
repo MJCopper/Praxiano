@@ -27,6 +27,8 @@ import {createRoot} from 'react-dom/client'
 const android = location.hash === '#android'
 if (android) {document.documentElement.classList.add('praxiano-android');await import('/src/platform/android/android.css')}
 window.electronAPI=new Proxy({
+syncLocal:async (action,input)=>action==='meta'&&input.key==='config'
+ ? JSON.stringify({url:'https://sync.invalid',folder:'',paused:true,wifi:true,progressOnly:false}) : null,
 nativeSoundfontPaths:async id=>[id],
 connectNativeAudio:async()=>{
  const {port1,port2}=new MessageChannel()
@@ -242,6 +244,11 @@ try {
         .first()
         .click()
     await page.locator('.ws-hero').waitFor()
+    await page.locator('.sync-indicator:visible').first().click()
+    const syncSettings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    await syncSettings.getByRole('button', { name: 'Resume sync' }).waitFor()
+    await syncSettings.getByRole('button', { name: 'Close', exact: true }).click()
+    await syncSettings.waitFor({ state: 'hidden' })
     await page.evaluate(() => {
       const { HitEffectsRenderer, Container } = window.effectsFixture
       const stage = new Container()
@@ -693,6 +700,8 @@ try {
         )
         if ((await page.getByRole('button', { name: /^(All settings|Settings)$/ }).count()) !== 1)
           throw Error('Expected one Settings entry on ' + screen)
+        if (await page.locator('.sync-indicator:visible').count() !== 1)
+          throw Error('Expected one sync indicator on ' + screen)
         const actual = await coordinates()
         if (actual.length !== 7 || JSON.stringify(actual) !== JSON.stringify(homePositions))
           throw Error(screen + ' moved navigation ' + JSON.stringify({ homePositions, actual }))

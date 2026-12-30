@@ -1,3 +1,4 @@
+import { syncChanged } from '../sync/changes'
 import { create } from 'zustand'
 import { useStore } from './index'
 import { useLessonIndex } from './lessonIndex'
@@ -110,6 +111,7 @@ export async function editEntry(item: Item, patch: Override) {
       rules: useCourse.getState().rules,
     })
     if (!next) throw Error()
+    syncChanged()
     if (edited.get(item.path) === row.edit)
       set((s) => ({ items: s.items.map((i) => (i.path === item.path ? next : i)) }))
   } catch {
@@ -121,6 +123,7 @@ export async function registerCopy(source: string, target: string, level: number
   const [old] = await api.catalogue({ paths: [source] })
   const group = (old ?? blank(source)).group
   await api.catalogue({ paths: [], write: [{ path: target, stamp: '', edit: { group, level, source } }] })
+  syncChanged()
 }
 export function scan(files: { path: string }[], retry = false) {
   const api = window.electronAPI,

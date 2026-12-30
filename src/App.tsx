@@ -1,4 +1,4 @@
-import { installSync } from './sync/SyncPanel'
+import { installSync, flushSyncBeforeClose } from './sync/SyncPanel'
 import { ShortcutHelp } from './components/Workspace/ShortcutHelp'
 import { useIdleControls } from './components/Workspace/useIdleControls'
 import {PianoBar, DesktopControls} from './components/Workspace/PianoControls'
@@ -399,12 +399,13 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
         useStore.getState().setPendingImportedFile(null)
       }
 
-      // Nothing left pending — tell main process it is safe to close
+      if (useStore.getState().playbackState === 'playing') pause()
+      await flushSyncBeforeClose().catch(console.error)
       window.electronAPI.confirmClose()
     }
     window.electronAPI.onSaveBeforeClose(handler)
     return () => window.electronAPI.offSaveBeforeClose()
-  }, [])
+  }, [pause])
 
   // ── Presentation Mode side effects — OS fullscreen + Note Editor teardown ──
   useEffect(() => {

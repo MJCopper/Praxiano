@@ -1,3 +1,4 @@
+import { syncAfterWrite } from '../sync/changes'
 import {validRule} from './tempoRule'
 import { useStore } from '../store'
 import { usePractice } from './practiceMode'
@@ -54,7 +55,7 @@ export function installLessonCheckpoints() {
     const signature = JSON.stringify([midi._filePath, progress])
     if (signature === lastWrite) return
     lastWrite = signature
-    void window.electronAPI.saveLessonCheckpoint(midi._filePath, progress).catch(error => {
+    void syncAfterWrite(window.electronAPI.saveLessonCheckpoint(midi._filePath, progress)).catch(error => {
       if (lastWrite === signature) lastWrite = ''
       console.error('[Praxiano] Could not save the lesson position', error)
     })

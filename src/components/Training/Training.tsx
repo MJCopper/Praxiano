@@ -1,3 +1,4 @@
+import { syncAfterWrite } from '../../sync/changes'
 import {usePlayerNavBottom} from '../Workspace/playerNavBottom'
 import { StudioSong, ToolHeading } from '../Workspace/StudioTools'
 import { Course } from './Course'
@@ -560,8 +561,7 @@ function SetOfFive({
   }, [scores, best, key, clean])
   function advance(success: boolean, timing?: TrainingAttempt['timing']) {
     const at = Date.now()
-    void window.electronAPI
-      .saveTrainingAttempt({
+    void syncAfterWrite(window.electronAPI.saveTrainingAttempt({
         blockId: blockId(),
         id: at + '/' + seed,
         at,
@@ -578,7 +578,7 @@ function SetOfFive({
         direction,
         timing,
         clean: success,
-      })
+      }))
       .catch(() => setSaveFailed(true))
     setScores((current) => [...current, success])
     setSeed((n) => (Math.imul(n, 1103515245) + 12345) >>> 0)

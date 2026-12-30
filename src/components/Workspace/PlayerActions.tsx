@@ -1,3 +1,4 @@
+import { SyncIndicator } from '../../sync/SyncPanel'
 import { SlidersVertical, SlidersHorizontal } from 'lucide-react'
 import { useStore } from '../../store'
 import { useMidiSettings } from '../../store/midiSettings'
@@ -15,6 +16,7 @@ export function PlayerActions({ compact = false }: { compact?: boolean }) {
       <OutputButton compact={compact} />
       <InstrumentButton />
       <MidiInputButton compact={compact} />
+      <SyncIndicator compact />
     </>
   )
 }

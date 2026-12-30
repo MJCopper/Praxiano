@@ -1,3 +1,4 @@
+import { syncAfterWrite } from '../../sync/changes'
 import { useEffect, useState, useRef } from 'react'
 import { onPlayedKey } from '../../hooks/useMidiInput'
 import { playPracticeAccompaniment } from '../../hooks/useAudioEngine'
@@ -132,7 +133,7 @@ export function PassageDrill({
           source: { path: item.path, bar, revision: item.analysis!.revision, speed, errors: miss, mode },
           blockId: blockId(),
         }
-        void window.electronAPI.saveTrainingAttempt(attempt).catch(() => failed(t`Could not save the exercise.`))
+        void syncAfterWrite(window.electronAPI.saveTrainingAttempt(attempt)).catch(() => failed(t`Could not save the exercise.`))
       }
     })
   }, [ready, cues, mode, speed, playing, run])

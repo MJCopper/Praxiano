@@ -1,3 +1,4 @@
+import { SyncIndicator } from '../../sync/SyncPanel'
 import { FreePlayButton } from '../../components/Workspace/FreePlayButton'
 import { PianoMenu } from '../../components/Keyboard/KeyboardControls'
 import {SongPosition} from '../../components/Workspace/SongPosition'
@@ -168,6 +169,7 @@ export default function AndroidTransport({ chordSlotRef }: { chordSlotRef: (node
     <div className="android-transport">
       <div className="android-transport-actions">
         <PlayerMenu closePanel={closePanel} />
+        <SyncIndicator compact />
         <button aria-label={t`Library`} aria-expanded={library} onClick={toggleLibrary}><Library size={19} /><ToolbarLabel>{t`Library`}</ToolbarLabel></button>
         <FreePlayButton onClosed={() => {
           closePanel()

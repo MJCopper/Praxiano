@@ -31,6 +31,7 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
     const lib = db.library
     lib.initialize(root, false)
     let marks = { tags: [], favourite: false }
+    let inventories = 0
     const hooks = {
       busy: () => false,
       invalidate() {},
@@ -40,6 +41,7 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
         return marks
       },
       async local(action, p) {
+        if (action === 'inventory') inventories++
         if (action === 'inventory')
           return (await db.sync(action)).map((s) => ({ ...s, absolute: s.path, path: relative(root, s.path) }))
         if (action === 'read') {
@@ -57,6 +59,8 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
       path: join(root, 'Study.mid'),
       marks: (value) => hooks.marks(null, value),
       sync: (preview = false) => synchronize(options, hooks, preview),
+      poll: () => synchronize(options, {...hooks, poll: true}),
+      inventories: () => inventories,
     }
   }
   const a = create('PC'),
@@ -67,8 +71,11 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
   await b.sync()
   assert.equal(b.lib.files().length, 0)
   await a.sync()
-  await b.sync()
+  await b.poll()
   assert.deepEqual(b.lib.read(b.path), bytes)
+  const scans = b.inventories()
+  assert.equal(await b.poll(), '')
+  assert.equal(b.inventories(), scans, 'idle poll skips inventory when nothing changed')
   for (const [app, hand] of [
     [a, 'R'],
     [b, 'L'],
@@ -80,13 +87,14 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
   }
   a.db.checkpoint(a.path, { cue: 4 })
   a.marks({ favourite: true, tags: ['Test'] })
-  a.db.training({ id: 'scale', at: 100, exercise: 'scale' })
+  a.db.training({ id: '100/12345', at: 100, exercise: 'scale' })
   await a.sync()
   await b.sync()
   await a.sync()
   await b.sync()
   assert.deepEqual(b.marks(), a.marks())
   assert.equal((await b.db.sync('attempts')).length, 1)
+  assert.equal((await a.db.sync('attempts')).length, 1)
   assert.equal(b.db.checkpoints(b.path)[0].progress.cue, 4)
   for (const app of [a, b]) {
     const takes = app.db.load(app.path).sessions.flatMap((s) => s.takes)

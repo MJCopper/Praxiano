@@ -1,3 +1,4 @@
+import { SyncIndicator } from '../../sync/SyncPanel'
 import { useSongEditor } from '../TrackPanel/TrackPanel'
 import { Instruments } from './Instruments'
 import { useTraining } from '../../practice/training'
@@ -81,6 +82,7 @@ export function Navigation({ player = false }: { player?: boolean }) {
       >
         <Settings size={18} />
       </Action>
+      <SyncIndicator />
     </nav>
   )
 }

@@ -1,54 +1,75 @@
+import { usePlayerNavBottom } from '../components/Workspace/playerNavBottom'
+import { pendingSyncWrites } from './changes'
+import { Cloud, CloudAlert, CloudOff, CloudUpload, RefreshCw, CirclePause } from 'lucide-react'
+import { syncScheduler, type Outcome } from './scheduler'
 import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import { libraryRestored, useStore } from '../store'
 import { editEntry, blank as blankItem } from '../store/curriculum'
 import { linkLessons, useLessonIndex } from '../store/lessonIndex'
-import { invalidateSyncedHistory } from '../practice/history'
+import { invalidateSyncedHistory, pendingHistoryWrites } from '../practice/history'
 import { sanitizeCorrections } from '../utils/tempoCorrection'
-import { serverUrl, synchronize, type Options } from './client'
+import { serverUrl, synchronize, SyncAuthError, type Options } from './client'
 import { isAndroidApp } from '../platform/android/runtime'
 import { t } from '../utils/i18n'
 
 type Config = Omit<Options, 'token'> & { paused: boolean; wifi: boolean; last?: number }
 const blank: Config = { url: '', folder: '', progressOnly: false, paused: false, wifi: isAndroidApp }
-const useSync = create<{ config: Config; running: boolean; message: string }>(() => ({
-  config: blank,
+const useSync = create<{ config: Config; running: boolean; message: string; pending: boolean; error: boolean; review: boolean; offline: boolean }>(() => ({
+  config: blank, pending: false, error: false, review: false, offline: false,
   running: false,
   message: '',
 }))
 const local = (action: string, input?: unknown) => window.electronAPI.syncLocal(action, input)
 const status = (message: string) => useSync.setState({ message })
 let controller: AbortController | undefined
+let scheduler: ReturnType<typeof syncScheduler> | undefined
+let active: Promise<void> | undefined
+let refreshing = false
+let waitingForWifi = false
 async function save(config: Config) {
   await local('set', { key: 'config', value: JSON.stringify(config) })
   useSync.setState({ config })
 }
-async function run(config: Config, provided = '', preview = false, automatic = false) {
+function run(config: Config, provided = '', preview = false, automatic = false, poll = false) {
+  if (active) return active
+  active = execute(config, provided, preview, automatic, poll).finally(() => { active = undefined })
+  return active
+}
+async function execute(config: Config, provided: string, preview: boolean, automatic: boolean, poll: boolean) {
   if (controller) return
   const abort = (controller = new AbortController())
-  useSync.setState({ running: true, message: 'Checking library…' })
+  const owner = scheduler
+  owner?.start()
+  let outcome: Outcome = preview ? 'preview' : 'interrupted'
+  let review = false
+  useSync.setState({ running: true, error: false })
+  if (!poll) status('Checking library…')
   try {
     await libraryRestored
     const url = serverUrl(config.url)
     const stored = useSync.getState().config.url
     if (stored && stored !== url) throw Error('Disconnect before changing the server address.')
     const token = provided.trim() || (stored && (await local('credential')))
-    if (!token) throw Error('Enter the server API token.')
+    if (!token) throw new SyncAuthError('Enter the server API token.')
 
     const root = useStore.getState().libraryFolder
     if (!root) throw Error('Library is still loading.')
     const mobileData = config.wifi && isAndroidApp && !(await local('wifi'))
     const prefix = root.replace(/[\\/]$/, '') + (root.includes('\\') ? '\\' : '/')
-    if (useStore.getState().playbackState !== 'stopped') throw Error('Stop playback before syncing.')
+    if (useStore.getState().playbackState === 'playing') throw Error('Pause playback before syncing.')
     const result = await synchronize(
       { ...config, url, token, progressOnly: config.progressOnly || mobileData },
       {
         local,
         status,
+        poll: poll && !waitingForWifi && !useSync.getState().review,
+        followUp: () => owner?.schedule(true),
+        review: () => { review = true },
         authenticated: async () => {
           if (!preview && !automatic) {
             await local('credential', token)
-            await save({ ...config, url, paused: true })
+            await save({ ...config, url, paused: false })
           }
         },
         busy: (path) => {
@@ -110,70 +131,131 @@ async function run(config: Config, provided = '', preview = false, automatic = f
     )
     if (!preview) {
       abort.signal.throwIfAborted()
+      waitingForWifi = mobileData && !config.progressOnly
+      if (result) {
+        const files = await window.electronAPI.scanMidiFolder(root)
+        abort.signal.throwIfAborted()
+        refreshing = true
+        try { useStore.getState().setLibraryFiles(files) } finally { refreshing = false }
+      }
       await save({ ...config, url, paused: false, last: Date.now() })
-      useStore.getState().setLibraryFiles(await window.electronAPI.scanMidiFolder(root))
+      outcome = 'success'
+      useSync.setState({ review, offline: false })
     }
-    status(result + (mobileData ? ' MIDI transfers waiting for Wi-Fi.' : ''))
+    status((result || 'Up to date.') + (waitingForWifi ? ' MIDI transfers waiting for Wi-Fi.' : ''))
   } catch (error) {
-    status(abort.signal.aborted ? 'Paused.' : error instanceof Error ? error.message : 'Unable to sync.')
+    if (abort.signal.aborted) {
+      status(useSync.getState().config.paused ? 'Paused.' : 'Sync deferred.')
+    } else {
+      if (!preview) outcome = error instanceof SyncAuthError ? 'blocked' : 'retry'
+      useSync.setState({ error: true })
+      const message = error instanceof Error ? error.message : 'Unable to sync.'
+      status(message + (outcome === 'retry' && useSync.getState().config.url ? ' Retrying automatically.' : ''))
+    }
   } finally {
     controller = undefined
     useSync.setState({ running: false })
+    owner?.finish(outcome)
   }
 }
 export function installSync() {
   if (!window.electronAPI?.syncLocal) return
-  let stopped = false,
-    timer: ReturnType<typeof setTimeout> | undefined,
-    ready = false
-  const schedule = () => {
-    if (!ready || stopped || controller) return
-    clearTimeout(timer)
-    timer = setTimeout(() => {
+  let stopped = false, ready = false
+  const queue = syncScheduler({
+    enabled: () => {
       const { config } = useSync.getState()
-      if (config.url && !config.paused && !document.hidden && useStore.getState().playbackState === 'stopped')
-        void run(config, '', false, true)
-    }, 3500)
-  }
-  void libraryRestored
-    .then(async () => {
-      const raw = await local('meta', { key: 'config' })
-      if (stopped) return
-      if (raw) useSync.setState({ config: JSON.parse(raw) })
-      ready = true
-      schedule()
-    })
-    .catch(() => status('Could not load sync settings.'))
-  const unsubscribe = useStore.subscribe((s, old) => {
-    if (s.playbackState !== 'stopped' && controller) controller.abort()
-    if (
-      s.playbackState !== old.playbackState ||
-      s.libraryFiles !== old.libraryFiles ||
-      s.libraryFavourites !== old.libraryFavourites ||
-      s.songTags !== old.songTags ||
-      s.midi !== old.midi
-    )
-      schedule()
+      return ready && !!config.url && !config.paused
+    },
+    available: () => !document.hidden && navigator.onLine !== false && useStore.getState().playbackState !== 'playing',
+    run: poll => { void run(useSync.getState().config, '', false, true, poll) },
+    pending: pending => {
+      if (useSync.getState().pending !== pending) useSync.setState({ pending })
+    },
   })
-  window.addEventListener('online', schedule)
-  window.addEventListener('praxiano-progress-saved', schedule)
-  document.addEventListener('visibilitychange', schedule)
-  const retry = setInterval(schedule, 300000)
+  scheduler = queue
+  const changed = () => queue.schedule(true)
+  const wake = () => queue.schedule()
+  const network = () => {
+    useSync.setState({ offline: navigator.onLine === false })
+    queue.schedule(false, navigator.onLine !== false)
+  }
+  void libraryRestored.then(async () => {
+    const raw = await local('meta', { key: 'config' })
+    if (stopped) return
+    if (raw) useSync.setState({ config: JSON.parse(raw) })
+    ready = true
+    network()
+  }).catch(() => status('Could not load sync settings.'))
+  const unsubscribe = useStore.subscribe((s, old) => {
+    if (s.playbackState === 'playing' && controller) controller.abort()
+    if ((!refreshing && s.libraryFiles !== old.libraryFiles) || s.libraryFavourites !== old.libraryFavourites ||
+        s.songTags !== old.songTags || s.tempoCorrections !== old.tempoCorrections) changed()
+    else if (s.playbackState !== old.playbackState || s.midi !== old.midi || s.noteEditorActive !== old.noteEditorActive) wake()
+  })
+  const lessons = useLessonIndex.subscribe((s, old) => {
+    if (s.links !== old.links && old.ready) changed()
+  })
+  window.addEventListener('online', network)
+  window.addEventListener('offline', network)
+  window.addEventListener('praxiano-progress-saved', changed)
+  document.addEventListener('visibilitychange', wake)
   return () => {
     stopped = true
+    queue.dispose()
+    if (scheduler === queue) scheduler = undefined
     unsubscribe()
-    clearInterval(retry)
-    clearTimeout(timer)
-    window.removeEventListener('online', schedule)
-    window.removeEventListener('praxiano-progress-saved', schedule)
-    document.removeEventListener('visibilitychange', schedule)
+    lessons()
+    window.removeEventListener('online', network)
+    window.removeEventListener('offline', network)
+    window.removeEventListener('praxiano-progress-saved', changed)
+    document.removeEventListener('visibilitychange', wake)
   }
 }
+
+// The desktop close handler and Capacitor background callback share this path.
+// Keep exit bounded even if the OS suspends the webview or a server stops responding.
+export async function flushSyncBeforeClose() {
+  const state = useSync.getState()
+  if (!state.config.url || state.config.paused || navigator.onLine === false) return
+  let expired = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const flush = async () => {
+    await Promise.all([pendingHistoryWrites(), pendingSyncWrites()])
+    if (active) await active
+    const { config, pending } = useSync.getState()
+    if (!expired && config.url && !config.paused && pending && useStore.getState().playbackState !== 'playing')
+      await run(config, '', false, true)
+  }
+  try {
+    await Promise.race([flush(), new Promise<void>(resolve => {
+      timer = setTimeout(() => { expired = true; controller?.abort(); resolve() }, 2500)
+    })])
+  } finally { clearTimeout(timer) }
+}
+
+export function SyncIndicator({ compact = false }: { compact?: boolean }) {
+  const hasNav = usePlayerNavBottom(bottom => bottom > 0)
+  const { config, pending, running, error, review, offline, message } = useSync()
+  if (!config.url || (compact && hasNav)) return null
+  const [Icon, label] = config.paused ? [CirclePause, 'Paused'] as const
+    : offline ? [CloudOff, 'Offline'] as const
+    : running ? [RefreshCw, 'Syncing'] as const
+    : error || review ? [CloudAlert, error ? 'Connection error' : 'Review changes'] as const
+    : pending || waitingForWifi ? [CloudUpload, pending ? 'Changes pending' : 'Waiting for Wi-Fi'] as const
+    : [Cloud, config.last ? 'Up to date' : 'Connecting'] as const
+  const title = 'Sync · ' + label
+  return <button type="button" className="app-no-drag sync-indicator" aria-label={title}
+    title={title + (message ? '\n' + message : '')}
+    onClick={() => useStore.getState().openSettingsWindow('sync')}>
+    <Icon size={18} style={{ color: error || review ? 'var(--text-amber)' : 'var(--text-active)' }} />
+  </button>
+}
+
 export function SyncPanel() {
-  const { config, running, message } = useSync()
+  const { config, running, message, error, pending, offline } = useSync()
   const [form, edit] = useState(config)
   const [token, secret] = useState('')
-  useEffect(() => edit(config), [config])
+  useEffect(() => edit(config), [config.url, config.paused])
   const input = {
     background: 'var(--bg-row)',
     color: 'var(--text-default)',
@@ -184,7 +266,9 @@ export function SyncPanel() {
   }
   async function disconnect() {
     await local('disconnect')
-    useSync.setState({ config: blank, message: 'Disconnected. Local songs and progress kept.' })
+    scheduler?.reset()
+    waitingForWifi = false
+    useSync.setState({ config: blank, error: false, review: false, message: 'Disconnected. Local songs and progress kept.' })
     secret('')
   }
   return (
@@ -286,7 +370,7 @@ export function SyncPanel() {
         )}
       </div>
       <span>
-        {config.url ? (config.paused ? 'Paused' : 'Connected') : 'Disconnected'}
+        {config.url ? (config.paused ? 'Paused' : offline ? 'Offline' : error ? 'Sync error' : running ? 'Syncing' : pending ? 'Pending changes' : 'Connected') : 'Disconnected'}
         {config.last ? ' · Last sync ' + new Date(config.last).toLocaleString() : ''}
       </span>
       <span role="status" style={{ overflowWrap: 'anywhere' }}>
