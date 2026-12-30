@@ -16,7 +16,7 @@ test('two clients, retries, stale edits, pagination, restart and restore', async
   const start = async (db, token) => {
     server = service(db, token).listen(0, '127.0.0.1')
     await once(server, 'listening')
-    url = 'http://127.0.0.1:' + server.address().port + '/v1/'
+    url = 'http://127.0.0.1:' + server.address().port + '/api/v1/'
   }
   const stop = async () => {
     server.close()
@@ -28,6 +28,10 @@ test('two clients, retries, stale edits, pagination, restart and restore', async
   })
   assert.throws(() => service(file, ''))
   await start(file, key)
+  for (const path of ['/v1/health', '/v1/info', '/api/info', '/api/v10/info']) {
+    assert.equal((await fetch(new URL(path, url))).status, 404)
+  }
+  assert.equal((await fetch(url + 'health')).status, 200)
   const request = async (path, method = 'GET', body, headers = {}, token = key) =>
     fetch(url + path, {
       method,

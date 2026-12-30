@@ -6,5 +6,5 @@ RUN mkdir /data && chown node:node /data
 COPY server.mts ./
 USER node
 EXPOSE 8725
-HEALTHCHECK --interval=30s --timeout=5s CMD node -e "fetch('http://127.0.0.1:8725/v1/health').then(r=>process.exit(r.ok?0:1))"
+HEALTHCHECK --interval=30s --timeout=5s CMD node -e "fetch('http://127.0.0.1:8725/api/v1/health').then(r=>process.exit(r.ok?0:1))"
 ENTRYPOINT ["node","--experimental-strip-types","server.mts"]

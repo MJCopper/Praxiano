@@ -44,10 +44,18 @@ Check that the service is ready.
 
 ```sh
 docker compose ps
-curl -fsS http://127.0.0.1:8725/v1/health
+curl -fsS http://127.0.0.1:8725/api/v1/health
 ```
 
 The expected response is `{"ready":true}`. This is an API service with no web dashboard. For startup errors, run `docker compose logs --tail 50 praxiano-server`.
+
+All endpoints use `/api/v1`. To test authentication from the Docker host with the token exported in your shell, run
+
+```sh
+curl -fsS -H "Authorization: Bearer $PRAXIANO_API_TOKEN" http://localhost:8725/api/v1/info
+```
+
+The response includes the server instance, generation, protocol and transfer limits. Compose reads `.env` for the container. Your shell needs its own token value for this command.
 
 ## 3. Connect your devices
 
@@ -63,7 +71,7 @@ piano.example.org {
 
 If your proxy runs in Docker, put it on the same private Docker network and use `praxiano-server:8725` as the upstream. Forward the Authorization header and OPTIONS requests, and allow uploads up to 16 MiB.
 
-Open **Settings → Sync** in Praxiano. Enter the base URL, such as `https://piano.example.org`, and paste only the token value after `PRAXIANO_API_TOKEN=`. Choose **Preview**, then **Connect and sync**. Start with the device holding your music. Once it finishes, repeat on your other devices.
+Open **Settings → Sync** in Praxiano. Enter the base URL, such as `https://piano.example.org` (Praxiano adds `/api/v1` automatically), and paste only the token value after `PRAXIANO_API_TOKEN=`. Choose **Preview**, then **Connect and sync**. Start with the device holding your music. Once it finishes, repeat on your other devices.
 
 See [Sync your devices](PERSONAL_SYNC.md) for folder selection, progress-only sync and offline practice.
 
@@ -81,7 +89,7 @@ To restore, stop the original service to free port 8725 and choose a fresh Compo
 docker compose stop
 docker compose -p piano-restored run --rm -T --no-deps -v "$PWD/backups:/backup:ro" praxiano-server restore /backup/piano.sqlite
 docker compose -p piano-restored up -d --no-build
-curl -fsS http://127.0.0.1:8725/v1/health
+curl -fsS http://127.0.0.1:8725/api/v1/health
 ```
 
 Restore checks database integrity and MIDI hashes, refuses to overwrite an existing database and tells clients to fetch a fresh snapshot. Continue using `docker compose -p piano-restored` for that project’s commands. **Avoid `docker compose down -v` because it removes the data volume.**

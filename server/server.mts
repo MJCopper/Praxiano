@@ -4,6 +4,7 @@ import { DatabaseSync, backup } from 'node:sqlite'
 import { readFileSync, existsSync, renameSync, rmSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
+const apiPrefix = '/api/v1'
 const maxMidi = 16 * 1024 ** 2,
   maxJson = 1024 ** 2
 const sha = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex')
@@ -185,8 +186,9 @@ export function service(file: string, token: string) {
     }
     try {
       const url = new URL(req.url!, 'http://localhost'),
-        p = url.pathname,
         m = req.method
+      if (!url.pathname.startsWith(apiPrefix + '/')) throw new Fault(404, 'Unknown endpoint')
+      const p = url.pathname.slice(apiPrefix.length)
       const origin = req.headers.origin
       if (origin && ['https://localhost', 'capacitor://localhost', 'null'].includes(origin)) {
         res.setHeader('Access-Control-Allow-Origin', origin)
@@ -195,7 +197,7 @@ export function service(file: string, token: string) {
         res.setHeader('Vary', 'Origin')
       }
       if (m === 'OPTIONS') return send({})
-      if (p === '/v1/health' && m === 'GET') {
+      if (p === '/health' && m === 'GET') {
         try { db.prepare('SELECT instance FROM state').get(); return send({ready:true}) }
         catch { return send({ready:false},503) }
       }
@@ -206,9 +208,9 @@ export function service(file: string, token: string) {
         }
         throw new Fault(++failures > 30 ? 429 : 401, 'Authentication required')
       }
-      if (p === '/v1/info' && m === 'GET') return send({ ...state, protocol: 1, maxMidi, maxJson, limit: 100 })
-      if (p.startsWith('/v1/devices/') && m === 'PUT') {
-        const device = p.slice(12),
+      if (p === '/info' && m === 'GET') return send({ ...state, protocol: 1, maxMidi, maxJson, limit: 100 })
+      if (p.startsWith('/devices/') && m === 'PUT') {
+        const device = p.slice('/devices/'.length),
           { label } = await json(req)
         check(validId(device) && typeof label === 'string' && label.length <= 100)
         db.prepare(
@@ -216,7 +218,7 @@ export function service(file: string, token: string) {
         ).run(device, label)
         return send({ device })
       }
-      if (m === 'GET' && (p === '/v1/snapshot' || p === '/v1/changes')) {
+      if (m === 'GET' && (p === '/snapshot' || p === '/changes')) {
         const q = url.searchParams,
           after = Number(q.get('after') ?? 0),
           through = Number(q.get('through') ?? last()),
@@ -243,7 +245,7 @@ export function service(file: string, token: string) {
           next: events.length < limit && events.length === rows.length ? through : (events.at(-1)?.seq ?? through),
         })
       }
-      if (m === 'POST' && p === '/v1/blobs/missing') {
+      if (m === 'POST' && p === '/blobs/missing') {
         const { hashes } = await json(req)
         check(
           Array.isArray(hashes) &&
@@ -252,8 +254,8 @@ export function service(file: string, token: string) {
         )
         return send({ missing: hashes.filter((h) => !blob.get(h)) })
       }
-      if (p.startsWith('/v1/blobs/')) {
-        const key = p.slice(10)
+      if (p.startsWith('/blobs/')) {
+        const key = p.slice('/blobs/'.length)
         check(digest.test(key))
         if (m === 'PUT') {
           check(uploads < 2, 'Retry upload', 429)
@@ -300,7 +302,7 @@ export function service(file: string, token: string) {
           return res.end()
         }
       }
-      if (m === 'POST' && (p === '/v1/operations' || p === '/v1/ack')) {
+      if (m === 'POST' && (p === '/operations' || p === '/ack')) {
         const { device, generation, operations, cursor } = await json(req)
         check(generation === state.generation, 'Resnapshot required', 410)
         check(validId(device) && db.prepare('SELECT 1 FROM devices WHERE id=?').get(device), 'Unknown device')

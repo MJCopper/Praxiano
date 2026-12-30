@@ -62,7 +62,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
   async function api(route: string, input?: any, method = input === undefined ? 'GET' : 'POST') {
     signal?.throwIfAborted()
     const binary = input instanceof Uint8Array
-    const response = await fetch(url + '/v1/' + route, {
+    const response = await fetch(url + '/api/v1/' + route, {
       method,
       redirect: 'error',
       credentials: 'omit',

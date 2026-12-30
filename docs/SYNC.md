@@ -98,15 +98,15 @@ The server orders accepted operations with an increasing sequence number. Each c
 
 | API | Purpose |
 |---|---|
-| `GET /v1/health` | Public readiness only, 200 or 503 |
-| `GET /v1/info` | Validate token and fetch instance ID, generation, protocol version and limits |
-| `PUT /v1/devices/{id}` | Register or update a device label idempotently |
-| `GET /v1/snapshot` | Paged initial inventory at a fixed sequence, with continuation token |
-| `GET /v1/changes?after=…&limit=…` | Paged changes, including deletions, through a stable high-water mark |
-| `POST /v1/operations` | Submit bounded batches. Return per-operation accepted, duplicate, conflict or rejected results and entity versions |
-| `POST /v1/blobs/missing` | Check a batch of hashes before uploading bytes |
-| `PUT /v1/blobs/{sha256}` and `GET /v1/blobs/{sha256}` | Stream immutable MIDI bytes, verify size and digest, support range downloads |
-| `POST /v1/ack` | Record the last fully applied sequence for this device |
+| `GET /api/v1/health` | Public readiness only, 200 or 503 |
+| `GET /api/v1/info` | Validate token and fetch instance ID, generation, protocol version and limits |
+| `PUT /api/v1/devices/{id}` | Register or update a device label idempotently |
+| `GET /api/v1/snapshot` | Paged initial inventory at a fixed sequence, with continuation token |
+| `GET /api/v1/changes?after=…&limit=…` | Paged changes, including deletions, through a stable high-water mark |
+| `POST /api/v1/operations` | Submit bounded batches. Return per-operation accepted, duplicate, conflict or rejected results and entity versions |
+| `POST /api/v1/blobs/missing` | Check a batch of hashes before uploading bytes |
+| `PUT /api/v1/blobs/{sha256}` and `GET /api/v1/blobs/{sha256}` | Stream immutable MIDI bytes, verify size and digest, support range downloads |
+| `POST /api/v1/ack` | Record the last fully applied sequence for this device |
 
 Authenticate all endpoints except minimal health. Reject incompatible versions explicitly. Enforce supported file types, MIDI structure and length bounds. Treat all paths as untrusted. Reject traversal, absolute paths, symlink escapes, reserved names and case collisions. Resolve bytes by digest only. Return structured errors for invalid credentials (401), conflicts or generation mismatch (409), expired cursors (410), size limits (413), invalid records (422), throttling (429) and insufficient storage (507).
 
