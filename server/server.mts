@@ -1,0 +1,390 @@
+import { createServer, type IncomingMessage } from 'node:http'
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
+import { DatabaseSync, backup } from 'node:sqlite'
+import { readFileSync, existsSync, renameSync, rmSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
+
+const maxMidi = 16 * 1024 ** 2,
+  maxJson = 1024 ** 2
+const sha = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex')
+const id = /^[a-zA-Z0-9_-]{1,128}$/
+const digest = /^[a-f0-9]{64}$/
+const kinds = new Set(['song', 'take', 'checkpoint', 'attempt', 'marks', 'lesson', 'tempo', 'reset'])
+class Fault extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+function check(ok: unknown, message = 'Invalid request', status = 422): asserts ok {
+  if (!ok) throw new Fault(status, message)
+}
+function validId(x: unknown) {
+  return typeof x === 'string' && id.test(x)
+}
+function number(x: unknown) {
+  return Number.isSafeInteger(x) && Number(x) >= 0
+}
+function validateMidi(b: Buffer) {
+  check(
+    b.length >= 22 &&
+      b.toString('latin1', 0, 4) === 'MThd' &&
+      b.readUInt32BE(4) === 6 &&
+      b.readUInt16BE(8) <= 2 &&
+      b.readUInt16BE(12) > 0,
+    'Invalid MIDI header',
+  )
+  const tracks = b.readUInt16BE(10)
+  check(tracks && (b.readUInt16BE(8) !== 0 || tracks === 1), 'Invalid MIDI tracks')
+  let pos = 14
+  for (let n = 0; n < tracks; n++) {
+    check(pos + 8 <= b.length && b.toString('latin1', pos, pos + 4) === 'MTrk', 'Missing track')
+    const length = b.readUInt32BE(pos + 4)
+    pos += 8 + length
+    check(length >= 4 && pos <= b.length, 'Invalid track length')
+  }
+  check(pos === b.length, 'Unexpected MIDI data')
+}
+function pathKey(path: string) {
+  check(typeof path === 'string' && path.length <= 1024 && /\.(midi?|kar)$/i.test(path), 'Invalid filename')
+  for (const part of path.split('/'))
+    check(
+      part &&
+        part.length <= 255 &&
+        !/[. ]$|[\\:*?"<>|\x00-\x1f]|^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(part),
+      'Unsafe path',
+    )
+  return path.normalize('NFC').toLowerCase()
+}
+async function body(req: IncomingMessage, limit: number) {
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of req) {
+    size += chunk.length
+    check(size <= limit, 'Request too large', 413)
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks)
+}
+async function json(req: IncomingMessage) {
+  const raw = await body(req, maxJson)
+  try {
+    const obj = JSON.parse(raw.toString())
+    if (obj && typeof obj === 'object' && !Array.isArray(obj)) return obj
+  } catch {}
+  throw new Fault(400, 'Expected JSON object')
+}
+function database(file: string) {
+  const db = new DatabaseSync(file)
+  db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL')
+  const version = db.prepare('PRAGMA user_version').get()!.user_version
+  check(version === 0 || version === 1, 'Unsupported database version')
+  db.exec(`BEGIN IMMEDIATE;
+    CREATE TABLE IF NOT EXISTS state(instance TEXT PRIMARY KEY, generation TEXT);
+    CREATE TABLE IF NOT EXISTS devices(id TEXT PRIMARY KEY,label TEXT,cursor INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS midi_blobs(digest TEXT PRIMARY KEY,content BLOB NOT NULL,created INTEGER);
+    CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT,id TEXT,version INTEGER,deleted INTEGER,data TEXT,device TEXT,at INTEGER,UNIQUE(kind,id,version));
+    CREATE TABLE IF NOT EXISTS heads(kind TEXT,id TEXT,seq INTEGER REFERENCES events(seq),path TEXT UNIQUE,PRIMARY KEY(kind,id));
+    CREATE TABLE IF NOT EXISTS receipts(op TEXT PRIMARY KEY,hash TEXT,result TEXT);
+    CREATE TABLE IF NOT EXISTS revisions(song TEXT,digest TEXT REFERENCES midi_blobs(digest),PRIMARY KEY(song,digest));
+    CREATE INDEX IF NOT EXISTS revisions_by_digest ON revisions(digest);
+    PRAGMA user_version=1; COMMIT;`)
+  db.prepare('INSERT INTO state SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM state)').run(randomUUID(), randomUUID())
+  return db
+}
+export function service(file: string, token: string) {
+  check(/^[!-~]{32,512}$/.test(token), 'Set a random API token of at least 32 characters')
+  const db = database(file)
+  // Reclaim uploads abandoned before a song mutation. Never purge referenced revisions.
+  db.prepare('DELETE FROM midi_blobs WHERE created<? AND NOT EXISTS(SELECT 1 FROM revisions WHERE revisions.digest=midi_blobs.digest)').run(Date.now()-7*86400000)
+  const state = db.prepare('SELECT * FROM state').get()!
+  const last = () => Number(db.prepare('SELECT coalesce(max(seq),0) AS n FROM events').get()!.n)
+  const head = db.prepare('SELECT e.* FROM heads h JOIN events e USING(seq) WHERE h.kind=? AND h.id=?')
+  const blob = db.prepare('SELECT length(content) AS size FROM midi_blobs WHERE digest=?')
+  const auth = Buffer.from(sha('Bearer ' + token))
+  function operation(op: any, device: string) {
+    check(op && validId(op.op) && validId(op.id) && kinds.has(op.kind) && number(op.base))
+    const { kind, id, data, base } = op,
+      deleted = op.deleted === true
+    const hash = sha(JSON.stringify([device, op]))
+    const receipt = db.prepare('SELECT * FROM receipts WHERE op=?').get(op.op)
+    if (receipt) {
+      check(receipt.hash === hash, 'Operation ID reused', 409)
+      return { ...JSON.parse(String(receipt.result)), status: 'duplicate' }
+    }
+    const old = head.get(kind, id)
+    if ((old?.version ?? 0) !== base || (old?.deleted && !op.restore))
+      return { status: 'conflict', version: old?.version ?? 0 }
+    check(!deleted || (kind === 'song' && old && !old.deleted), 'Invalid deletion')
+    check(!old || !['take', 'attempt'].includes(kind), 'Immutable record', 409)
+    const value = deleted ? JSON.parse(String(old!.data)) : data
+    check(value && typeof value === 'object' && !Array.isArray(value) && JSON.stringify(value).length < 200000)
+    let path = null
+    if (kind === 'song') {
+      check(typeof value.digest==='string' && digest.test(value.digest) && blob.get(value.digest), 'Missing MIDI')
+      if (!deleted) {
+        path = pathKey(value.path)
+        const collision = db.prepare('SELECT id FROM heads WHERE path=? AND id<>?').get(path, id)
+        if (collision) return { status: 'conflict', other: collision.id }
+      }
+    } else if (kind === 'attempt') {
+      check(number(value.at) && typeof value.exercise === 'string' && value.id === id)
+    } else {
+      const song = validId(value.song) && head.get('song', value.song)
+      check(
+        song && !song.deleted && JSON.parse(String(song.data)).digest === value.digest,
+        'Unknown song revision',
+        409,
+      )
+      if (kind === 'take') {
+        check(
+          number(value.session) &&
+            number(value.notes) &&
+            number(value.take?.at) &&
+            !('played' in value.take) &&
+            !value.take.trial,
+        )
+        check((head.get('reset', value.song)?.version ?? 0) === (value.epoch ?? 0), 'History reset', 409)
+      }
+      if (kind === 'reset') check(id === value.song && value.confirm === true)
+      if (kind === 'checkpoint') check(number(value.at) && value.progress && typeof value.progress === 'object')
+      if (kind === 'marks' && value.pair!=null) pathKey(value.pair)
+      if (kind === 'marks')
+        check(
+          (value.grade==null || number(value.grade) && value.grade<=3) &&
+          value.tags?.length<=256 &&
+          typeof value.favourite === 'boolean' &&
+            Array.isArray(value.tags) &&
+            value.tags.every((t: any) => typeof t === 'string' && t.length <= 128),
+        )
+      if (kind === 'tempo') check(Number.isFinite(value.bpm) && value.bpm > 0)
+      if (kind === 'lesson') check(number(value.grade) && value.grade <= 4)
+    }
+    const version = base + 1
+    const seq = Number(
+      db
+        .prepare('INSERT INTO events(kind,id,version,deleted,data,device,at) VALUES(?,?,?,?,?,?,?)')
+        .run(kind, id, version, +deleted, JSON.stringify(value), device, Date.now()).lastInsertRowid,
+    )
+    db.prepare(
+      'INSERT INTO heads VALUES(?,?,?,?) ON CONFLICT(kind,id) DO UPDATE SET seq=excluded.seq,path=excluded.path',
+    ).run(kind, id, seq, path)
+    if (kind === 'song') db.prepare('INSERT OR IGNORE INTO revisions VALUES(?,?)').run(id, value.digest)
+    const result = { status: 'accepted', version, seq }
+    db.prepare('INSERT INTO receipts VALUES(?,?,?)').run(op.op, hash, JSON.stringify(result))
+    return result
+  }
+  let uploads = 0,
+    failures = 0,
+    reset = 0
+  const server = createServer({ requestTimeout: 60000, headersTimeout: 10000 }, async (req, res) => {
+    const send = (data: unknown, status = 200) => {
+      res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+      res.end(JSON.stringify(data))
+    }
+    try {
+      const url = new URL(req.url!, 'http://localhost'),
+        p = url.pathname,
+        m = req.method
+      const origin = req.headers.origin
+      if (origin && ['https://localhost', 'capacitor://localhost', 'null'].includes(origin)) {
+        res.setHeader('Access-Control-Allow-Origin', origin)
+        res.setHeader('Access-Control-Allow-Headers', 'Authorization,Content-Type,Range')
+        res.setHeader('Access-Control-Allow-Methods', 'GET,PUT,POST,OPTIONS')
+        res.setHeader('Vary', 'Origin')
+      }
+      if (m === 'OPTIONS') return send({})
+      if (p === '/v1/health' && m === 'GET') {
+        try { db.prepare('SELECT instance FROM state').get(); return send({ready:true}) }
+        catch { return send({ready:false},503) }
+      }
+      if (!timingSafeEqual(Buffer.from(sha(req.headers.authorization ?? '')), auth)) {
+        if (Date.now() > reset) {
+          reset = Date.now() + 60000
+          failures = 0
+        }
+        throw new Fault(++failures > 30 ? 429 : 401, 'Authentication required')
+      }
+      if (p === '/v1/info' && m === 'GET') return send({ ...state, protocol: 1, maxMidi, maxJson, limit: 100 })
+      if (p.startsWith('/v1/devices/') && m === 'PUT') {
+        const device = p.slice(12),
+          { label } = await json(req)
+        check(validId(device) && typeof label === 'string' && label.length <= 100)
+        db.prepare(
+          'INSERT INTO devices(id,label) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET label=excluded.label',
+        ).run(device, label)
+        return send({ device })
+      }
+      if (m === 'GET' && (p === '/v1/snapshot' || p === '/v1/changes')) {
+        const q = url.searchParams,
+          after = Number(q.get('after') ?? 0),
+          through = Number(q.get('through') ?? last()),
+          limit = Number(q.get('limit') ?? 100)
+        check(number(after) && number(through) && number(limit) && limit > 0 && limit <= 100)
+        check(after <= through && through <= last(), 'Resnapshot required', 410)
+        const filter = p.endsWith('snapshot')
+          ? 'AND NOT EXISTS(SELECT 1 FROM events n WHERE n.kind=e.kind AND n.id=e.id AND n.seq>e.seq AND n.seq<=?)'
+          : ''
+        const rows = db
+          .prepare('SELECT * FROM events e WHERE seq>? AND seq<=? ' + filter + ' ORDER BY seq LIMIT ?')
+          .all(after, through, ...(filter ? [through] : []), limit)
+        const events = []
+        let size = 0
+        for (const row of rows) {
+          size += Buffer.byteLength(String(row.data))
+          if (events.length && size > maxJson) break
+          events.push({ ...row, data: JSON.parse(String(row.data)) })
+        }
+        return send({
+          generation: state.generation,
+          through,
+          events,
+          next: events.length < limit && events.length === rows.length ? through : (events.at(-1)?.seq ?? through),
+        })
+      }
+      if (m === 'POST' && p === '/v1/blobs/missing') {
+        const { hashes } = await json(req)
+        check(
+          Array.isArray(hashes) &&
+            hashes.length <= 100 &&
+            hashes.every((h) => typeof h === 'string' && digest.test(h)),
+        )
+        return send({ missing: hashes.filter((h) => !blob.get(h)) })
+      }
+      if (p.startsWith('/v1/blobs/')) {
+        const key = p.slice(10)
+        check(digest.test(key))
+        if (m === 'PUT') {
+          check(uploads < 2, 'Retry upload', 429)
+          uploads++
+          try {
+            const bytes = await body(req, maxMidi)
+            check(sha(bytes) === key, 'Digest mismatch')
+            validateMidi(bytes)
+            const result = db.prepare('INSERT OR IGNORE INTO midi_blobs VALUES(?,?,?)').run(key, bytes, Date.now())
+            return send({ stored: !!result.changes })
+          } finally {
+            uploads--
+          }
+        }
+        if (m === 'GET') {
+          const size = Number(blob.get(key)?.size)
+          check(size, 'Missing MIDI', 404)
+          const range = req.headers.range,
+            match = range?.match(/^bytes=(\d+)-(\d*)$/)
+          const start = Number(match?.[1] || 0),
+            end = Math.min(Number(match?.[2] || size - 1), size - 1)
+          check(!range || (match && start <= end), 'Invalid range', 416)
+          if (range) res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`)
+          res.writeHead(range ? 206 : 200, {
+            'Content-Type': 'audio/midi',
+            'Content-Length': end - start + 1,
+            'Accept-Ranges': 'bytes',
+          })
+          const chunk = db.prepare('SELECT substr(content,?,?) AS bytes FROM midi_blobs WHERE digest=?')
+          for (let i = start; i <= end; i += 262144) {
+            const data = chunk.get(i + 1, Math.min(262144, end - i + 1), key)!.bytes as Uint8Array
+            if (!res.write(data))
+              await new Promise<void>((resolve) => {
+                res.once('drain', done)
+                res.once('close', done)
+                function done() {
+                  res.off('close', done)
+                  res.off('drain', done)
+                  resolve()
+                }
+              })
+            if (res.destroyed) return
+          }
+          return res.end()
+        }
+      }
+      if (m === 'POST' && (p === '/v1/operations' || p === '/v1/ack')) {
+        const { device, generation, operations, cursor } = await json(req)
+        check(generation === state.generation, 'Resnapshot required', 410)
+        check(validId(device) && db.prepare('SELECT 1 FROM devices WHERE id=?').get(device), 'Unknown device')
+        if (p.endsWith('/ack')) {
+          check(number(cursor) && cursor <= last())
+          db.prepare('UPDATE devices SET cursor=max(cursor,?) WHERE id=?').run(cursor, device)
+          return send({ cursor })
+        }
+        check(Array.isArray(operations) && operations.length <= 100)
+        db.exec('BEGIN IMMEDIATE')
+        try {
+          const results = operations.map((op) => {
+            try {
+              return operation(op, device)
+            } catch (e) {
+              if (e instanceof Fault)
+                return { status: e.status === 409 ? 'conflict' : 'rejected', error: e.message }
+              throw e
+            }
+          })
+          db.exec('COMMIT')
+          return send({ results })
+        } catch (e) {
+          if(db.isTransaction) db.exec('ROLLBACK')
+          throw e
+        }
+      }
+      throw new Fault(404, 'Unknown endpoint')
+    } catch (e) {
+      if (res.headersSent) return res.destroy()
+      if (e instanceof Fault) return send({ error: e.message }, e.status)
+      send({ error: 'Storage or request failure' }, (e as any).errcode === 13 ? 507 : 500)
+    }
+  })
+  server.on('close', () => db.close())
+  return server
+}
+function verify(db: DatabaseSync) {
+  check(
+    db.prepare('PRAGMA integrity_check').get()?.integrity_check === 'ok' &&
+      !db.prepare('PRAGMA foreign_key_check').get(),
+    'Damaged database',
+  )
+  check(
+    db.prepare('PRAGMA user_version').get()?.user_version === 1 && db.prepare('SELECT generation FROM state').get(),
+    'Unknown database',
+  )
+  for (const row of db.prepare('SELECT * FROM midi_blobs').iterate())
+    check(sha(Buffer.from(row.content as Uint8Array)) === row.digest, 'Damaged MIDI')
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const [cmd = 'start', target] = process.argv.slice(2)
+  const file = process.env.PRAXIANO_DB || '/data/praxiano.sqlite'
+  if (cmd === 'start') {
+    const secret = process.env.PRAXIANO_API_TOKEN_FILE
+    const token = secret ? readFileSync(secret, 'utf8').trim() : process.env.PRAXIANO_API_TOKEN || ''
+    const server = service(file, token)
+    process.once('SIGTERM', () => server.close())
+    process.once('SIGINT', () => server.close())
+    server.listen(8725, '0.0.0.0', () => console.log('Praxiano sync listening on 8725'))
+  } else if (cmd === 'backup' || cmd === 'restore') {
+    const src = cmd === 'backup' ? file : target,
+      dest = cmd === 'backup' ? target : file
+    check(
+      src && dest && !existsSync(dest) && !existsSync(dest + '-wal') && !existsSync(dest + '-shm'),
+      'Choose an empty destination',
+    )
+    const db = new DatabaseSync(src, { readOnly: true }),
+      tmp = dest + '.' + randomUUID()
+    try {
+      await backup(db, tmp)
+      const copy = new DatabaseSync(tmp)
+      try {
+        verify(copy)
+        if (cmd === 'restore')
+          copy.exec('UPDATE state SET generation=lower(hex(randomblob(16))); UPDATE devices SET cursor=0')
+        copy.exec('PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE')
+      } finally {
+        copy.close()
+      }
+      renameSync(tmp, dest)
+    } finally {
+      db.close()
+      for (const suffix of ['', '-shm', '-wal']) rmSync(tmp+suffix, {force:true})
+    }
+  } else throw Error('Unknown command')
+}

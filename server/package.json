@@ -1,0 +1,10 @@
+{
+  "name": "praxiano-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --experimental-strip-types server.mts",
+    "test": "node --experimental-strip-types --test tests/server.mjs"
+  },
+  "engines": {"node": ">=22.18"}
+}

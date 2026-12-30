@@ -1,0 +1,25 @@
+services:
+  praxiano-server:
+    image: praxiano-server:1
+    build: .
+    restart: unless-stopped
+    logging:
+      driver: local
+      options: {max-size: "5m", max-file: "2"}
+    ports:
+      - "127.0.0.1:8725:8725"
+    environment:
+      PRAXIANO_API_TOKEN_FILE: /run/secrets/api_token
+    secrets:
+      - api_token
+    volumes:
+      - data:/data
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+secrets:
+  api_token:
+    file: ./secrets/api_token
+volumes:
+  data:

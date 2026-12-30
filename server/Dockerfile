@@ -1,0 +1,8 @@
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
+WORKDIR /app
+RUN mkdir /data && chown node:node /data
+COPY server.mts ./
+USER node
+EXPOSE 8725
+HEALTHCHECK --interval=30s --timeout=5s CMD node -e "fetch('http://127.0.0.1:8725/v1/health').then(r=>process.exit(r.ok?0:1))"
+ENTRYPOINT ["node","--experimental-strip-types","server.mts"]

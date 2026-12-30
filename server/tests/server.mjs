@@ -1,0 +1,106 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { createHash, randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { service } from '../server.mts'
+
+test('two clients, retries, stale edits, pagination, restart and restore', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'sync-')),
+    file = join(dir, 'live.sqlite'),
+    key = randomUUID()
+  let server, url
+  const start = async (db, token) => {
+    server = service(db, token).listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    url = 'http://127.0.0.1:' + server.address().port + '/v1/'
+  }
+  const stop = async () => {
+    server.close()
+    await once(server, 'close')
+  }
+  t.after(async () => {
+    if (server?.listening) await stop()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  assert.throws(() => service(file, ''))
+  await start(file, key)
+  const request = async (path, method = 'GET', body, headers = {}, token = key) =>
+    fetch(url + path, {
+      method,
+      headers: { Authorization: 'Bearer ' + token, ...headers },
+      body: Buffer.isBuffer(body) ? body : JSON.stringify(body),
+    })
+  const api = async (...args) => {
+    const res = await request(...args)
+    assert.ok(res.ok, await res.clone().text())
+    return res.json()
+  }
+  assert.equal((await fetch(url + 'info')).status, 401)
+  const { generation } = await api('info')
+  for (const device of ['phone', 'pc']) await api('devices/' + device, 'PUT', { label: device })
+  const bytes = Buffer.from('4d546864000000060000000101e04d54726b0000000400ff2f00', 'hex')
+  const digest = createHash('sha256').update(bytes).digest('hex')
+  const blob = 'blobs/' + digest
+  assert.equal((await request(blob, 'PUT', bytes.subarray(1))).status, 422)
+  assert.equal((await api(blob, 'PUT', bytes)).stored, true)
+  assert.equal((await api(blob, 'PUT', bytes)).stored, false)
+  assert.deepEqual((await api('blobs/missing', 'POST', { hashes: [digest] })).missing, [])
+  assert.equal(await (await request(blob, 'GET', undefined, { Range: 'bytes=0-3' })).text(), 'MThd')
+  const push = async (device, ...operations) =>
+    (await api('operations', 'POST', { device, generation, operations })).results.map((r) => r.status)
+  const song = { op: 'one', kind: 'song', id: 'song', base: 0, data: { path: 'Piano/A.mid', digest } }
+  assert.deepEqual(await push('pc', song), ['accepted'])
+  assert.deepEqual(await push('pc', song), ['duplicate'])
+  assert.deepEqual(await push('pc', { ...song, op: 'bad', id: 'bad', data: { path: '../file.mid', digest } }), [
+    'rejected',
+  ])
+  const take = (hand) => ({
+    op: hand,
+    kind: 'take',
+    id: hand,
+    base: 0,
+    data: { song: 'song', digest, notes: 2, session: 1, take: { at: 2, hand, wait: true } },
+  })
+  assert.deepEqual(await push('phone', take('L')), ['accepted'])
+  assert.deepEqual(await push('pc', take('R')), ['accepted'])
+  const rejected = {...take('R'), op:'replay', id:'replay'}
+  rejected.data.take.played = [[0,60]]
+  assert.deepEqual(await push('pc', rejected), ['rejected'])
+  assert.deepEqual(await push('pc', {...song, base:1}), ['conflict'])
+  assert.equal((await request('operations','POST',{device:'pc',generation,operations:Array(101).fill(song)})).status,422)
+  assert.equal((await request(blob,'GET',undefined,{Range:'bytes=999-'})).status,416)
+  const page = await api('snapshot?limit=1')
+  const rename = { ...song, op: 'new', base: 1, data: { digest, path: 'B.mid' } }
+  assert.deepEqual(await push('pc', rename), ['accepted'])
+  assert.deepEqual(await push('phone', { ...rename, op: 'stale' }), ['conflict'])
+  assert.equal((await api('snapshot?after=' + page.next + '&through=' + page.through)).events.length, 2)
+  await api('ack', 'POST', { device: 'phone', generation, cursor: page.next })
+  const copy = join(dir, 'backup.sqlite'),
+    restore = join(dir, 'restored.sqlite')
+  const cli = (db, ...args) =>
+    execFileSync(process.execPath, ['--experimental-strip-types', 'server.mts', ...args], {
+      env: { ...process.env, PRAXIANO_DB: db },
+    })
+  cli(file, 'backup', copy)
+  // The operator mounts backups read-only. WAL snapshots require writable
+  // sidecars even for a read-only connection on a fresh host.
+  const { DatabaseSync } = await import('node:sqlite')
+  const snapshot = new DatabaseSync(copy, {readOnly: true})
+  assert.equal(snapshot.prepare('PRAGMA journal_mode').get().journal_mode, 'delete')
+  snapshot.close()
+  await stop()
+  await start(file, key)
+  assert.deepEqual(await push('pc', rename), ['duplicate'])
+  assert.equal((await api('changes?after=3')).events[0].data.path, 'B.mid')
+  await stop()
+  cli(restore, 'restore', copy)
+  const rotated = randomUUID()
+  await start(restore, rotated)
+  assert.equal((await request('info')).status, 401)
+  assert.notEqual((await api('info', 'GET', undefined, {}, rotated)).generation, generation)
+  assert.equal((await request('ack', 'POST', { generation, cursor: 1, device: 'pc' }, {}, rotated)).status, 410)
+})
