@@ -21,7 +21,7 @@ export function runGraphicsQualityTest() {
   frames(200, 500)
   assert.equal(budget.level, 0)
   frames(9, 33)
-  assert.equal(profile().mistStep, 2)
+  assert.equal(profile().particles, 96, 'brief slowdowns preserve quality')
   frames(9, 33)
   assert.equal(profile().particles, 48)
   frames(9, 33)

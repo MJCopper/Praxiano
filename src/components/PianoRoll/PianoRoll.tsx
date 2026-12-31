@@ -1,5 +1,5 @@
 import { useLiveKeys } from '../../store/liveKeys'
-import { GpuWaterfall } from './GpuWaterfall'
+import { GpuWaterfall, type KeyLightInstance } from './GpuWaterfall'
 import { RollLabels } from './RollLabels'
 import { BarSprites } from './BarSprites'
 import { GraphicsBudget } from '../../utils/graphicsQuality'
@@ -621,7 +621,6 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
     let offHitEffect: (() => void) | null = null
     let offEffectMode: (() => void) | null = null
     let frameId: number | null = null
-    let mistTimer: number | undefined
 
     // Derive the darker accidental colours once for this renderer.
     const blackKeyPalette = (hue: number) => ({
@@ -716,7 +715,7 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
       else clip.destroy()
       let screenH = 0, screenW = 0, rollTop = 0
       let keyboard: HTMLElement | null = null
-      const lights: { x: number; width: number; black: boolean; rgb: number }[] = []
+      const lights: KeyLightInstance[] = []
       const lightPool: typeof lights = []
       let keyTop = 0, keyLeft = 0, keyWidth = 0, keyHeight = 0
       let keyDirty = false, layoutDirty = true, trailsDirty = false, rising = false
@@ -2670,15 +2669,9 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
       startKeyView()
       lastKeySizeRef.current = ''
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
-      let mistDeadline = 0
       let lastPresented = 0
       let landscape = window.innerWidth > window.innerHeight
       function requestFrame() {
-        mistDeadline = 0
-        if (mistTimer !== undefined) {
-          window.clearTimeout(mistTimer)
-          mistTimer = undefined
-        }
         if (frameId === null && !disposed && !document.hidden) frameId = requestAnimationFrame(renderFrame)
       }
       // Input and Wait advances wake this loop directly, even with effects off.
@@ -2689,20 +2682,17 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
         if (document.hidden) {
           if (frameId !== null) cancelAnimationFrame(frameId)
           frameId = null
-          window.clearTimeout(mistTimer)
         } else invalidateRoll()
       }
       document.addEventListener('visibilitychange', visibility)
-      offVisibility = () => document.removeEventListener('visibilitychange', visibility)
+      reducedMotion.addEventListener('change', requestFrame)
+      offVisibility = () => {
+        document.removeEventListener('visibilitychange', visibility)
+        reducedMotion.removeEventListener('change', requestFrame)
+      }
       function renderFrame(now: number) {
         frameId = null
         if (document.hidden || disposed) return
-        // A timer can wake just before the next mist phase. Avoid submitting
-        // the same scene twice. Any input clears this deadline immediately.
-        if (now < mistDeadline) {
-          frameId = requestAnimationFrame(renderFrame)
-          return
-        }
         const layoutMeasured = layoutDirty && !!gpu && lastSizeW > 0 && lastSizeH > 0
         if (layoutMeasured && gpu) {
           layoutDirty = false
@@ -2791,33 +2781,23 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
           })
           hitEffects.update(now)
         }
-        const drifting = strikeLight.moving && !reducedMotion.matches && !reducedEffects
+        const drifting = strikeLight.moving && !reducedMotion.matches
         if (strikeLight.moving) {
           const phase = drifting ? now : 0
-          if (gpu) gpu.drift(phase, profile.mistStep || 1)
-          else fallbackLight?.update(phase, profile.mistStep || 1)
+          if (gpu) gpu.drift(phase)
+          else fallbackLight?.update(phase)
         }
         const submitted = showFrameStats ? performance.now() : 0
         app.render()
         if (showFrameStats) sampleRender(now, lastPresented && !layoutMeasured ? now - lastPresented : 0, budget.mode === 'Automatic' ? budget.level : 0, budget.label + (gpu ? ' · GL2' : ' · Cached'), app.canvas.width, app.canvas.height, visibleNotes, hitEffects.count,
           began - now, submitted - began, performance.now() - submitted)
         lastPresented = showFrameStats ? now : 0
-        if (continuous || rising || scroll.moving || sustaining || hitEffects.animating) requestFrame()
-        else {
-          // Idle drift reuses the existing scene. Input can request a frame immediately.
-          previousFrame = 0
-          if (drifting) {
-            // Align with the shader's 30 Hz phase clock. Rendering time and
-            // waiting for vsync must not add another delay to every step.
-            const step = profile.mistStep || 1
-            const target = (Math.floor(now * .03 / step) + 1) * step / .03
-            mistTimer = window.setTimeout(() => {
-              mistTimer = undefined
-              requestFrame()
-              mistDeadline = target
-            }, Math.max(0, target - performance.now() - 8))
-          } else lastPresented = 0
-        }
+        const active = continuous || rising || scroll.moving || sustaining || hitEffects.animating
+        // Mist follows display frames even while waiting for the next note.
+        // Idle frames must not lower the quality budget for the next attack.
+        if (!active) previousFrame = 0
+        if (active || drifting) requestFrame()
+        else lastPresented = 0
       }
       requestFrameRef.current = requestFrame
       offHitEffect = onHitEffect(requestHit)
@@ -2862,8 +2842,10 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
             if (!layoutDirty && !next.length && !lights.length) return
             lights.length = next.length
             for (let i = 0; i < next.length; i++) {
-              const { color, x, width, black } = next[i]
-              const light = lightPool[i] ??= { x, width, black, rgb: 0 }
+              const { color, x, width, black, left, right } = next[i]
+              const light = lightPool[i] ??= { x, width, black, left, right, rgb: 0 }
+              light.left = left
+              light.right = right
               light.x = x
               light.width = width
               light.black = black
@@ -2895,7 +2877,6 @@ export default function PianoRoll({ effectsOnly = false }: { effectsOnly?: boole
     return () => {
       disposed = true
       requestFrameRef.current = null
-      window.clearTimeout(mistTimer)
       if (frameId !== null) cancelAnimationFrame(frameId)
       offHitEffect?.()
       offEffectMode?.()

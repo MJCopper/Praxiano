@@ -698,6 +698,29 @@ try {
       const initialMist = await strip()
       await page.waitForTimeout(550)
       if (initialMist.equals(await strip())) throw Error('Idle mist did not animate on screen')
+      // Compare against actual display callbacks, even on slow CI machines.
+      await page.evaluate(async () => {
+        const proto = window.effectsFixture.GpuWaterfall.prototype
+        const drift = proto.drift
+        const frames = new Set()
+        const quality = window.store.getState().graphicsQuality
+        proto.drift = function(now) {
+          frames.add(now)
+          return drift.call(this, now)
+        }
+        try {
+          window.store.setState({ graphicsQuality: 'Performance' })
+          const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+          await frame()
+          const ticks = []
+          for (let i = 0; i < 8; i++) ticks.push(await frame())
+          await frame()
+          if (!ticks.every(t => frames.has(t))) throw Error('Idle mist missed a display callback')
+        } finally {
+          proto.drift = drift
+          window.store.setState({ graphicsQuality: quality })
+        }
+      })
       if (process.env.PRAXIANO_PREVIEW) {
         await page.evaluate(() => document.fonts.ready)
         const { width, height } = await canvas.boundingBox()
@@ -728,6 +751,30 @@ try {
         console.log('Simulated frame sample', JSON.stringify(timing))
         await page.locator('canvas.free-play-trails[data-playing]').waitFor({ state: 'detached' })
       }
+      // Playback colour changes and live input share the same key.
+      await page.evaluate(async () => {
+        const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+        const key = document.querySelector('[data-android-note="61"]')
+        const activeKeys = new Set([61])
+        try {
+          window.store.setState({activeKeys, activeKeyColors:new Map([[61, '#318aff']])})
+          await frame()
+          const blue = key.style.getPropertyValue('--pressed-key')
+          if (!key.hasAttribute('data-key-glow') || !blue) throw Error('Playback did not light the key')
+          window.store.setState({activeKeyColors:new Map([[61, '#ff7108']])})
+          await frame()
+          if (key.style.getPropertyValue('--pressed-key') === blue) throw Error('Playback colour failed to change')
+          window.liveKeys.setState({midiHeldKeys:new Set([61])})
+          window.store.setState({activeKeys:new Set(), activeKeyColors:new Map()})
+          await frame()
+          if (!key.hasAttribute('data-key-glow')) throw Error('Playback release cleared a held note')
+        } finally {
+          window.store.setState({activeKeys:new Set(), activeKeyColors:new Map()})
+          window.liveKeys.setState({midiHeldKeys:new Set()})
+        }
+        await frame()
+        if (key.hasAttribute('data-key-glow')) throw Error('Lighting stuck after both releases')
+      })
       // Add a second note after the first is already sustaining.
       await page.evaluate(async () => {
         const playTouchNote = window.playTestNote
@@ -808,6 +855,9 @@ try {
         const bar = alpha(x,roll.bottom-20)
         const glow = alpha(keys.left+1,keys.top+5)
         const clear = alpha(keys.left-keys.width*3, keys.top+5)
+        const raised = document.querySelector('[data-android-note="61"]').getBoundingClientRect()
+        const bleed = alpha(raised.left+raised.width/2, raised.top+raised.height*.45)
+        if (bleed > 1) throw Error('White key light leaked onto C sharp: '+bleed)
         window.playTestNote(60,false)
         if (bar < 240 || glow < 5 || clear > 1)
           throw Error('Shared bar/keyboard glow or clipping failed ' + JSON.stringify({bar,glow,clear,rect,keys,roll}))

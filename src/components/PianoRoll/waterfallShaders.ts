@@ -216,7 +216,9 @@ void main(){
 flat in vec3 vColor;
 void main(){
   vec2 uv=vLocal/vSize;
-  float x=abs(uv.x*2.-1.);
+  float localX=uv.x*2.-1.;
+  if(uv.y<vStyle.w && (localX<vStyle.y || localX>vStyle.z)) discard;
+  float x=abs(localX);
   // Supply the soft rim previously painted again by the DOM keyboard.
   float edge=abs(x-.32);
   float light=.32*exp(-edge*9.)+.15*exp(-5.*x*x);

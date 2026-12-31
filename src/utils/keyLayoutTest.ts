@@ -1,6 +1,6 @@
 import { isBlackKey } from './midiParser'
 import {
-  PIANO_RANGES, buildKeyLayoutRatios, buildKeyLayoutView, viewOfRange, whitesBelow,
+  PIANO_RANGES, keyLightBounds, keyLightSpan, buildKeyLayoutRatios, buildKeyLayoutView, viewOfRange, whitesBelow,
   rangeOf, octaveLimits, clampOctave, foldIntoRange, isPortableSize,
   portableFloatWidth, rollView, FLOAT_MAX_W,
 } from './keyLayout'
@@ -32,6 +32,19 @@ export function runKeyLayoutTest(): number {
   for (const size of [25, 37, 49, 61, 73, 88]) {
     const { min, max } = PIANO_RANGES[size]
     const a = buildKeyLayoutRatios(min, max), b = oldLayout(min, max)
+    const bounds = keyLightBounds(a, min)
+    for (let i = 0; i < a.length; i++) {
+      const { left, right } = bounds[i]
+      if (isBlackKey(i + min)) {
+        check(left === -1 && right === 1, 'black keys retain their own glow')
+        continue
+      }
+      const center = a[i].x + a[i].width / 2
+      const half = a[i].width * keyLightSpan / 2
+      check(left < 0 && right > 0 && a.every((key, j) => !isBlackKey(j + min) ||
+        key.x + key.width <= center + left * half + 1e-9 || key.x >= center + right * half - 1e-9),
+        `${size} keys: white glow at ${i + min} clears raised keys`)
+    }
     check(a.length === b.length && a.every((k, i) => near(k.x, b[i].x) && near(k.width, b[i].width)), `${size} keys: same layout as before`)
   }
 

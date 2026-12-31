@@ -70,7 +70,7 @@ try {
       app.stage.addChild(bars.whiteGlow, bars.blackGlow, bars.white, bars.black)
       const hits = new HitEffectsRenderer(app.stage)
       line.frames = opacity
-      if (gpu) app.stage.addChild(gpu.line,gpu.whiteGlow,gpu.blackGlow,gpu.white,gpu.black,gpu.effects)
+      if (gpu) app.stage.addChild(gpu.line,gpu.whiteGlow,gpu.blackGlow,gpu.white,gpu.black,gpu.effects,gpu.keys)
       const pixel = new Uint8Array(4)
       const read = (x,y) => gl.readPixels(x,319-y,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel)
       // A standard halo fades out over five pixels on all four sides.
@@ -173,7 +173,7 @@ try {
             gpu?.end()
             if (effects) {
               if (cached) line.update(frame*16)
-              else gpu.drift(frame*16,1)
+              else gpu.drift(frame*16)
               if (frame%12===0) for (const x of [180,280,380,480])
                 strikes.spawn('neonMist',x,300,0x318aff,now,20)
               strikes.update(now)
@@ -200,6 +200,28 @@ try {
       if (gpu) {
         bars.begin()
         bars.end()
+        gpu.begin(720,320,0,100,320,true)
+        gpu.end()
+        // Two white keys straddle the black key centred at x=200.
+        // Both rims should light below its tip but leave its face clear.
+        const whites = [.3,.5].map(x => ({ x, width:.2, black:false, rgb:0x318aff,
+          left:-.2/3.1*2, right:.2/3.1*2 }))
+        const black = { x:.4, width:.12, black:true, rgb:0xff6000, left:-1, right:1 }
+        const keys = lights => {
+          gpu.keyBatch(720,320,100,160,0,500,lights)
+          app.render()
+          read(200,135)
+          return pixel.slice()
+        }
+        for (const lights of [[whites[0]], whites]) {
+          if (keys(lights)[3]) throw Error('White glow crossed raised black key')
+          read(200,210)
+          if (!pixel[3]) throw Error('White glow missing below raised key')
+        }
+        const alone = keys([black])
+        if (!alone[3] || keys([...whites,black]).some((c,i)=>c!==alone[i]))
+          throw Error('White chord altered black key illumination')
+        keys([])
         gpu.begin(720,320,0,100,320,true)
         for (let i=0; i<512; i++) gpu.draw(false,4,2.82,20,.38,0x318aff,0x318aff,false,0,1)
         gpu.draw(true,4,2.82,20,.38,0xff6000,0xff6000,false,0,1)
@@ -333,13 +355,14 @@ try {
         gpu.clear()
         gpu.show(720,300,0xff7700,0x318aff,true,true)
         const haze = ms => {
-          gpu.drift(ms,1)
+          gpu.drift(ms)
           app.render()
           const pixels = new Uint8Array(720*12*4)
           gl.readPixels(0,40,720,12,gl.RGBA,gl.UNSIGNED_BYTE,pixels)
           return pixels
         }
-        const initial = haze(0), moving = haze(3000), looped = haze(15000)
+        const initial = haze(0), next = haze(1000/120), moving = haze(3000), looped = haze(15000)
+        if (!initial.some((v,i)=>v!==next[i])) throw Error('Mist skipped a 120 Hz display frame')
         if (!initial.some((v,i)=>v!==moving[i]) || initial.some((v,i)=>v!==looped[i]))
           throw Error('Mist must move and return to its start after 15 seconds')
         // Keep the same renderer and texture through portrait, landscape
@@ -350,7 +373,7 @@ try {
           gpu.end()
           gpu.clipAt(y)
           gpu.show(w,y,0xff7700,0x318aff,false,true)
-          gpu.drift(3000,1)
+          gpu.drift(3000)
           app.render()
           const strip = new Uint8Array(w*dpr*12*4)
           gl.readPixels(0,(h-y)*dpr+8,w*dpr,12,gl.RGBA,gl.UNSIGNED_BYTE,strip)

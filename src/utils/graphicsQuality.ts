@@ -2,14 +2,16 @@ export const graphicsModes = ['Automatic', 'Performance', 'Balanced', 'High', 'U
 export type GraphicsMode = typeof graphicsModes[number]
 
 // Reduce decoration first. Keep the input, song and animation clocks untouched.
+// Keep the first slowdown as a grace period before reducing particles.
+const high = { name: 'High', particles: 96, bloom: true, glow: 2, scale: 1 } as const
 const levels = [
-  { name: 'High', mistStep: 1, particles: 96, bloom: true, glow: 2, scale: 1 },
-  { name: 'High', mistStep: 2, particles: 96, bloom: true, glow: 2, scale: 1 },
-  { name: 'Balanced', mistStep: 2, particles: 48, bloom: true, glow: 2, scale: 1 },
-  { name: 'Balanced', mistStep: 3, particles: 48, bloom: false, glow: 2, scale: 1 },
-  { name: 'Balanced', mistStep: 3, particles: 32, bloom: false, glow: 1, scale: 1 },
-  { name: 'Performance', mistStep: 5, particles: 24, bloom: false, glow: 1, scale: .75 },
-  { name: 'Performance', mistStep: 0, particles: 12, bloom: false, glow: 0, scale: .55 },
+  high,
+  high,
+  { name: 'Balanced', particles: 48, bloom: true, glow: 2, scale: 1 },
+  { name: 'Balanced', particles: 48, bloom: false, glow: 2, scale: 1 },
+  { name: 'Balanced', particles: 32, bloom: false, glow: 1, scale: 1 },
+  { name: 'Performance', particles: 24, bloom: false, glow: 1, scale: .75 },
+  { name: 'Performance', particles: 12, bloom: false, glow: 0, scale: .55 },
 ] as const
 const fixed = { Ultra: 0, High: 0, Balanced: 4, Performance: 5 }
 
@@ -35,7 +37,7 @@ export class GraphicsBudget {
     const base = Math.min(dpr, cap, Math.sqrt(pixels / Math.max(1, w * h)))
     return Math.min(dpr, Math.max(.65, base * (this.mode === 'Automatic' ? this.profile.scale : 1)))
   }
-  // Only feed consecutive animation frames. Idle mist timers and time spent
+  // Only feed consecutive active frames. Idle mist and time spent
   // waiting for a key must never be classified as GPU stalls.
   sample(ms: number, effects: boolean) {
     if (this.mode !== 'Automatic' || ms <= 0 || ms >= 250) return

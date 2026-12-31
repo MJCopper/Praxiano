@@ -16,7 +16,7 @@ import { useStore, playbarOn } from '../../store'
 import { isBlackKey } from '../../utils/midiParser'
 import { getNoteLabel, getNoteName, noteLabelText, resolveSa } from '../../utils/noteNames'
 import { detectChord, detectChordWithInversion, inversionForKnownChord, formatInversionDisplay, localizeChord, ordinalSuffix, buildCompactVoicing } from '../../utils/chordDetection'
-import { buildKeyLayoutView } from '../../utils/keyLayout'
+import { buildKeyLayoutView, keyLightBounds } from '../../utils/keyLayout'
 import { InfoStrip } from '../Workspace/MusicalInfo'
 import { useLayoutChoice, usePianoLayout } from '../Workspace/pianoLayout'
 import { BLACK_KEY_HUE, ORANGE_BLACK_KEY_HUE, freePlayColor, freePlayHue } from '../../utils/freePlayColor'
@@ -112,14 +112,14 @@ type KeyAppearance = {
   rightActive: boolean
 }
 
-type LiveState = ReturnType<typeof useLiveKeys.getState>
 type KeyTint = { color: string; glowing: boolean; matched: boolean }
 type Lighting = { tints: Map<number, KeyTint>; lights: KeyLight[] }
 // A Practice attack publishes held keys, match colour and the next cue
 // synchronously. Present them together before paint, without running the
 // keyboard selectors during matching or adding a frame of input latency.
 function keyboardSnapshot() {
-  return { live: useLiveKeys.getState(), pulse: useWaitPulse.getState().keys, ...useKeyFingers.getState() }
+  const { activeKeys, activeKeyColors } = useStore.getState()
+  return { activeKeys, activeKeyColors, live: useLiveKeys.getState(), pulse: useWaitPulse.getState().keys, ...useKeyFingers.getState() }
 }
 const useKeyboardSnapshot = create<ReturnType<typeof keyboardSnapshot>>(keyboardSnapshot)
 let pendingSnapshot = false
@@ -135,7 +135,10 @@ function scheduleSnapshot() {
   })
 }
 const offSnapshot = [useLiveKeys.subscribe(scheduleSnapshot), useWaitPulse.subscribe(scheduleSnapshot),
-  useKeyFingers.subscribe(scheduleSnapshot)]
+  useKeyFingers.subscribe(scheduleSnapshot),
+  useStore.subscribe((state, prev) => {
+    if (state.activeKeys !== prev.activeKeys || state.activeKeyColors !== prev.activeKeyColors) scheduleSnapshot()
+  })]
 if (import.meta.hot) import.meta.hot.dispose(() => offSnapshot.forEach(off => off()))
 
 type LightingSelector = (state: ReturnType<typeof keyboardSnapshot>) => Lighting
@@ -244,8 +247,6 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
   const keyViewLo = useStore((s) => s.keyViewLo)
   const keyViewHi = useStore((s) => s.keyViewHi)
   useEffect(() => { startKeyView() }, [])
-  const activeKeys = useStore((s) => s.activeKeys)
-  const activeKeyColors = useStore((s) => s.activeKeyColors)
   const defaultBlue = useStore(s => s.handColorRH.toUpperCase() === DEFAULT_HAND_RH)
   const whiteKeyLight = useCallback((colour: string) => defaultBlue && colour === HAND_RH ? whiteKeyBlue : colour, [defaultBlue])
   const keyEffects = useStore(s => s.hitEffectsEnabled)
@@ -316,8 +317,13 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
     tracks: ReturnType<typeof useStore.getState>['tracks']
     selected: NonNullable<ReturnType<typeof useStore.getState>['midi']>['tracks']
   } | null>(null)
-  const reflectCacheRef = useRef<{ selected: NonNullable<typeof visibleTracksRef.current>['selected']; time: number; transpose: number; result: SoundingNote[] } | null>(null)
+  const reflectCacheRef = useRef<{ selected: NonNullable<typeof visibleTracksRef.current>['selected']; time: number; transpose: number; handRevision: number; result: SoundingNote[] } | null>(null)
   const reflectSounding = useStore((s) => {
+    if (visibleTracksRef.current && (!s.reflectPianoRollOnKeyboard || visibleTracksRef.current.midi !== s.midi)) {
+      // Do not retain a previously reflected song after closing or replacing it.
+      visibleTracksRef.current = null
+      reflectCacheRef.current = null
+    }
     if (!s.reflectPianoRollOnKeyboard || s.playbackState === 'playing' || !s.midi) return EMPTY_SOUNDING
     // An Explorer on screen owns the keyboard: the song's notes at the
     // playhead would mix with its tiles' notes. They come back as it closes
@@ -343,9 +349,9 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
     if (!visible.selected.length) return EMPTY_SOUNDING
     const transpose = s.detectedKey?.transpose ?? 0
     const cached = reflectCacheRef.current
-    if (cached && cached.selected === visible.selected && cached.time === s.currentTime && cached.transpose === transpose) return cached.result
+    if (cached && cached.selected === visible.selected && cached.time === s.currentTime && cached.transpose === transpose && cached.handRevision === s.handCheckRev) return cached.result
     const result = notesSoundingAt(visible.selected, s.currentTime, transpose)
-    reflectCacheRef.current = { selected: visible.selected, time: s.currentTime, transpose, result }
+    reflectCacheRef.current = { selected: visible.selected, time: s.currentTime, transpose, handRevision: s.handCheckRev, result }
     return result
   })
   const reflectKeys = useMemo(() => new Set(reflectSounding.map(s => s.midi)), [reflectSounding])
@@ -643,6 +649,7 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
   // ── Key layout — same formula as the piano roll (utils/keyLayout.ts),
   // through the same view, so keys and lanes always line up, mid-glide too.
   const keyRatios = useMemo(() => buildKeyLayoutView(keyView, min, max), [keyView, min, max])
+  const lightBounds = useMemo(() => keyLightBounds(keyRatios, min), [keyRatios, min])
   const labelScale = labelScaleFor(keyView)
 
   // ── Portable keyboards: a note past the edges lights the key with the same
@@ -653,20 +660,31 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
   // left/right hand) colours, exactly as playback lights them: amber belongs
   // to the tools (Explorers, glissando), so a chord auditioned over a paused
   // song stays tellable apart from the song's own notes.
-  const midiTracks = useStore((s) => s.midi?.tracks)
-  const trackStates = useStore((s) => s.tracks)
-  const homogeneousTracks = useMemo(
-    () => new Map((midiTracks ?? []).map(t => [t.index, isHomogeneousHandTrack(t.notes)])),
-    [midiTracks])
+  const reflecting = reflectSounding.length > 0
+  const trackStates = useStore(s => reflecting ? s.tracks : null)
+  const handRevision = useStore(s => reflecting ? s.handCheckRev : 0)
+  // Only classify tracks actually heard during paused reflection. Reuse
+  // those results as the user scrubs across the same song.
+  const reflectedHand = useMemo(() => {
+    const byIndex = new Map<number, boolean>()
+    return (index: number) => {
+      const cached = byIndex.get(index)
+      if (cached !== undefined) return cached
+      const notes = midi?.tracks.find(t => t.index === index)?.notes
+      const homogeneous = !!notes && isHomogeneousHandTrack(notes)
+      byIndex.set(index, homogeneous)
+      return homogeneous
+    }
+  }, [midi, handRevision])
   const reflectColors = useMemo(() => {
     const m = new Map<number, string>()
-    // the roll's own colour rule (liveHandColor), so a key never differs from its note
+    if (!trackStates) return m
     for (const n of reflectSounding) {
       const base = trackStates.find(t => t.index === n.trackIndex)?.color ?? 'var(--text-amber)'
-      m.set(n.midi, liveHandColor(n, base, homogeneousTracks.get(n.trackIndex) ?? false))
+      m.set(n.midi, liveHandColor(n, base, reflectedHand(n.trackIndex)))
     }
     return m
-  }, [reflectSounding, trackStates, homogeneousTracks, noteEditorActiveForColours])
+  }, [reflectSounding, trackStates, reflectedHand, noteEditorActiveForColours])
 
   const freePlay = !midi && !practicing
   const foldMin = fold?.min, foldMax = fold?.max
@@ -675,12 +693,12 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
   const selectLighting = useMemo<LightingSelector>(() => {
     // Scratch never escapes the selector. Published tint maps stay immutable.
     const scratch = { keys: new Set<number>(), colors: new Map<number, string>() }
-    let previous: LiveState | undefined
+    let previous: ReturnType<typeof keyboardSnapshot> | undefined
     let snapshot: Lighting = { tints: new Map(), lights: [] }
-    let previousPulse: Map<number, string> | undefined
-    return ({ live, pulse: waitPulse }) => {
-      if (live === previous && previousPulse === waitPulse) return snapshot
-      previousPulse = waitPulse
+    return state => {
+      const { live, pulse: waitPulse, activeKeys, activeKeyColors } = state
+      if (previous?.live === live && previous.pulse === waitPulse &&
+          previous.activeKeys === activeKeys && previous.activeKeyColors === activeKeyColors) return snapshot
       const { midiHeldKeys: held, midiHeldColors: heldColors } = live
       const { keys: lit, colors } = mergeKeyLights({
         active: { keys: activeKeys, colors: activeKeyColors }, held, heldColors,
@@ -703,7 +721,7 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
           ? old : { color, glowing, matched })
         const ratio = keyRatios[pitch - min]
         if (glowing && (matched || !waitPulse.has(pitch)) && ratio && ratio.x < 1 && ratio.x + ratio.width > 0)
-          lights.push({ x: ratio.x + ratio.width / 2, width: ratio.width, black,
+          lights.push({ ...lightBounds[pitch - min], x: ratio.x + ratio.width / 2, width: ratio.width, black,
             color: black ? blackKeyLight(color) : whiteKeyLight(color) })
       }
       for (const pitch of lit) {
@@ -712,16 +730,16 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
         const folded = foldIntoRange(pitch, foldMin, foldMax)
         if (!lit.has(folded) && !tints.has(folded)) add(folded, pitch)
       }
-      previous = live
+      previous = state
       const unchanged = lights.length === snapshot.lights.length && lights.every((light, i) => {
         const prev = snapshot.lights[i]
-        return prev.x === light.x && prev.width === light.width && prev.black === light.black && prev.color === light.color
+        return prev.x === light.x && prev.width === light.width && prev.black === light.black && prev.left === light.left && prev.right === light.right && prev.color === light.color
       })
       snapshot = { tints, lights: unchanged ? snapshot.lights : lights }
       return snapshot
     }
-  }, [activeKeys, activeKeyColors, reflectKeys, reflectColors, explorerKeys, explorerKeyColors, lockedKeys,
-    lockedColors, keyEffects, practicing, freePlay, keyView, keyRatios, min, whiteKeyLight, foldMin, foldMax])
+  }, [reflectKeys, reflectColors, explorerKeys, explorerKeyColors, lockedKeys,
+    lockedColors, keyEffects, practicing, freePlay, keyView, keyRatios, lightBounds, min, whiteKeyLight, foldMin, foldMax])
 
   // ── Keyboard activation for the CHORDS/SCALES/prompter triggers below —
   // they were span/div onClick with no keyboard path at all (a keyboard-only
@@ -747,10 +765,8 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
       if (holdRef.current) { clearTimeout(holdRef.current); holdRef.current = null }
       return
     }
-    let disposed = false
-    let queued = false
     let lastChordKeys: ReadonlySet<number> | undefined
-    const update = ({ midiHeldKeys: held }: LiveState) => {
+    const update = ({ live: { midiHeldKeys: held }, activeKeys }: ReturnType<typeof keyboardSnapshot>) => {
       let chordKeys = held.size ? held : activeKeys
       if (held.size && activeKeys.size) {
         chordKeys = new Set(activeKeys)
@@ -777,22 +793,16 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
         if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null }
       }
     }
-    update(useLiveKeys.getState())
-    // Collapse simultaneous chord changes outside the synchronous note path.
-    const off = useLiveKeys.subscribe((live, prev) => {
-      if (queued || live.midiHeldKeys === prev.midiHeldKeys) return
-      queued = true
-      queueMicrotask(() => {
-        queued = false
-        if (!disposed) update(useLiveKeys.getState())
-      })
+    // The snapshot already coalesces simultaneous playback and live keys.
+    update(useKeyboardSnapshot.getState())
+    const off = useKeyboardSnapshot.subscribe((state, prev) => {
+      if (state.live.midiHeldKeys !== prev.live.midiHeldKeys || state.activeKeys !== prev.activeKeys) update(state)
     })
     return () => {
-      disposed = true
       off()
       if (debounceRef.current) clearTimeout(debounceRef.current)
     }
-  }, [showChords, activeKeys, lockedKeys.size, chordExplorerOpen, scaleExplorerOpen, noteNaming, accidentals, chordNamingStyle, playbackState])
+  }, [showChords, lockedKeys.size, chordExplorerOpen, scaleExplorerOpen, noteNaming, accidentals, chordNamingStyle, playbackState])
 
 
   // isGlissando: true when triggered by a drag-continuation (mouse held down,

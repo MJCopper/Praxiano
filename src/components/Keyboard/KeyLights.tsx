@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { useLayoutEffect, useRef } from 'react'
 import { useSurface } from '../PianoRoll/sharedSurface'
+import { keyLightSpan, type LightBounds } from '../../utils/keyLayout'
+import { blackKeyHeight } from './keyboardGeometry'
 import { Color } from 'pixi.js'
 import { useStore } from '../../store'
 import { amberHex } from '../../utils/hitEffectQueue'
 
-export type KeyLight = { x: number; width: number; black: boolean; color: string }
+export type KeyLight = LightBounds & { x: number; width: number; black: boolean; color: string }
 
 const tint = new Color()
 const resolvedLights = new Map<string, number>()
@@ -29,12 +31,15 @@ export function lightRGB(color: string) {
 // displayed with a score). The DOM retains focus, labels and touch targets.
 const vertex = `#version 300 es
 in vec4 aKey;
+in vec2 aBounds;
+flat out vec2 vBounds;
 out vec2 vLocal;
 flat out vec3 vColor;
 void main() {
   vec2 uv=vec2(gl_VertexID&1,gl_VertexID>>1);
   vLocal=vec2(uv.x*2.-1.,uv.y);
-  float x=aKey.x+vLocal.x*aKey.y*1.55;
+  vBounds=aBounds;
+  float x=aKey.x+vLocal.x*aKey.y*${keyLightSpan / 2};
   vColor=mod(floor(aKey.w/vec3(65536.,256.,1.)),256.)/255.;
   gl_Position=vec4(2.*x-1.,1.-2.*uv.y*aKey.z,0.,1.);
 }`
@@ -42,8 +47,10 @@ const fragment = `#version 300 es
 precision highp float;
 in vec2 vLocal;
 flat in vec3 vColor;
+flat in vec2 vBounds;
 out vec4 pixel;
 void main() {
+  if(vLocal.y<${blackKeyHeight} && (vLocal.x<vBounds.x || vLocal.x>vBounds.y)) discard;
   float border=abs(abs(vLocal.x)-.32);
   float light=.32*exp(-border*9.)+.15*exp(-5.*vLocal.x*vLocal.x);
   float fade=1.-smoothstep(.05,1.,vLocal.y);
@@ -68,12 +75,16 @@ function create(canvas: HTMLCanvasElement) {
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { gl.deleteProgram(program); return }
   gl.useProgram(program)
   const buffer = gl.createBuffer()
-  const data = new Float32Array(128 * 4)
+  const data = new Float32Array(128 * 6)
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
   gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW)
   const attr = gl.getAttribLocation(program, 'aKey')
   gl.enableVertexAttribArray(attr)
-  gl.vertexAttribPointer(attr, 4, gl.FLOAT, false, 0, 0)
+  gl.vertexAttribPointer(attr, 4, gl.FLOAT, false, 24, 0)
+  const bounds = gl.getAttribLocation(program, 'aBounds')
+  gl.enableVertexAttribArray(bounds)
+  gl.vertexAttribPointer(bounds, 2, gl.FLOAT, false, 24, 16)
+  gl.vertexAttribDivisor(bounds, 1)
   gl.vertexAttribDivisor(attr, 1)
   gl.enable(gl.BLEND)
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
@@ -83,13 +94,16 @@ function create(canvas: HTMLCanvasElement) {
       let i = 0, changed = keys.length !== last
       for (const key of keys) {
         const rgb = lightRGB(key.color)
-        const h = key.black ? .65 : 1
+        const h = key.black ? blackKeyHeight : 1
         changed ||= data[i] !== Math.fround(key.x) || data[i+1] !== Math.fround(key.width) ||
-          data[i+2] !== Math.fround(h) || data[i+3] !== rgb
+          data[i+2] !== Math.fround(h) || data[i+3] !== rgb ||
+          data[i+4] !== Math.fround(key.left) || data[i+5] !== Math.fround(key.right)
         data[i++] = key.x
         data[i++] = key.width
         data[i++] = h
         data[i++] = rgb
+        data[i++] = key.left
+        data[i++] = key.right
       }
       if (!changed) return
       last = keys.length

@@ -118,10 +118,10 @@ export class StrikeLight {
     this.stage.addChildAt(this.veil, this.index + 1)
   }
 
-  update(now: number, step = 1) {
+  update(now: number) {
     if (!this.veil?.visible || !this.haze) return
     this.frozen = now === 0
-    const frame = Math.floor((now % MIST_PERIOD) * MIST_FRAMES / MIST_PERIOD / step) * step
+    const frame = Math.floor((now % MIST_PERIOD) * MIST_FRAMES / MIST_PERIOD)
     if (frame === this.haze.frame) return
     this.haze.frame = frame
     const cached = this.frames[frame]

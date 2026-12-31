@@ -2,6 +2,8 @@
 import { Container, RenderTexture, Sprite, Buffer, BufferUsage, Geometry, Mesh, Shader, type Renderer, WebGLRenderer } from 'pixi.js'
 import type { HitEffectPattern } from '../../types'
 import type { BloomParams } from './HitEffects'
+import { blackKeyHeight } from '../Keyboard/keyboardGeometry'
+import { keyLightSpan, type LightBounds } from '../../utils/keyLayout'
 import { haloPadding } from './waterfallColor'
 import { keyShader, lightShader, noteShader, strikeShader } from './waterfallShaders'
 
@@ -82,7 +84,7 @@ class Batch {
     }
     if (motionSame && v[i] === Math.fround(x) && v[i+1] === Math.fround(y) &&
         v[i+2] === Math.fround(w) && v[i+3] === Math.fround(h) &&
-        v[i+4] === a && v[i+5] === b && v[i+6] === Math.fround(c) && v[i+7] === d) return
+        v[i+4] === a && v[i+5] === Math.fround(b) && v[i+6] === Math.fround(c) && v[i+7] === Math.fround(d)) return
     this.first = Math.min(this.first, i)
     this.last = this.used
     v[i] = x
@@ -149,6 +151,8 @@ class Batch {
     shader?.destroy()
   }
 }
+
+export type KeyLightInstance = LightBounds & { x: number; width: number; black: boolean; rgb: number }
 
 export class GpuWaterfall {
   private natural = new Batch(noteShader)
@@ -226,7 +230,7 @@ export class GpuWaterfall {
     const now = performance.now()
     try {
       if (!stage) scene.addChild(this.whiteGlow, this.blackGlow, this.white, this.black, this.effects, this.keys)
-      const lights = [{ x: .25, width: .25, black: false, rgb: 0x318aff }]
+      const lights = [{ left: -.2, right: .2, x: .25, width: .25, black: false, rgb: 0x318aff }]
       // Pixi uses different GL entry points for one instance and a chord.
       for (const reverse of [false, true]) {
         this.begin(width, height, .5, 48, 44, true, reverse)
@@ -235,7 +239,7 @@ export class GpuWaterfall {
         if (reverse) {
           this.draw(false, 40, .25, 16, .5, 0xff8200, 0xff5200, false, 2, 1, 'L')
           this.draw(true, 48, .25, 10, .5, 0xff5200, 0xff5200, false, 2, 1)
-          lights.push({ x: .5, width: .15, black: true, rgb: 0x6340ff })
+          lights.push({ left: -1, right: 1, x: .5, width: .15, black: true, rgb: 0x6340ff })
         }
         this.keyBatch(width, height, 44, 20, 0, 64, lights)
         this.spawn(reverse ? 'neonMist' : 'glowBloom', 32, 44, 0x318aff, now, 12)
@@ -266,14 +270,14 @@ export class GpuWaterfall {
   }
 
   keyBatch(w: number, h: number, top: number, height: number, x: number, width: number,
-           lights: readonly { x: number; width: number; black: boolean; rgb: number }[]) {
+           lights: readonly KeyLightInstance[]) {
     const batch = this.keyboard
     batch.view[0] = w
     batch.view[1] = h
     batch.begin()
     for (const light of lights) {
-      const span = width * light.width * 3.1
-      batch.add(x + width * light.x - span / 2, top, span, height * (light.black ? .65 : 1), light.rgb, 0, 0, 0)
+      const span = width * light.width * keyLightSpan
+      batch.add(x + width * light.x - span / 2, top, span, height * (light.black ? blackKeyHeight : 1), light.rgb, light.left, light.right, blackKeyHeight)
     }
     batch.flush()
   }
@@ -377,8 +381,8 @@ export class GpuWaterfall {
     this.line.visible = this.moving = false
   }
   restore() { this.phase = -1 }
-  drift(now: number, step: number) {
-    const phase = Math.floor((now % 15000) * .03 / step) * step / 450
+  drift(now: number) {
+    const phase = (now % 15000) / 15000
     if (!this.moving || !this.texture || phase === this.phase) return
     this.phase = phase
     this.mist.params[0] = phase

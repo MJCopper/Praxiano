@@ -105,6 +105,27 @@ export function buildKeyLayoutView(view: KeyView, lo: number, hi: number): KeyLa
   return out
 }
 
+export const keyLightSpan = 3.1
+export type LightBounds = { left: number; right: number }
+
+// Across the raised row, stop each white light at the nearest black keys.
+// At E/F and B/C the glow can reach across the next white key too.
+// Coordinates are relative to the light quad, from -1 to +1.
+export function keyLightBounds(layout: readonly KeyLayout[], low: number): LightBounds[] {
+  return layout.map((key, i) => {
+    const pitch = low + i
+    if (isBlackKey(pitch)) return { left: -1, right: 1 }
+    const before = layout[i - (isBlackKey(pitch - 1) ? 1 : 2)]
+    const after = layout[i + (isBlackKey(pitch + 1) ? 1 : 2)]
+    const center = key.x + key.width / 2
+    const half = key.width * keyLightSpan / 2
+    return {
+      left: before ? (before.x + before.width - center) / half : -1,
+      right: after ? (after.x - center) / half : 1,
+    }
+  })
+}
+
 // ── buildKeyLayoutRatios ──────────────────────────────────────────────────────
 // One whole keyboard, edge to edge (the view is exactly its range).
 export function buildKeyLayoutRatios(midiMin: number, midiMax: number): KeyLayout[] {
