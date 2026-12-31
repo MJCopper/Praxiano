@@ -1,24 +1,40 @@
-<img src="assets/Praxiano-Logo.png" width="88" alt="">
+<p align="center">
+  <img src="assets/Praxiano-Logo.png" width="128" alt="Praxiano logo">
+</p>
 
-# Praxiano
+<h1 align="center">Praxiano</h1>
 
-Learn a song at your own pace. Open a MIDI file, follow the falling notes and play along on a MIDI keyboard, your computer keyboard or the on-screen piano.
+<p align="center"><strong>Learn piano at your own pace with the songs you love.</strong></p>
 
-[Install Praxiano](docs/INSTALLATION.md) · [Player guide](docs/README.md) · [Personal sync](docs/PERSONAL_SYNC.md) · [Docker server](docs/SERVER.md) · [What's new](docs/CHANGELOG.md)
+Open a MIDI file and follow the falling notes. Play on a MIDI keyboard, your computer keyboard or the on-screen piano. In **Wait mode**, the song waits for you to play each note or chord.
+
+[Install Praxiano](docs/INSTALLATION.md) · [Player guide](docs/README.md) · [Personal sync](docs/PERSONAL_SYNC.md) · [What's new](docs/CHANGELOG.md)
+
+![Praxiano in Wait mode with orange left-hand notes, blue right-hand notes and suggested finger numbers on the keys](docs/images/practice.png)
 
 ## Play your first song
 
-1. Choose **Library → Open file** and select a MIDI song.
+1. Choose **Library → Import file** and select a MIDI song.
 2. Choose **Practice**. If asked, select **Make it a lesson** to practise each hand separately and track your progress.
-3. Turn on **Wait** and press **Play** if the song hasn't started. When a note reaches the line above the piano, play the matching key. For a chord, play all the highlighted keys.
+3. Open **☰ → Practice Controls**, check that **Wait** is on and choose a hand. Close the window and press **Play** if needed. When a note reaches the line above the piano, play the matching key. For a chord, play all the highlighted keys.
 
-By default, **blue** guides your right hand and **orange** guides your left. To learn the melody first, open **Practice Controls** and choose **Right**.
+By default, **blue** guides your right hand and **orange** guides your left. To learn the melody first, try **Right**. After a take, open **☰ → Practice Review** to see which bars to repeat.
+
+## Explore Praxiano
+
+| **Free Play** | **Practice Controls** |
+|:---:|:---:|
+| [![Free Play showing a C major ninth chord with rising blue notes](docs/images/free-play.png)](docs/images/free-play.png) | [![Practice Controls with Wait, Auto left and hand selection](docs/images/controls.png)](docs/images/controls.png) |
+| Play a chord and see its name as the notes rise. | Choose one hand, slow down or loop a tricky passage. |
+| **Exercises** | **Practice on your phone** |
+| [![Exercises for playing, music theory and listening](docs/images/exercises.png)](docs/images/exercises.png) | [![Android landscape view with the waterfall and touch keyboard](docs/images/phone.png)](docs/images/phone.png) |
+| Work on rhythm, chords and listening without loading a song. | Turn your phone sideways and tap the highlighted keys. |
 
 ## Where to go next
 
 | I want to… | Open |
 |---|---|
-| Play freely without a song | **Play** with no file open |
+| Play freely without a song | **Play**. If a song is loaded, select the bird icon for **Free Play** |
 | Find music that fits my keyboard | **Library → Filters** |
 | Plan a short session | **Home → Plan today** |
 | Work on rhythm, reading or listening | **Exercises** |

@@ -2,11 +2,11 @@
 
 [Install the app](INSTALLATION.md) · [Practise a song](LIBRARY_TRAINING.md) · [Choose your sound](EXTERNAL_MIDI.md) · [Keyboard shortcuts](SHORTCUTS.md)
 
-[Sync your devices](PERSONAL_SYNC.md) · [Set up the Docker server](SERVER.md)
+[Sync your devices](PERSONAL_SYNC.md)
 
-Open **☰ → Settings** from any screen. If sync is configured, the menu also shows its status.
+Open **☰ → Settings** from any screen. To find a setting, tap the search icon or press **Ctrl+F** and type a word such as “keyboard”.
 
-Tap the search icon or press **Ctrl+F** in Settings. Select a result to open its section, or press **Enter** for the first match. Cancel search to return to the form you were editing.
+Hover over a control for a hint. To hide hints, turn off **Settings → Appearance → Tooltips**.
 
 ## Choose how to play
 
@@ -18,37 +18,35 @@ On a phone, tap **☰** to switch screens. Turn the phone sideways to see naviga
 
 ## Player menu
 
-Inside a menu page, **Escape** returns to the main menu. **Close** dismisses the menu without changing screens.
+Open **☰** in Play or Practice. The choices depend on the screen and whether a song is loaded. **Esc** returns from a menu page to the main menu. **Close** dismisses the menu.
 
-Open **☰ → Audio & MIDI** for volume, sound output and input devices. During playback, the mixer is here too.
+| Open | What you can do |
+|---|---|
+| **Playback Controls** | Set the metronome and count-in. With a song loaded, change the key or speed, switch between **BPM** and **%**, jump to a position or set a loop. |
+| **Practice Controls** | In Practice, choose hands, Wait or Auto left. Open **Tracks** for accompaniment and **Input** to change keyboards. |
+| **Practice Review** | In Practice, review your last take, inspect individual notes and compare results for the current song. |
+| **Audio & MIDI** | Adjust volume, choose input and output devices or open the mixer. |
+| **Keyboard** | Change the keyboard size, show chord names or float and dock the keyboard on desktop. |
+| **View** | Choose the waterfall, score or another display for the current song. |
+| **Song tools** | Open the playlist or an available editor. |
 
-Open **☰ → Playback Controls** to adjust the metronome and count-in. With a song loaded, you can also change key or tempo, jump to a position and set a loop. Select **BPM** or **%** to change how speed is displayed.
+To return to **Free Play** from Practice, switch to **Play** and select the bird icon. This closes the song and keeps it in your library.
 
-With a song loaded, **☰ → View** changes the waterfall, score or other display. **☰ → Song tools** opens playlists and available editors. Use **Library → Import file** to add songs.
+## Read your practice stats
 
-Open **☰ → Keyboard** to change keyboard size or float and dock the keyboard on desktop. Choose **Show chord name** to display detected chords in the upper-left corner of the waterfall.
+After you play a note, the top-left corner of the waterfall shows your accuracy, correct notes and current streak. For example, **90% · ✓ 18 · Streak 6** means you played 18 notes correctly, including six in a row. **Early**, **Late** and **Missed** appear briefly. With microphone input, you see a cue count.
 
-In Practice, open **☰ → Practice Controls** for hands, Wait, accompaniment and guidance. Turn Wait off in Play Along to see **Guide audio**. Leave it off to play your own notes. Open **☰ → Practice Review** to review a take.
+To hide the overlay, turn off **☰ → Practice Controls → Feedback → Live feedback**. You can still review scored takes in **Practice Review**.
 
 ## Adjust what you see
 
 In **Settings → Visual Settings**, choose **Minimal** for fewer effects or **Neon Mist** for a glow around the keys. Under **Musical information**, choose note names, finger numbers or computer keys for the falling notes. **Live notation** shows what you play on a small musical staff.
 
-Change the left and right hand colours under **Settings → Appearance → Hand colours**. To change just the particles, open **Visual Settings → Glow and colour → Particle colour** and pick a swatch or enter a six-digit hex code. **Use track colours** restores automatic colours.
+Change your hand colours in **Settings → Appearance → Hand colours**. To change the spark colours, open **Visual Settings → Glow and colour → Particle colour**.
 
-Under **Graphics quality**, leave **Automatic** on to let Praxiano adjust to your device. Try **Performance** if the waterfall stutters, **Balanced** for a softer glow, or **High** and **Ultra** for more detail. Ultra uses your screen’s full resolution.
+If the notes move unevenly, try **Visual Settings → Graphics quality → Performance**. Choose **Minimal** to reduce effects further.
 
-Praxiano uses WebGL2 for falling notes, rising Free Play trails, key lighting, strike effects and animated mist when available. The docked keyboard shares the waterfall renderer. Floating keyboards and the note editor keep independent lighting. The performance meter shows **GL2** for this renderer or **Cached** when the device needs the fallback. Stronger key strikes produce brighter flashes. In Wait mode, only accepted notes trigger a flash.
-
-Turn on **Performance meter** to see the waterfall frame rate, drawing resolution, visible notes and effects. The down arrow counts automatic quality reductions. Input measures time to the next animation callback. It does not measure audio latency. In Wait mode, **Waiting for key** means scrolling has paused. **Measuring** means the meter is collecting enough active frames for an average.
-
-**Attack** shows the longest wait for an animation callback in the first 300 ms after a note starts, or until the next attack. **Queue** estimates how long the event waited before the input handler started. **Sound** measures time to send the sound command and **handler** includes that time. These readings are in milliseconds and do not measure when the screen or speakers respond.
-
-To investigate a slow key press, turn the meter on before playing. **Key update** measures the time used to notify the on-screen keys. In Practice, **match** measures how long it took to check your note against the lesson. Detailed input timing runs while the meter or MIDI diagnostics are open.
-
-If scrolling stutters, check **Peak ms**. **Late** shows how late the animation callback ran, **prep** measures scene preparation and **GPU submit** measures time spent sending the scene to the renderer. These timings exclude the time the display takes to show the frame.
-
-Use **Hide controls after** to give the notes more space. Tap away from the keys or move the pointer over the waterfall to bring the controls back.
+For more room to play, use **Hide controls after**. Tap near the top of the waterfall to bring the controls back. On desktop, press **F11** for [fullscreen](SHORTCUTS.md#fullscreen).
 
 ## Quick fixes
 

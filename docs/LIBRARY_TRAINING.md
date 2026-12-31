@@ -4,9 +4,9 @@
 
 Open **Library → Import file** for one song or **Folders and files** for a collection. Choose **Library → Filters → Recently practised** to see the arrangements you’ve worked on, newest first. If you have several versions of a song, start with **Simple** for the melody or **Easy** for a fuller arrangement.
 
-Praxiano copies imported songs into its local SQLite database alongside your progress. You can disconnect the original drive after import. Changes to the originals won’t appear automatically. Import an updated song again to keep both versions.
+Praxiano saves a copy of each song. You can disconnect the original drive after importing. If you edit the original, import it again to add the new version.
 
-On desktop, keep your old library folder connected the first time you open Praxiano after upgrading. Use **Import folder** to add more songs. Choose **Export library…** to save a copy of your songs in a new folder. This export doesn’t include practice history.
+On desktop, choose **Import folder** to add a collection. Choose **Export library…** to save a copy of your songs. Keep a separate backup of your practice history.
 
 For a smaller keyboard, use **Filters → Fits my keyboard**. Results appear as Praxiano checks your songs. **Settings → Practice → Notes beyond your keyboard** can bring distant notes within reach during practice without changing the file.
 
@@ -14,11 +14,25 @@ For a smaller keyboard, use **Filters → Fits my keyboard**. Results appear as 
 
 1. Listen to the song in **Play**. Choose a short phrase you can recognise.
 2. Switch to **Practice**. Choose **Make it a lesson** if prompted. **Play it as it is** lets you try both hands together without saving a score.
-3. Open **Practice Controls**. Choose **Play along**, enable **Wait** and pick a hand. Press **Play** if needed.
+3. Open **☰ → Practice Controls**. Choose **Play along**, enable **Wait** and pick a hand. Press **Play** if needed.
 4. Use **Loop** to repeat two bars. Play each highlighted note or chord until the phrase feels comfortable.
-5. Try both hands. Turn **Wait** off, lower the speed and play in time. Increase the speed when you can play the phrase cleanly.
+5. Try **Both** hands. Turn **Wait** off in **Play along**. Leave **Guide audio** off to play your part yourself, or enable it to hear your part quietly. Lower the speed in **☰ → Playback Controls** and play in time. Increase the speed when you can play the phrase cleanly.
 
 **Auto left** plays and sustains the left-hand part while you practise the right in Wait mode. It needs a song with separate hand parts. When both hands start together, your right-hand press triggers the accompaniment.
+
+## Adjust practice while you play
+
+In **☰ → Practice Controls**, open **Input** to switch keyboards or **Tracks** to change the backing parts. If the song has accompaniment, choose **Piano**, **Focus** or **Band**. **Focus** keeps keyboards, bass and drums.
+
+On phones, scroll down for more options. In landscape, the controls can appear in two columns that scroll separately. On desktop, drag the title bar to move the window. Close it with **×**, **Esc** or a tap outside.
+
+## Review a take
+
+Open **☰ → Practice Review** while the song is still selected.
+
+- **Overview** summarises the take and suggests what to practise next.
+- **Review** shows individual notes, bar by bar.
+- **Progress** shows how your results for this song change over time.
 
 ## Pick up where you stopped
 

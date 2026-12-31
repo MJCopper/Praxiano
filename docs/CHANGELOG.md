@@ -12,5 +12,8 @@
 ### Changed
 
 - Choose a visual preset, show live notation or hide the controls while you play.
-- Open a VST3 instrument from the Windows toolbar or send notes to another app using MIDI.
+- Open **☰** for **Playback Controls**, **Practice Controls** and **Practice Review**. The practice window adapts to portrait and landscape screens.
+- See accuracy, note count and streak over the waterfall. Turn off **Live feedback** to hide them.
+- Hover over controls for styled hints. Song titles in the toolbar now omit the file extension.
+- Open a VST3 instrument on Windows from **☰ → Audio & MIDI → Instrument** or send notes to another app using MIDI.
 

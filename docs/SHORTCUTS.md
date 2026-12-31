@@ -20,7 +20,9 @@ If the arrow keys do nothing, enable **Step Through** in **Settings → Practice
 
 ## Fullscreen
 
-Press **F11** or select the fullscreen icon on the player toolbar. After three seconds the controls hide. Move the pointer to the top edge or tap near the top of the waterfall to bring them back. Playing the piano keeps them hidden.
+Press **F11** to enter or leave fullscreen. You can also click the fullscreen icon beside the window buttons. If the navigation bar is hidden, look on the player toolbar.
+
+Move the pointer to the top edge or tap near the top of the waterfall to bring back hidden controls.
 
 Use **Settings → Appearance → Fullscreen** to change the delay, keep controls visible, show musical information or start in fullscreen.
 

@@ -11,17 +11,15 @@ Open **Settings → Audio → Sound engine**. The choices depend on your device.
 
 ## Choose a SoundFont
 
-On desktop, choose **SoundFont** and select a sound set or import an SF2 or SF3 file. On Windows, **Audio driver** offers three options that share your selection.
+On desktop, choose **SoundFont** and pick a sound set. If you have your own sound set, choose **Import**.
 
-- **Standard** uses system audio and supports extra outputs.
-- **Low Latency (Shared)** lets you hear other apps while you play.
-- **Low Latency (Exclusive)** requests direct access to the device for the shortest delay. Other apps may fall silent.
+On Windows, start with **Audio driver → Standard**. If you hear a delay after pressing a key, try **Low Latency (Shared)**. Choose **Low Latency (Exclusive)** if you need a shorter delay and can let Praxiano use the speakers on its own.
 
-To keep your chosen low latency mode when connecting a keyboard, turn off **Auto-switch to Exclusive** under **MIDI Keyboard → Sound & Latency**.
+To keep hearing other apps when you connect a keyboard, turn off **Auto-switch to Exclusive** under **MIDI Keyboard → Sound & Latency**.
 
 ## Use a VST3 instrument
 
-Choose **VST3**, select **Scan VST3 instruments** and pick your instrument. Open **Instrument** beside the output button to choose a sound in the plug-in.
+Choose **VST3**, select **Scan VST3 instruments** and pick your instrument. Open **☰ → Audio & MIDI → Instrument** to choose a sound in the plug-in.
 
 ## Use Analog Lab as a separate Windows app
 

@@ -1,15 +1,13 @@
 # Install Praxiano
 
-Choose the file for your device from the release you downloaded. Available formats vary by release.
+Download the file for your device from a source you trust.
 
-| Device | What to do |
+| Device | How to install |
 |---|---|
-| Windows x64 | Run **Praxiano-Setup** and follow the installer. If you downloaded the portable version, open it directly. |
-| Android phone or tablet | Open **Praxiano-Android.apk** on the device and tap **Install**. Only allow installation from a source you trust. |
-| Mac | Choose **arm64** for Apple silicon or **x64** for Intel. Unzip the download and move Praxiano to **Applications**. |
-| Linux x64 | Open the AppImage's file properties, allow it to run as a program and open it. |
-
-An Xcode project is for building the app. It cannot be installed directly on an iPhone or iPad.
+| Windows | Open **Praxiano-Setup** and follow the prompts. If you chose the portable edition, open it directly. |
+| Android | Open the Praxiano **.apk** file on your phone or tablet and tap **Install**. |
+| Mac | Choose **arm64** for Apple silicon or **x64** for Intel. Unzip the download and drag Praxiano to **Applications**. |
+| Linux | Open the AppImage’s properties, allow it to run as a program, then open it. |
 
 ## Check the sound
 
@@ -17,6 +15,8 @@ Open **Play** and tap a piano key. If you hear nothing, select **Basic** in **Se
 
 ## Keep your progress
 
-Practice history is stored on your device. Copying your MIDI folder to another device moves the songs only. Keep the existing installation and its data when updating.
+Install updates over your existing copy. If Android refuses an update, **keep the app installed** and check that the update came from the same source. Uninstalling can erase your songs and progress.
+
+Copying songs alone leaves your practice history behind. To move both, [sync your devices](PERSONAL_SYNC.md).
 
 [Set up your keyboard](README.md) · [Start practising](LIBRARY_TRAINING.md)
