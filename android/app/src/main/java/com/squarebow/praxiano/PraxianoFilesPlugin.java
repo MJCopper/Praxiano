@@ -131,11 +131,13 @@ public class PraxianoFilesPlugin extends Plugin {
 
     private static final class ImportReport {
         final JSArray paths = new JSArray();
+        String manifest;
         int imported, existing, failed, skipped;
 
         JSObject result() {
             JSObject object = new JSObject();
             object.put("paths", paths);
+            if (manifest != null) object.put("manifest", manifest);
             object.put("imported", imported);
             object.put("existing", existing);
             object.put("failed", failed);
@@ -172,6 +174,18 @@ public class PraxianoFilesPlugin extends Plugin {
                     String name = cursor.getString(1);
                     if (DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(2))) {
                         pendingFolders.add(new Folder(id, new File(folder.destination, safeSegment(name))));
+                    } else if (folder.id.equals(rootId) && "Lessons.json".equals(name)) {
+                        Uri document = DocumentsContract.buildDocumentUriUsingTree(tree, id);
+                        try (InputStream input = ctx.getContentResolver().openInputStream(document);
+                             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+                            byte[] buf = new byte[8192];
+                            if (input == null) throw new IOException();
+                            for (int n; (n = input.read(buf)) >= 0;) {
+                                if (out.size() + n > 4 * 1024 * 1024) throw new IOException();
+                                out.write(buf, 0, n);
+                            }
+                            report.manifest = out.toString("UTF-8");
+                        } catch (IOException e) { report.failed++; }
                     } else {
                         importDocument(ctx, DocumentsContract.buildDocumentUriUsingTree(tree, id),
                                 name, folder.destination, report);

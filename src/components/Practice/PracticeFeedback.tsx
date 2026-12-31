@@ -1,3 +1,4 @@
+import { HandReview } from './HandReview'
 import { GraduationCap, X } from 'lucide-react'
 import { useLiveFeedback, useLiveValue } from '../../practice/useLiveFeedback'
 import LoopBars from './LoopBars'
@@ -318,6 +319,7 @@ function Quick({ close }: { close: () => void }) {
         <div className="quick-secondary">
           <QuickInputs close={close} />
           <HandRange compact />
+          <HandReview />
           <QuickArrangements close={close} />
           {tracks.length > 0 && <PracticeMixer compact />}
           {lessonOpen && (
@@ -352,7 +354,6 @@ function Quick({ close }: { close: () => void }) {
             </label>
             <small>{t`Applies to manual practice at steady speed after two or more takes.`}</small>
           </details>
-          <button onClick={() => { close(); returnToTraining() }}>{t`Return home`}</button>
         </div>
       </div>
     </dialog>

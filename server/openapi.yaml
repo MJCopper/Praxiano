@@ -25,7 +25,7 @@ components:
         restore: {type: boolean}
         data:
           type: object
-          description: Songs carry path and digest. Takes carry song, digest, notes, session and take without replay. Checkpoints carry song, digest, at and progress. Marks carry song, digest, favourite, tags and optional grade, tempo and pair.
+          description: Songs carry path and digest. Takes carry song, digest, notes, session and take without replay. Checkpoints carry song, digest, at and progress. Marks carry song, digest, favourite, tags and optional grade, tempo, hands and pair.
 paths:
   /health:
     get:

@@ -72,6 +72,10 @@ export class WaterfallBars {
     this.gpu?.updateNote(black, slot, sounding, sounding || this.neon ? this.glow : 0)
   }
 
+  setAccompaniment(black: boolean, slot: number, sounding: boolean, dimAlpha: number, playAlpha = .72) {
+    this.gpu?.updateNote(black, slot, sounding, sounding ? this.glow : 0, sounding ? playAlpha : dimAlpha)
+  }
+
   release(black: boolean, slot: number, end: number) {
     this.gpu?.releaseTrail(black, slot, end, this.neon && !!this.glow)
   }

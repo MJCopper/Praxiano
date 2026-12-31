@@ -1,4 +1,4 @@
-import { setFullscreen, useFullscreen, useFullscreenWindow } from './components/Workspace/fullscreen'
+import { fullscreenLocked, setFullscreen, useFullscreen, useFullscreenWindow } from './components/Workspace/fullscreen'
 import { PianoWorkspace } from './components/Workspace/PianoWorkspace'
 import { installSync, flushSyncBeforeClose } from './sync/SyncPanel'
 import { ShortcutHelp } from './components/Workspace/ShortcutHelp'
@@ -128,7 +128,8 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
   useRestoreLayout()
   const tour = useStore(s=>!!s.tourActive)
   const [shortcutHelp, setShortcutHelp] = useState(false)
-  const panelOpen = useStore(s => s.settingsWindowOpen || s.mixerOpen || (!fullscreen && (s.settingsPanelOpen || s.trackPanelOpen)))
+  const drawers = useStore(s => s.settingsPanelOpen || s.trackPanelOpen)
+  const panelOpen = useStore(s => s.settingsWindowOpen || s.mixerOpen) || drawers
   const overlay = useFullscreen(s => s.options.autoHide)
   const immersive = fullscreen && !trainingOpen && !noteEditorActive && !tour
   const idle = useIdleControls(!trainingOpen && !tour && !noteEditorActive &&
@@ -203,6 +204,7 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
     if (!libraryFolder || !isCurrentSongOpen(request)) return
     try {
       const destPath = await window.electronAPI.copyMidiToLibrary(filePath, libraryFolder)
+      if (!destPath) return
       const files    = await window.electronAPI.scanMidiFolder(libraryFolder)
       if (!isCurrentSongOpen(request)) return
       const state = useStore.getState()
@@ -452,15 +454,28 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
       }
       if (e.key === 'F11') {
         e.preventDefault()
-        if (e.repeat) return
+        if (fullscreenLocked() || e.repeat) return
         if (useFullscreen.getState().active) setFullscreen(false)
         else void enterFullscreen()
         return
       }
-      if (e.key === 'Escape' && useFullscreen.getState().active && !useStore.getState().settingsWindowOpen) {
-        e.preventDefault()
-        setFullscreen(false)
-        return
+      if (e.key === 'Escape' && useFullscreen.getState().active) {
+        const state = useStore.getState()
+        // Let the topmost dialog handle Escape without also closing the player beneath it.
+        if (e.repeat || state.settingsWindowOpen || state.mixerOpen || state.chordExplorerOpen ||
+            state.scaleExplorerOpen || state.lockedChordModalOpen ||
+            document.querySelector('[aria-modal="true"], [role="menu"]')) return
+        if (!useTraining.getState().open && (state.trackPanelOpen || state.settingsPanelOpen)) {
+          e.preventDefault()
+          if (state.trackPanelOpen) state.setTrackPanelOpen(false)
+          else state.setSettingsPanelOpen(false)
+          return
+        }
+        if (!fullscreenLocked()) {
+          e.preventDefault()
+          setFullscreen(false)
+          return
+        }
       }
       if(useTraining.getState().open)return
       switch (e.key) {
@@ -580,7 +595,7 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
   }, [])
 
   return (
-    <div data-fullscreen-player={immersive ? (overlay ? 'overlay' : 'pinned') : undefined} data-idle-player={idle || undefined} className={(appTheme === 'warm' ? 'theme-warm ' : '') + (isAndroidApp ? 'android-app' : '')} style={{ width: '100vw', height: '100vh', background: appTheme === 'warm' ? 'var(--bg-warm)' : 'var(--bg-modal-header)', overflow: 'hidden', display: 'flex', flexDirection: 'column', fontFamily: 'var(--font-ui)' }}>
+    <div data-fullscreen-player={immersive ? (overlay && !drawers ? 'overlay' : 'pinned') : undefined} data-idle-player={idle || undefined} className={(appTheme === 'warm' ? 'theme-warm ' : '') + (isAndroidApp ? 'android-app' : '')} style={{ width: '100vw', height: '100vh', background: appTheme === 'warm' ? 'var(--bg-warm)' : 'var(--bg-modal-header)', overflow: 'hidden', display: 'flex', flexDirection: 'column', fontFamily: 'var(--font-ui)' }}>
 
       <AppHints />
       {shortcutHelp && <ShortcutHelp close={() => setShortcutHelp(false)} />}
@@ -603,9 +618,9 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
       >
-        {!immersive && (mobile ? <mobile.Library /> : <SettingsPanel />)}
+        {(!immersive || drawers) && (mobile ? <mobile.Library /> : <SettingsPanel />)}
         <PianoWorkspace mobile={mobile} keyboardMode={keyboardMode} keyboardHost={keyboardHost} />
-        {!immersive && (mobile ? <mobile.Tracks /> : <TrackPanel />)}
+        {(!immersive || drawers) && (mobile ? <mobile.Tracks /> : <TrackPanel />)}
 
         {/* ── Drag-over highlight overlay — pointer-events none so it doesn't ─
             block any child interaction; visible only while dragging ── */}

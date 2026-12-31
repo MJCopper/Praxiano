@@ -44,12 +44,13 @@ let hits = 0, misses = 0
 
 /** A reader that answers from the store when it can, and reads (then keeps) when it can't */
 export function rememberingReader(model: string, read: SecondHandReader): SecondHandReader {
-  return (notes, engine) => {
-    const key = fingerprint(model, notes, engine)
+  return (notes, engine, limits) => {
+    const tag = limits ? model + ':' + limits.lhMaxFingers + '/' + limits.rhMaxFingers : model
+    const key = fingerprint(tag, notes, engine)
     const got = store.get(key)
     if (got && got.length === notes.length) { hits++; store.delete(key); store.set(key, got); return unpack(got) }
     misses++
-    const p = pack(read(notes, engine))
+    const p = pack(read(notes, engine, limits))
     remember(key, p)
     fresh.push([key, p])
     return unpack(p)
@@ -81,3 +82,10 @@ export function allReadings(): StoredReadings {
 }
 export function forgetReadings(): void { store.clear(); fresh = []; hits = misses = 0 }
 export const readingStats = () => ({ kept: store.size, hits, misses })
+
+// Versioned per-note analysis uses the same bounded SQLite cache as model readings.
+export const cachedAnalysis = (key: string) => store.get(key)
+export function cacheAnalysis(key: string, bytes: Uint8Array) {
+  remember(key, bytes)
+  fresh.push([key, bytes])
+}

@@ -2,7 +2,7 @@ import KeyboardControls from '../Keyboard/KeyboardControls'
 import { isTapCapturing, registerTap, cancelTap } from '../../utils/tapTempoSession'
 import { subscribeConfirm } from '../../utils/confirmController'
 import { useSongEditor } from '../TrackPanel/TrackPanel'
-import { setFullscreen } from './fullscreen'
+import { setFullscreen, useFullscreen } from './fullscreen'
 import { showQuickPractice } from './CoachSlot'
 import { isAndroidApp } from '../../platform/android/runtime'
 import { toggleSession } from '../Practice/SessionPanel'
@@ -20,7 +20,7 @@ import { destinations, useDestination } from './destinations'
 import { ViewPicker, usePlayerView } from './ViewPicker'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Menu, Settings, X, ListMusic, Pencil, GraduationCap, UserRound, ChevronRight, Piano, AudioLines, PanelsTopLeft, Play, FileMusic } from 'lucide-react'
+import { Library, Menu, Settings, X, ListMusic, Pencil, GraduationCap, UserRound, ChevronRight, Piano, AudioLines, PanelsTopLeft, Play, FileMusic } from 'lucide-react'
 import { useStore } from '../../store'
 import { usePractice } from '../../practice/practiceMode'
 import { PianoEngine } from '../../piano/PianoEngine'
@@ -89,6 +89,7 @@ function MenuTrigger({ closePanel, openMixer, browsing = false }: MenuProps) {
 function MenuContent({ dialog, browsing, full, openMixer }: MenuProps & {
   dialog: HTMLDialogElement; browsing: boolean; full: boolean
 }) {
+  const fullscreen = useFullscreen(s => s.active)
   const current = useDestination()
   const links = destinations()
   const file = useStore(s => s.midi?.fileName)
@@ -170,6 +171,10 @@ function MenuContent({ dialog, browsing, full, openMixer }: MenuProps & {
       <section key={page ?? 'root'} className="ws-menu-content" aria-label={title}>
         {!page && <>
           {full && settings}
+          {fullscreen && !browsing && !openMixer && <Action onClick={() => {
+            close()
+            useStore.getState().setSettingsPanelOpen(true)
+          }}><Library size={18} />{t`Library panel`}</Action>}
           <RootActions enter={enter} screen={current} close={close} />
           <SyncIndicator />
         </>}
@@ -271,7 +276,6 @@ function MenuTools({ close, openMixer }: { close: () => void; openMixer?: () => 
   }
   return <div className="ws-menu-grid" role="group" aria-label={t`Song tools`}>
     {song && !openMixer && <Action onClick={() => launch(() => {
-      setFullscreen(false)
       useStore.getState().setTrackPanelOpen(true)
     })}><ListMusic size={17} />{t`Tracks`}</Action>}
     {(queue || practice) && <QueueButton beforeOpenSong={close} />}

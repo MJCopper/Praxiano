@@ -48,6 +48,8 @@ Praxiano uses your own MIDI files. You can start with **Exercises** without addi
 
 ## Credits and licence
 
+Praxiano contributors developed the **Praxiano v3** hand reader. It runs locally and combines a neural network with checks for hand movement and reach.
+
 Praxiano builds on [Orfeo](https://github.com/Squarebow/Orfeo) by SquareBow. Its mobile and practice features also include work adapted from [Pianooo](https://github.com/HOAI-droid/Pianooo) by HOAI-droid and contributors.
 
 Original work © 2026 SquareBow. Praxiano is available under the [GNU GPL v3 or later](LICENSE.md). See [credits and third-party licences](THIRD_PARTY_LICENSES.md).

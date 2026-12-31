@@ -1,3 +1,4 @@
+import { useRangeCue } from '../../practice/rangePlan'
 import { useFullscreen } from '../Workspace/fullscreen'
 import { usePianoMode } from '../../piano/usePianoTransport'
 import { blackKeyHeight, registerKeys } from './keyboardGeometry'
@@ -21,7 +22,7 @@ import { InfoStrip } from '../Workspace/MusicalInfo'
 import { useLayoutChoice } from '../Workspace/pianoLayout'
 import { livePalette, keyLight } from '../../piano/noteVisuals'
 import { HAND_LH_CSS as HAND_LH, HAND_RH_CSS as HAND_RH } from '../../utils/handColors'
-import { startKeyView, targetRange, foldRange, foldIntoRange, keyHeightFor, labelScaleFor } from '../../utils/keyView'
+import { startKeyView, targetRange, displayFoldRange, foldIntoRange, keyHeightFor, labelScaleFor } from '../../utils/keyView'
 import { notesSoundingAt } from '../../utils/midiParser'
 import type { SoundingNote } from '../../utils/midiParser'
 import type { Hand } from '../../types'
@@ -599,7 +600,9 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
 
   // ── Portable keyboards: a note past the edges lights the key with the same
   // name an octave (or more) in, fainter — so all of the music still shows ──
-  const fold = foldRange({ keyboardSize, keyboardOctave })
+  const cueOctave = useRangeCue(s => s.cue?.octave ?? 0)
+  useRangeCue(s => s.cue?.mode)
+  const fold = displayFoldRange({ keyboardSize, keyboardOctave })
 
   // "Reflect on keyboard" — the paused song's notes in their own track (or
   // left/right hand) colours, exactly as playback lights them: amber belongs
@@ -878,12 +881,12 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
     const name = getNoteLabel(pitch, noteNaming, accidentals)
     return {
       accessible: t`Play ${name || 'note'}`,
-      shortcut: computerPiano.enabled ? computerPianoLabel(pitch, computerPiano.octave) : undefined,
+      shortcut: computerPiano.enabled ? computerPianoLabel(pitch - cueOctave * 12, computerPiano.octave) : undefined,
       idle: pitch % 12 === 0 && showOctaveLabels ? name : null,
       played: showNoteNamesOnKeyboard ? noteLabelText(pitch, noteNaming, accidentals, { sa: sargamSa, script: sargamScript }) : null,
     }
   }), [keys, noteNaming, accidentals, sargamSa, sargamScript, showOctaveLabels,
-    showNoteNamesOnKeyboard, computerPiano.enabled, computerPiano.layout, computerPiano.octave, computerPiano.shiftLayer])
+    showNoteNamesOnKeyboard, cueOctave, computerPiano.enabled, computerPiano.layout, computerPiano.octave, computerPiano.shiftLayer])
 
   // Stable across attacks. Each key receives only its own lighting, labels
   // and adjacent borders, so a chord doesn't rebuild the whole keyboard.

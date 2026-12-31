@@ -523,6 +523,7 @@ export function ProgressTab() {
                 <div>
                   <strong>
                     {whenText(take.at)} · {rangeText(take.fromBar, take.toBar)}
+                    {take.revisionDigest && <> · {t`Earlier arrangement`}</>}
                   </strong>
                   <div>
                     {handText(progressHand(take))} · {modeText(waitedForNotes(take))} · {take.speed}% ·{' '}
@@ -534,7 +535,7 @@ export function ProgressTab() {
                     ? t`Microphone · ${take.counts.hit} target notes`
                     : percent(noteAccuracy(take.counts))}
                 </span>
-                {!sample && !!take.played?.length && (
+                {!sample && !take.revisionDigest && !!take.played?.length && (
                   <button
                     aria-label={t`Review take from ${whenText(take.at)}`}
                     onClick={() => reviewTake(take)}

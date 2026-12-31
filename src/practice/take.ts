@@ -24,6 +24,7 @@ export interface TakeCoverage {
 
 export interface TakeRecord {
   syncId?: string
+  revisionDigest?: string
   blockId?:string
   trial?: boolean // transient results only, excluded from history
   bestStreak?: number

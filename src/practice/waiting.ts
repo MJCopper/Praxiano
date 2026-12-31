@@ -1,4 +1,5 @@
-import { tempoRatio, pianoMode } from '../piano/mode'
+import { continuousOctave, rangeBacking, useRangeCue } from './rangePlan'
+import { guideAudio, tempoRatio, pianoMode } from '../piano/mode'
 import {useMentor,followRate} from './mentor'
 import { acoustic,useMic } from './acoustic'
 import { useMidiSettings } from '../store/midiSettings'
@@ -18,6 +19,7 @@ export function waitingOn(): boolean {
   return p.active && pianoMode(!!useStore.getState().midi, p, reviewing()).clock === 'player'
 }
 
+let rewindingLoop = false
 let waiter: StepWaiter | null = null
 let waiterMatcher: Matcher | null = null
 let accompaniment: LeftAccompaniment | null = null
@@ -25,6 +27,7 @@ let preparedLeft: {
   song: NonNullable<ReturnType<typeof useStore.getState>['midi']>
   tracks: ReturnType<typeof useStore.getState>['tracks']
   transpose: number
+  matcher: Matcher | null
   hand: string
   events: ReturnType<typeof leftAccompanimentEvents>
 } | null = null
@@ -44,16 +47,20 @@ const accompanimentSpeed = (s: ReturnType<typeof useStore.getState>) =>
 function accompany(time: number, state: ReturnType<typeof useStore.getState>) {
   if(acoustic()&&!useMic.getState().headphones)return
   const hand = usePractice.getState().guidedHand === 'L' && automaticLeftAvailable() ? 'R' : 'L'
-  if (!state.midi || (hand === 'L' && !automaticLeftOn())) return
+  const mode = useRangeCue.getState().cue?.mode
+  if (!state.midi || (hand === 'L' && !automaticLeftOn() && (!mode || mode === 'skip' || mode === 'fold'))) return
   if (!accompaniment) {
     const song = state.midi
     const transpose = state.detectedKey?.transpose ?? 0
-    if (!preparedLeft || preparedLeft.song !== song || preparedLeft.tracks !== state.tracks || preparedLeft.transpose !== transpose || preparedLeft.hand !== hand) {
+    if (!preparedLeft || preparedLeft.matcher !== waiterMatcher || preparedLeft.song !== song || preparedLeft.tracks !== state.tracks || preparedLeft.transpose !== transpose || preparedLeft.hand !== hand) {
       const backing = new Set(state.tracks.filter(t => t.practicePart && t.practiceHand === hand).map(t => t.index))
-      const tracks = song.tracks.filter(t => backing.has(t.index))
-      preparedLeft = { song, hand, tracks: state.tracks, transpose, events: leftAccompanimentEvents(tracks, transpose, song.duration) }
+      const tracks = hand === 'R' || automaticLeftOn() ? song.tracks.filter(t => backing.has(t.index)) : []
+      tracks.push(...rangeBacking(song.tracks, waiterMatcher?.expected ?? [], useRangeCue.getState().cue, transpose))
+      preparedLeft = { song, hand, matcher: waiterMatcher, tracks: state.tracks, transpose, events: leftAccompanimentEvents(tracks, transpose, song.duration) }
     }
+    if (!preparedLeft.events.length) return
     accompaniment = new LeftAccompaniment(preparedLeft.events, playPracticeAccompaniment)
+    if (time > state.currentTime) accompaniment.holdAt(state.currentTime, accompanimentSpeed(state))
   }
   accompaniment.holdAt(time, useMentor.getState().follow&&previousHit?measured:accompanimentSpeed(state))
 }
@@ -72,16 +79,26 @@ export function startWaiting(): boolean {
   waiterMatcher = matcher
   waiter = new StepWaiter(matcher, 0, CHORD_GRACE_SEC)
   waiter.reset(Math.max(start, useStore.getState().currentTime))
-  showNextStep()
+  showNextStep(true)
   return true
 }
 
-function showNextStep() {
+function showNextStep(resuming = false) {
   if (!waiter) return
   const state = useStore.getState()
   const end = state.loopRegionActive ? state.loopEnd ?? Infinity : Infinity
   const next = waiter.check(end)
   if (next && next.time < end) {
+    const cue = useRangeCue.getState().cue
+    const octave = waiterMatcher?.expected[next.idx[0]]?.octave ?? 0
+    if (cue && (cue.mode === 'guided' || cue.mode === 'auto')) {
+      const following = waiter.followingOctave(end)
+      const upcoming = following === octave ? undefined : following
+      const previous = resuming && cue.octave === octave ? cue.previous : cue.octave
+      if (cue.octave !== octave || cue.previous !== previous || cue.upcoming !== upcoming) {
+        useRangeCue.setState({ cue: { ...cue, previous, octave, upcoming } })
+      }
+    }
     // Position the roll exactly at the next attack, without creating a seek.
     movePracticePlayhead(next.time)
     useWaiting.setState({ holding: true, at: next.time, step: next.idx })
@@ -93,9 +110,13 @@ function showNextStep() {
     const start = state.loopStart ?? 0
     const previousWaiter = waiter, previousMatcher = waiterMatcher
     finishPracticeSteps('loop')
-    endHold(false)
+    pauseWaiting()
     if (state.currentTime === start) freshTake()
-    else useStore.setState({ currentTime: start, playbackState: 'paused' })
+    else {
+      rewindingLoop = true
+      try { useStore.setState({ currentTime: start, playbackState: 'paused' }) }
+      finally { rewindingLoop = false }
+    }
     const matcher = currentMatcher()
     if (matcher) {
       const loop = matcher === previousMatcher ? previousWaiter : new StepWaiter(matcher, 0, CHORD_GRACE_SEC)
@@ -110,6 +131,10 @@ function showNextStep() {
     }
   }
 
+  const mode = useRangeCue.getState().cue?.mode
+  if (!accompaniment && (mode === 'accompany' || mode === 'auto' || mode === 'guided')) {
+    accompany(state.currentTime, state)
+  }
   // Keep the live synth voice alive until the player releases the last key.
   const finish = Math.min(end, state.midi?.duration ?? state.currentTime)
   movePracticePlayhead(finish)
@@ -118,17 +143,32 @@ function showNextStep() {
   finishPracticeSteps()
 }
 
-export function endHold(playOn: boolean, tail?: { time: number; speed: number }) {
+// Pause and loop rewinds keep the current keyboard position. A full stop,
+// mode change or seek restores the calibrated range.
+export function pauseWaiting() {
+  endHold(false, undefined, true)
+}
+
+export function endHold(playOn: boolean, tail?: { time: number; speed: number }, keepPosition = false) {
   if (tail && accompaniment) accompaniment.holdAt(tail.time, tail.speed, stopAccompaniment)
   else stopAccompaniment()
   waiter = null
   waiterMatcher = null
+  const cue = useRangeCue.getState().cue
+  if (!keepPosition && cue && (cue.octave || cue.previous || cue.upcoming !== undefined)) {
+    useRangeCue.setState({ cue: { ...cue, octave: 0, previous: 0, upcoming: undefined } })
+  }
   if (!useWaiting.getState().holding) return
   useWaiting.setState({ holding: false, at: null, step: [] })
   if (playOn && !waitingOn()) useStore.setState({ playbackState: 'playing' })
 }
 
 onWaitHit(time => {
+  // Once a chord's first correct pitch arrives, stop asking for the shift.
+  const cue = useRangeCue.getState().cue
+  if (cue?.mode === 'guided' && cue.previous !== cue.octave) {
+    useRangeCue.setState({ cue: { ...cue, previous: cue.octave } })
+  }
   if(useMentor.getState().follow){
     const ms=performance.now()
     if(!previousHit)measured=accompanimentSpeed(useStore.getState())
@@ -146,6 +186,7 @@ useListen.subscribe(() => {
 
 onSongJump((_time, keepWaiting) => {
   const wasHolding = useWaiting.getState().holding
+  if (rewindingLoop) return
   endHold(false)
   if (wasHolding && keepWaiting) startWaiting()
 })
@@ -186,3 +227,48 @@ useMidiSettings.subscribe((state, previous) => {
 })
 
 useReview.subscribe((state, previous) => { if (state.open && !previous.open) endHold(false) })
+
+// In continuous practice the song clock drives the excluded part. When the
+// player has enabled "hear my part", the existing song audio already covers it.
+let continuous: LeftAccompaniment | null = null
+function stopContinuous() {
+  continuous?.stop()
+  continuous = null
+}
+function followContinuous() {
+  const state = useStore.getState()
+  const cue = useRangeCue.getState().cue
+  if ((cue?.mode !== 'accompany' && cue?.mode !== 'auto') || state.playbackState !== 'playing' ||
+      !state.midi || reviewing() || waitingOn()) {
+    if (continuous) stopContinuous()
+    return
+  }
+  const expected = currentMatcher()?.expected ?? []
+  if (cue.mode === 'auto') {
+    const end = state.loopRegionActive ? state.loopEnd ?? Infinity : Infinity
+    const octave = continuousOctave(expected, state.currentTime, end, 0.2 * accompanimentSpeed(state))
+    if (octave !== cue.octave) useRangeCue.setState({ cue: { ...cue, octave, previous: octave } })
+  }
+  if (guideAudio(usePractice.getState())) {
+    if (continuous) stopContinuous()
+    return
+  }
+  if (!continuous) {
+    const transpose = state.detectedKey?.transpose ?? 0
+    const tracks = rangeBacking(state.midi.tracks, expected, cue, transpose)
+    const events = leftAccompanimentEvents(tracks, transpose, state.midi.duration)
+    continuous = new LeftAccompaniment(events, playPracticeAccompaniment)
+  }
+  continuous.follow(state.currentTime)
+}
+// Moving the keyboard must not interrupt a sustained accompaniment voice.
+useRangeCue.subscribe(({cue}, {cue: old}) => {
+  if (cue?.mode !== old?.mode || cue?.base !== old?.base || cue?.lanes !== old?.lanes) stopContinuous()
+})
+useReview.subscribe(stopContinuous)
+onSongJump(stopContinuous)
+usePractice.subscribe((p, prev) => { if (p.hearMine !== prev.hearMine) stopContinuous() })
+useStore.subscribe((s, prev) => {
+  if (s.audioEngine !== prev.audioEngine) stopContinuous()
+  if (s.currentTime !== prev.currentTime || s.playbackState !== prev.playbackState) followContinuous()
+})

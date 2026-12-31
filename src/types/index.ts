@@ -90,6 +90,7 @@ export interface TempoEvent {
 }
 
 export interface ParsedMidi {
+  _beforeHands?: ParsedMidi
   fileName: string
   _filePath?: string
   duration: number
@@ -126,6 +127,8 @@ export interface ParsedMidi {
   _handsUnchecked?: boolean
   /** someone approved the hands (utils/handMetadata.ts › handsApprovedIn) */
   _handsApproved?: boolean
+  _handsVerified?: boolean
+  _handTagsRestored?: boolean
   /** rebuilt by the arranger: how, and from which file (practice/arrangedMark.ts) */
   _arranged?: { mode: 'easier' | 'tune'; original: string }
 }
@@ -228,7 +231,7 @@ declare global {
       openMidiFile:        () => Promise<MidiFileResult | null>
       getPrefs:            (keys?: string[]) => Promise<Record<string, any>>
       setPrefs:            (data: Record<string, any>) => Promise<void>
-      openFolder:          () => Promise<string | null>
+      openFolder:          () => Promise<string | { root: string; updated: string[]; moves: {oldPath:string; newPath:string}[] } | null>
       scanMidiFolder:      (path: string) => Promise<LibraryFile[]>
       /** a lesson version's original (its kept path, or the same name), null if gone */
       originalOf:          (path: string) => Promise<string | null>
@@ -255,6 +258,7 @@ declare global {
       saveTempoKey:        (payload: { filePath: string; bpmRatio: number; transposeSemitones: number; summary: string; finalKey?: { semitone: number; isMinor: boolean } }) => Promise<{ ok: boolean; message?: string; filePath?: string; fileName?: string; base64?: string }>
       showMessageBox:      (opts: { type?: string; buttons: string[]; defaultId?: number; cancelId?: number; message: string; detail?: string }) => Promise<{ response: number }>
       confirmClose:        () => Promise<void>
+      fullscreenLocked?: boolean
       setFullScreen:       (value: boolean) => Promise<void>
       onSaveBeforeClose:   (fn: () => void) => void
       offSaveBeforeClose:  () => void

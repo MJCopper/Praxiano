@@ -44,7 +44,7 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
           assert.ok(hasPath(song.absolute), 'marks see the current local inventory')
           assert.ok(!hasPath(join(root, 'Missing.mid')))
         }
-        if (value) marks = { tags: value.tags, favourite: value.favourite }
+        if (value) marks = { tags: value.tags, favourite: value.favourite, ...(value.hands ? {hands:value.hands} : {}) }
         return marks
       },
       async local(action, p) {
@@ -56,7 +56,7 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
           sent++
           return lib.read(p.path).toString('base64')
         }
-        if (action === 'import') return lib.write(join(root, p.path), Buffer.from(p.bytes, 'base64'))
+        if (action === 'import') return lib.replaceSong(join(root, p.path), Buffer.from(p.bytes, 'base64'), p.previous, p.lesson)
         if (action === 'rename') return lib.move([{ oldPath: p.path, newPath: join(root, p.to) }])
         return db.sync(action, p)
       },
@@ -65,6 +65,7 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
       db,
       lib,
       path: join(root, 'Study.mid'),
+      busy: value => { hooks.busy = () => value },
       marks: (value) => hooks.marks(null, value),
       sync: (preview = false) => synchronize(options, hooks, preview),
       inspect: async (verify = false, wifiDeferred = false) => {
@@ -100,7 +101,8 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
   assert.deepEqual((await a.inspect(false,true)).items.wifi,['Study.mid · upload'])
   await b.sync()
   assert.equal(b.lib.files().length, 0)
-  a.marks({ favourite: true, tags: [] })
+  const hands = { mode:'Smart', count:6, auto:{1:'R'}, manual:{2:'L'}, version:'test' }
+  a.marks({ favourite: true, tags: [], hands })
   await a.sync()
   const pending = await b.inspect()
   assert.deepEqual(pending.items.download,['Study.mid'])
@@ -109,6 +111,7 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
   assert.equal(b.lib.files().length,0)
   await b.poll()
   assert.deepEqual(b.marks(), a.marks())
+  assert.deepEqual(b.marks().hands, hands)
   assert.deepEqual(b.lib.read(b.path), bytes)
   const scans = b.inventories()
   assert.equal(await b.poll(), '')
@@ -136,6 +139,7 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
   assert.equal(a.refreshes(), 0, 'local uploads do not reload the library')
   assert.equal(b.refreshes(), 1, 'only the initial download changes the file list')
   assert.deepEqual(b.marks(), a.marks())
+  assert.equal(b.marks().hands, undefined, 'restoring the original also clears the remote plan')
   assert.equal((await b.db.sync('attempts')).length, 1)
   assert.equal((await a.db.sync('attempts')).length, 1)
   assert.equal(b.db.checkpoints(b.path)[0].progress.cue, 4)
@@ -207,4 +211,55 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
   await b.db.sync('repin')
   await b.sync()
   assert.deepEqual(b.lib.read(b.path + '2.mid'), bytes)
+
+  const before = (await b.db.sync('inventory'))[0].local
+  const lesson = {id:randomUUID(),digest:(await import('node:crypto')).createHash('sha256').update(other).digest('hex'),
+    category:'Studies',artist:'',title:'Study',difficulty:'Hard',simple:false,revision:2}
+  a.lib.replaceSong(a.path, other, {from:a.path+'2.mid',digest:a.lib.info(a.path+'2.mid').digest},lesson)
+  await a.sync()
+  b.busy(true)
+  await b.sync()
+  assert.deepEqual(b.lib.read(b.path+'2.mid'),bytes)
+  b.busy(false)
+  assert.deepEqual((await b.inspect()).items.download,['Study.mid'])
+  await b.sync()
+  assert.deepEqual(b.lib.read(b.path),other)
+  assert.equal(b.lib.files().length,1)
+  const updated = (await b.db.sync('inventory'))[0]
+  assert.equal(updated.local,before)
+  assert.equal(updated.lesson.id,lesson.id)
+  assert.equal(updated.progress,null)
+  assert.ok(b.db.load(b.path).sessions[0].takes.every(t => t.revisionDigest))
+  assert.deepEqual(b.marks(),a.marks())
+  await a.sync()
+  await b.sync()
+  assert.equal((await b.db.sync('counts')).take,2)
+  assert.equal((await a.db.sync('counts')).take,2)
+  assert.deepEqual((await b.inspect(true)).items,{})
+  const fresh = create('Tablet')
+  await fresh.sync()
+  assert.equal((await fresh.db.sync('counts')).take,2)
+  assert.ok(fresh.db.load(fresh.path).sessions[0].takes.every(t => t.revisionDigest))
+  assert.deepEqual(fresh.marks(),a.marks())
+  a.db.checkpoint(a.path, { cue: 7 })
+  await a.sync()
+  await b.sync()
+  assert.equal(JSON.parse((await b.db.sync('inventory'))[0].progress)?.cue,7)
+  const next = Buffer.from(bytes)
+  next[13] = 130
+  a.lib.write(a.path,next,true)
+  await a.sync()
+  await b.sync()
+  assert.equal(b.lib.files().length,1)
+  assert.deepEqual(b.lib.read(b.path),next)
+  assert.equal((await b.db.sync('inventory'))[0].local,before)
+  const divergent = Buffer.from(bytes)
+  divergent[13] = 129
+  b.lib.write(b.path,divergent,true)
+  a.lib.write(a.path,bytes,true)
+  await a.sync()
+  await b.sync()
+  assert.equal(b.lib.files().length,2)
+  assert.deepEqual(b.lib.read(b.path),bytes)
+  assert.deepEqual(b.lib.read(b.lib.files().find(f => f.name.includes('local')).path),divergent)
 })

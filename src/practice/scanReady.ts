@@ -1,7 +1,7 @@
 import { base64ToBytes } from '../utils/base64'
 import { create } from 'zustand'
 import { useStore } from '../store'
-import { parseMidiBuffer } from '../utils/midiParser'
+import { readPracticeSong } from './readPracticeSong'
 import { songPracticeState } from '../utils/practiceReadiness'
 import { prescanReady, prescanFingerprint, prescanReadyPaths, prescanLibrary, forgetSong, useHandPrescan } from './handPrescan'
 import { sameSong, titleWords, pianoFingerprint, preferOrder, type SongId } from './sameSong'
@@ -36,8 +36,8 @@ export function isPracticeReady(bytes: ArrayBuffer, name: string, path: string):
   return readyAndFingerprint(bytes, name, path).ready
 }
 function readyAndFingerprint(bytes: ArrayBuffer, name: string, path: string): { ready: boolean; fp: string } {
-  const m: any = parseMidiBuffer(bytes, name, path)
   const s = useStore.getState()
+  const m = readPracticeSong(bytes, name, path, s.handPlans)
   const st = songPracticeState(m.tracks, { stavePairs: m._stavePairs ?? [], options: { rhMaxFingers: s.rhMaxFingers, lhMaxFingers: s.lhMaxFingers }, unchecked: !!m._handsUnchecked, approved: !!m._handsApproved })
   return { ready: st.state === 'ready' || st.state === 'one-hand', fp: pianoFingerprint(m.tracks) }
 }

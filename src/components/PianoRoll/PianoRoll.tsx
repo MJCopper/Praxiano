@@ -1,6 +1,8 @@
 import type { RollSurface } from '../../piano/workspace'
 import { currentMode } from '../../piano/configuration'
-import { tempoRatio } from '../../piano/mode'
+import type { ParsedNote } from '../../types'
+import { accompanimentRevision, onAccompanimentChange, soundingAccompaniment } from '../../practice/leftAccompaniment'
+import { guideAudio, tempoRatio } from '../../piano/mode'
 import { WaterfallBars } from './WaterfallBars'
 import { onKeyboardMove } from '../Keyboard/keyboardGeometry'
 import { useLiveKeys } from '../../store/liveKeys'
@@ -13,6 +15,7 @@ import { heldHalo, barRadius, barWidth } from './waterfallColor'
 import { StrikeLight } from './StrikeLight'
 import { pianoClock } from '../../piano/pianoClock'
 import { isPracticeStepMove } from '../../practice/stepMotion'
+import { octaveLane, useRangeCue } from '../../practice/rangePlan'
 import { useWaiting } from '../../practice/listen'
 import {currentLayout,usePianoLayout} from '../Workspace/pianoLayout'
 import {computerPianoLabel} from '../../hooks/useComputerPiano'
@@ -30,7 +33,7 @@ import type { Track } from '@tonejs/midi'
 import { useStore, playbarOn } from '../../store'
 import { isBlackKey } from '../../utils/midiParser'
 import { buildKeyLayoutViewPx, type KeyLayout, type KeyView } from '../../utils/keyLayout'
-import { startKeyView, foldRange, foldIntoRange } from '../../utils/keyView'
+import { startKeyView, displayFoldRange, foldIntoRange } from '../../utils/keyView'
 import { rollView } from '../../utils/keyLayout'
 import { NES } from '../../utils/noteEditorState'
 import {
@@ -47,7 +50,7 @@ import { StrikeContacts } from './strikeContacts'
 import { HitEffectsRenderer } from './HitEffects'
 import { drainHitEffects, onHitEffect } from '../../utils/hitEffectQueue'
 import { isOnRoll } from '../../utils/trackShown'
-import { onPerformanceChange, practisedHand as practisedHandOf } from '../../practice/practiceMode'
+import { automaticLeftOn, usePractice, onPerformanceChange, practisedHand as practisedHandOf } from '../../practice/practiceMode'
 import { useFingerHints } from '../../practice/fingerHints'
 import { useReview } from '../../practice/reviewState'
 import { visitReviewMarks, REVIEW_COLORS } from '../../practice/review'
@@ -146,7 +149,7 @@ function resolvePianoRollColorsFromCSS() {
 // noteRef — only populated during edit mode's rebuild (see below), so the
 // base fill loop can check editNewNotes.has(ef.noteRef) and skip filling a
 // brand-new, not-yet-saved note (outline-only, drawn by the edit overlay).
-interface FlatNote { midi: number; time: number; duration: number; trackIndex: number; hand?: Hand; noteRef?: ToneNote; src?: { finger?: number } }
+interface FlatNote { midi: number; time: number; duration: number; trackIndex: number; hand?: Hand; noteRef?: ToneNote; src?: ParsedNote }
 
 type IndexedEditNote = FlatNote & { noteRef: ToneNote }
 interface EditTrackWindow { track: Track; trackIndex: number; notes: IndexedEditNote[]; until: number[] }
@@ -579,6 +582,7 @@ export default function PianoRoll({ surface, marker }: {
       s.keyboardSize !== prev.keyboardSize ||
       s.keyboardMode !== prev.keyboardMode ||
       s.keyboardOctave !== prev.keyboardOctave ||
+      s.rangeMode !== prev.rangeMode ||
       s.keyView !== prev.keyView ||
       s.keyViewLo !== prev.keyViewLo ||
       s.keyViewHi !== prev.keyViewHi ||
@@ -598,6 +602,10 @@ export default function PianoRoll({ surface, marker }: {
     ) invalidateRoll()
   }), [invalidateRoll, requestHit])
   useEffect(() => usePianoLayout.subscribe(invalidateRoll), [invalidateRoll])
+  useEffect(() => useRangeCue.subscribe((s, prev) => {
+    if (s.cue?.lanes !== prev.cue?.lanes) invalidateRoll()
+  }), [invalidateRoll])
+  useEffect(() => onAccompanimentChange(requestHit), [requestHit])
   useEffect(() => useComputerPiano.subscribe(invalidateRoll), [invalidateRoll])
   useEffect(() => useFingerHints.subscribe(invalidateRoll), [invalidateRoll])
   useEffect(() => useReview.subscribe(invalidateRoll), [invalidateRoll])
@@ -1084,7 +1092,9 @@ export default function PianoRoll({ surface, marker }: {
       // Song meshes include a short lookahead. The vertex shader moves them
       // with the same clock as Free Play. Only attacks change instance data.
       type Cue = { pitch: number; time: number; end: number; offset: number; black: boolean
-        x: number; width: number; lit: boolean; sounding: boolean; muted: boolean; contact: boolean }
+        x: number; width: number; lit: boolean; sounding: boolean; muted: boolean; contact: boolean
+        backing?: ParsedNote; dimAlpha: number; playAlpha: number }
+      let lastBackingRevision = -1
       const cues: Cue[] = []
       const spareCues: Cue[] = []
       const windowed = new CueWindow<Cue>()
@@ -1106,14 +1116,28 @@ export default function PianoRoll({ surface, marker }: {
         if (practiceOn) for (const hit of hits) {
           if (hit.matchedTime !== undefined) windowed.match(cues, hit.midi, hit.matchedTime)
         }
+        // A Wait attack can precede the animated playhead. Activate only its
+        // matching cached instance, without rebuilding the visible song.
+        if (lastBackingRevision !== accompanimentRevision) {
+          lastBackingRevision = accompanimentRevision
+          for (const source of soundingAccompaniment) {
+            for (let i = eventCursor(cues, source.time); i < cues.length && cues[i].time === source.time; i++) {
+              if (cues[i].backing === source) windowed.active.add(cues[i])
+            }
+          }
+        }
+        const guide = practiceOn && guideAudio(usePractice.getState()) && storeRef.current.playbackState === 'playing'
         for (const cue of windowed.active) {
           const touching = cue.time <= currentTime && currentTime < cue.end
-          const sounding = cue.lit && (practiceOn
+          const sounding = cue.backing
+            ? soundingAccompaniment.has(cue.backing) || (guide && touching && !cue.muted)
+            : cue.lit && (practiceOn
             ? matchedAttacks.current.get(cue.pitch) === cue.time
             : touching && !cue.muted && storeRef.current.playbackState === 'playing')
           if (cue.sounding !== sounding) {
             cue.sounding = sounding
-            waterfall.setSounding(cue.black, cue.offset, sounding)
+            if (cue.backing) waterfall.setAccompaniment(cue.black, cue.offset, sounding, cue.dimAlpha, cue.playAlpha)
+            else waterfall.setSounding(cue.black, cue.offset, sounding)
             changed = true
           }
           if (touching && cue.contact) contacts.touch(cue.pitch, cue.time, cue.x, py, cue.width)
@@ -1177,7 +1201,9 @@ export default function PianoRoll({ surface, marker }: {
         const totalKeys   = midiMax - midiMin + 1
         // portable keyboards: notes past the edges move onto them by octaves,
         // fainter (never in the Note Editor, where a note must sit on its own key)
-        const fold = noteEditorActive ? null : foldRange({ keyboardSize, keyboardOctave })
+        const rangeCue = noteEditorActive ? null : useRangeCue.getState().cue
+        const cueOffset = (rangeCue?.octave ?? 0) * 12
+        const fold = noteEditorActive ? null : displayFoldRange({ keyboardSize, keyboardOctave })
 
         if (rebuild) updateLayout(W, H, keyView, midiMin, midiMax, !feedbackOnly, !noteEditorActive && keyboardMode === 'floating')
 
@@ -1387,6 +1413,8 @@ export default function PianoRoll({ surface, marker }: {
         const flat     = flatNotesRef.current
         const startIdx = firstSounding(soundsUntilRef.current, visStart)
         // practice mode, one hand: the other hand's track plays along, drawn faded
+        const guide = practiceOn && guideAudio(usePractice.getState()) && storeRef.current.playbackState === 'playing'
+        const autoLeft = practiceOn && automaticLeftOn()
         const practisedHand = practiceOn ? practisedHandOf() : 'B'
         const computer = useComputerPiano.getState()
         const {noteNaming, accidentals, sargam} = storeRef.current
@@ -1403,7 +1431,11 @@ export default function PianoRoll({ surface, marker }: {
           const bandKeys = practiceOn && !!ts?.practiceOnRoll && !ts.practicePart
           if (ts && !bandKeys && !isOnRoll(ts, rollHasSolo)) continue   // what's on the roll: eye, mute and solo — mute kept on with Muted tracks stay on the roll (trackShown.ts)
 
-          let shownMidi = note.midi + transpose
+          const written = note.midi + transpose
+          const leftBacking = autoLeft && ts?.practicePart && ts.practiceHand === 'L'
+          const project = rangeCue && (rangeCue.lanes || rangeCue.mode === 'accompany' || leftBacking)
+          let shownMidi = project && rangeCue ? octaveLane(written, note.time, rangeCue) : written
+          const inactiveOctave = shownMidi !== written
           let folded = false
           if (fold && (shownMidi < fold.min || shownMidi > fold.max)) {
             shownMidi = foldIntoRange(shownMidi, fold.min, fold.max)
@@ -1438,25 +1470,30 @@ export default function PianoRoll({ surface, marker }: {
           const drawW = noteEditorActive ? Math.max(key.width - 2, 1) : barWidth(key.width)
           const barX = key.x + (key.width - drawW) / 2
           const otherHand = practisedHand !== 'B' && !!ts?.practiceHand && ts.practiceHand !== practisedHand
-          const lit = styled && !folded && !otherHand && !bandKeys
-          const sounding = lit && (practiceOn
+          const lit = styled && !inactiveOctave && !folded && !otherHand && !leftBacking && !bandKeys
+          const backing = styled && practiceOn && !bandKeys && (leftBacking || inactiveOctave || otherHand) ? note.src : undefined
+          const sounding = backing
+            ? soundingAccompaniment.has(backing) || (guide && !ts?.muted && note.time <= currentTime && currentTime < note.time + note.duration)
+            : lit && (practiceOn
             ? matchedAttacks.current.get(shownMidi) === note.time
             : storeRef.current.playbackState === 'playing' && !ts?.muted &&
               note.time <= currentTime && currentTime < note.time + note.duration)
           // Follow the visible playhead, which can trail the logical Wait cue.
-          if (styled && playbarVisible && topY < py && botY >= py && !otherHand && !bandKeys) {
+          const contact = !backing && !inactiveOctave && styled && playbarVisible && !otherHand && !bandKeys
+          if (contact && topY < py && botY >= py) {
             contacts.touch(shownMidi, note.time, key.x + key.width / 2, py, key.width)
           }
           const radius = noteEditorActive ? Math.min(NOTE_RADIUS, drawW / 2, noteH / 2) : gpu ? 0 : barRadius(drawW, noteH)
           const halo = palette?.halo ?? color
           if (storeRef.current.showFrameStats && note.time <= visEnd) visibleNotes++
-          const alpha = (folded ? 0.4 : lit ? 1 : 0.9) * (otherHand ? 0.35 : 1) * (bandKeys ? 0.4 : 1)
+          const alpha = (inactiveOctave ? 0.26 : folded ? 0.4 : lit ? 1 : 0.9) * (otherHand ? 0.35 : 1) * (bandKeys ? 0.4 : 1)
           if (noteEditorActive) {
             notes.roundRect(barX, topY, drawW, noteH, radius)
             notes.fill({ color, alpha })
           } else {
             const hand = drawW >= 5 && noteH >= 6 ? shownHand : undefined
-            const offset = waterfall.draw(key, black, note.time, note.duration, color, halo, sounding, lit, alpha, hand)
+            const playAlpha = leftBacking && !inactiveOctave && !folded ? 1 : .72
+            const offset = waterfall.draw(key, black, note.time, note.duration, color, halo, sounding, lit, backing && sounding ? playAlpha : alpha, hand)
             if (cacheable) {
               const cue = cues[cueCount++] ??= spareCues.pop() ?? {} as Cue
               cue.pitch = shownMidi
@@ -1466,10 +1503,13 @@ export default function PianoRoll({ surface, marker }: {
               cue.x = key.x + key.width / 2
               cue.width = key.width
               cue.end = note.time + note.duration
+              cue.backing = backing
+              cue.dimAlpha = alpha
+              cue.playAlpha = playAlpha
               cue.lit = lit
               cue.sounding = sounding
               cue.muted = !!ts?.muted
-              cue.contact = styled && playbarVisible && !otherHand && !bandKeys
+              cue.contact = contact
             }
           }
 
@@ -1488,10 +1528,10 @@ export default function PianoRoll({ surface, marker }: {
               notes.fill({ color: 0xffffff, alpha: 0.55 * alpha })
             }
           }
-          if (!showFingers || (!noteEditorActive && (otherHand || bandKeys || drawW < 9 || noteH < 13))) continue
+          if (inactiveOctave || !showFingers || (!noteEditorActive && (otherHand || bandKeys || drawW < 9 || noteH < 13))) continue
           const finger = (note.noteRef as any)?.finger ?? note.src?.finger
           const hint = !finger && hintsOn ? ((note.noteRef as any)?.fingerHint ?? (note.src as any)?.fingerHint) : undefined
-          const label = labels === 'computer' ? (computer.enabled ? computerPianoLabel(shownMidi, computer.octave) : undefined)
+          const label = labels === 'computer' ? (computer.enabled ? computerPianoLabel(shownMidi - cueOffset, computer.octave) : undefined)
             : names ? noteLabelText(shownMidi, noteNaming === 'hidden' ? 'english' : noteNaming, accidentals, names)
             : finger ?? hint
           if (!label || (!noteEditorActive && String(label).length * 6 + 2 > drawW)) continue

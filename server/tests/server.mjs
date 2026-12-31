@@ -67,6 +67,10 @@ test('two clients, retries, stale edits, pagination, restart and restore', async
   assert.deepEqual(await push('pc', { ...song, op: 'bad', id: 'bad', data: { path: '../file.mid', digest } }), [
     'rejected',
   ])
+  const invalidHands = { mode: 'Smart', version: 'test', count: 2, manual: { 2: 'L' }, auto: {} }
+  const marks = { op:'invalid-hands', kind:'marks', id:'song', base:0,
+    data:{song:'song', digest, tags:[], favourite:false, hands:invalidHands} }
+  assert.deepEqual(await push('pc', marks), ['rejected'])
   const take = (hand) => ({
     op: hand,
     kind: 'take',

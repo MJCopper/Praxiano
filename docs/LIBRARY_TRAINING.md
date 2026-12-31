@@ -10,6 +10,16 @@ On desktop, choose **Import folder** to add a collection. Choose **Export librar
 
 For a smaller keyboard, use **Filters → Fits my keyboard**. Results appear as Praxiano checks your songs. **Settings → Practice → Notes beyond your keyboard** can bring distant notes within reach during practice without changing the file.
 
+## Update your lessons
+
+Close the current song. Choose **Library → Import folder** and select the same folder you imported before. For the lesson collection, select **Lessons** and leave **Lessons.json** inside it. This file helps Praxiano recognise renamed lessons.
+
+Review the counts before you import. Choose **Update existing** to replace changed songs and keep your history, favourites and tags. Choose **Keep both** for a separate copy or **Skip existing** to add only new songs. Identical songs already in the same location stay in place.
+
+After an arrangement changes, choose a fresh starting point. Earlier takes remain in Progress, labelled **Earlier arrangement**. Check your new fingering and tempo before you practise.
+
+If you [sync devices](PERSONAL_SYNC.md), import on one device and sync it first.
+
 ## Learn a few bars
 
 1. Listen to the song in **Play**. Choose a short phrase you can recognise.

@@ -1,3 +1,4 @@
+import { useRangeCue } from '../practice/rangePlan'
 import { measuredMidiRange, useMidiSettings } from '../store/midiSettings'
 import { computerPianoRange, useComputerPiano } from '../store/computerPiano'
 import { useStore } from '../store'
@@ -24,12 +25,35 @@ function compactMidiRange() {
 }
 
 export function targetRange(s: KeyRangeState): { min: number; max: number } {
+  const cue = useRangeCue.getState().cue
+  if (cue && (cue.mode === 'auto' || cue.mode === 'guided')) {
+    return { min: cue.base.low + cue.octave * 12, max: cue.base.high + cue.octave * 12 }
+  }
   return foldRange(s) ?? rangeOf(s.keyboardSize)
 }
 
 export function foldRange(s: KeyRangeState): { min: number; max: number } | null {
   return computerPianoRange() ?? compactMidiRange() ??
     (isPortableSize(s.keyboardSize) ? rangeOf(s.keyboardSize, s.keyboardOctave) : null)
+}
+
+// Read the physical centre, never the transient octave shown by Wait.
+export function practiceRange(s: KeyRangeState) {
+  const visible = foldRange(s)
+  if (visible) return { low: visible.min, high: visible.max }
+  const midi = useMidiSettings.getState()
+  if (midi.devices.some(d => d.connected && d.key === midi.activeDevice)) {
+    const measured = measuredMidiRange(midi.activeDevice)
+    if (measured) return measured
+  }
+  const keys = rangeOf(s.keyboardSize)
+  return { low: keys.min, high: keys.max }
+}
+
+export function displayFoldRange(s: KeyRangeState) {
+  const cue = useRangeCue.getState().cue
+  if (!cue) return foldRange(s)
+  return cue.mode === 'fold' ? { min: cue.base.low, max: cue.base.high } : null
 }
 
 export { foldIntoRange }
@@ -54,6 +78,18 @@ function onTargetChange(): void {
   const first = lastTarget === ''
   lastTarget = key
   const to = viewOfRange(min, max)
+  // Octaves reuse the same physical keys. Relabel them in place and cancel
+  // any unfinished resize so a later animation frame cannot undo the shift.
+  const cue = useRangeCue.getState().cue
+  const relabel = cue?.mode === 'auto' || cue?.mode === 'guided' ||
+    (s.keyViewHi - s.keyViewLo === max - min && (min - s.keyViewLo) % 12 === 0)
+  if (relabel) {
+    if (raf !== null) cancelAnimationFrame(raf)
+    raf = null
+    fromView = null
+    settle(min, max)
+    return
+  }
   const canAnimate = typeof requestAnimationFrame === 'function' && !first
   if (!canAnimate) { settle(min, max); return }
 
@@ -82,6 +118,9 @@ export function startKeyView(): void {
   if (started) return
   started = true
   onTargetChange()
+  useRangeCue.subscribe(({cue}, {cue: old}) => {
+    if (cue?.octave !== old?.octave || cue?.mode !== old?.mode || cue?.base !== old?.base) onTargetChange()
+  })
   useComputerPiano.subscribe(onTargetChange)
   useMidiSettings.subscribe((s, prev) => {
     if (s.activeDevice !== prev.activeDevice || s.devices !== prev.devices || s.keyRanges !== prev.keyRanges || s.simRanges !== prev.simRanges) onTargetChange()

@@ -1,5 +1,6 @@
+import { useRangeCue } from '../../practice/rangePlan'
 import { chooseKeyboardSize } from '../../components/Keyboard/keyboardPreference'
-import { setFullscreen, useFullscreen } from '../../components/Workspace/fullscreen'
+import { fullscreenLocked, setFullscreen, useFullscreen } from '../../components/Workspace/fullscreen'
 import { PianoBar, PianoControlPanel } from '../../components/Workspace/PianoControls'
 import { PianoEngine } from '../../piano/PianoEngine'
 import { PlayerMenu } from '../../components/Workspace/PlayerMenu'
@@ -74,9 +75,9 @@ export function AndroidLifecycle() {
           state.closeSettingsWindow()
       }
       else if (useProgress.getState().open || reviewing() || useSession.getState().cardOpen) closeSession()
-      else if (useAndroidWindow.getState().panel) useAndroidWindow.setState({ panel: null })
-      else if (useFullscreen.getState().active) setFullscreen(false)
+      else if (state.trackPanelOpen) state.setTrackPanelOpen(false)
       else if (state.settingsPanelOpen) state.setSettingsPanelOpen(false)
+      else if (!fullscreenLocked() && useFullscreen.getState().active) setFullscreen(false)
       else if (useTraining.getState().open) goBack()
       else if (PianoEngine.transport().practice) PianoEngine.playMode()
       else void AndroidApp.minimizeApp()
@@ -105,7 +106,8 @@ export function AndroidLifecycle() {
 export function AndroidOctaveControls() {
   const octave = useStore(s => s.keyboardOctave)
   const size = useStore(s => s.keyboardSize)
-  if (!isPortableSize(size)) return null
+  const shifting = useRangeCue(s => s.cue?.mode === 'auto' || s.cue?.mode === 'guided')
+  if (shifting || !isPortableSize(size)) return null
   return (
     <span className="android-octave-controls">
       <button aria-label={t`Lower octave`} onClick={() => useStore.getState().setKeyboardOctave(octave - 1)}>Oct−</button>
@@ -116,12 +118,10 @@ export function AndroidOctaveControls() {
 
 function AndroidTransport() {
   const library = useStore(s => s.settingsPanelOpen)
-  const fullscreen = useFullscreen(s => s.active)
-  const closePanel = () => useAndroidWindow.setState({ panel: null })
+  const closePanel = () => useStore.getState().setTrackPanelOpen(false)
   const toggleLibrary = () => {
     closePanel()
-    if (fullscreen) setFullscreen(false)
-    useStore.getState().setSettingsPanelOpen(fullscreen || !library)
+    useStore.getState().setSettingsPanelOpen(!library)
   }
   const browsing = useTraining(s => s.open)
   if (browsing) return null
@@ -129,11 +129,10 @@ function AndroidTransport() {
     <PianoBar mobile={{
       leading: <>
         <PlayerMenu closePanel={closePanel} openMixer={() => {
-          setFullscreen(false)
           useStore.getState().setSettingsPanelOpen(false)
-          useAndroidWindow.setState({ panel: 'tracks' })
+          useStore.getState().setTrackPanelOpen(true)
         }} />
-        <button data-hint={!fullscreen && library ? t`Close library` : t`Open library`} aria-label={t`Library`} aria-expanded={!fullscreen && library} onClick={toggleLibrary}><Library size={19} /><ToolbarLabel>{t`Library`}</ToolbarLabel></button>
+        <button data-hint={library ? t`Close library` : t`Open library`} aria-label={t`Library`} aria-expanded={library} onClick={toggleLibrary}><Library size={19} /><ToolbarLabel>{t`Library`}</ToolbarLabel></button>
       </>,
       onClosed: () => {
         closePanel()
@@ -151,7 +150,7 @@ export function AndroidControls() {
     <div className="android-settings-controls">
       <PianoControlPanel openTracks={() => {
         useStore.getState().setSettingsPanelOpen(false)
-        useAndroidWindow.setState({ panel: 'tracks' })
+        useStore.getState().setTrackPanelOpen(true)
       }} />
       <div className="android-controls-grid">
         <label>{t`Keyboard size`}<select value={keyboardSize} onChange={event => {

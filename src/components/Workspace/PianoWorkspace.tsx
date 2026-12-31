@@ -1,3 +1,4 @@
+import { OctavePrompt } from '../Practice/RangeControl'
 import { createPortal } from 'react-dom'
 import { KeyboardOutlet } from '../Keyboard/KeyboardOutlet'
 import { memo, useRef, useState } from 'react'
@@ -43,6 +44,7 @@ export const PianoWorkspace = memo(function PianoWorkspace({ mobile, keyboardMod
     <div data-mobile-view={mobile ? (scoreView ? 'score' : splitView ? 'split' : 'roll') : undefined} style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, overflow: 'hidden', position: 'relative' }}>
       <div className="ws-playfield">
         <MicrophoneSession/>
+        {practicing && !trainingOpen && !editing && <OctavePrompt />}
         {practicing && <PracticeFeedback pdf={pdf} />}
         {pdf && <div style={{flex:divideSheet?'0 0 '+sheetHeight+'%':1,minHeight:0,overflow:'hidden'}}><SheetPanel/></div>}
         {splitView ? <div data-score-area style={{ flex: 1, minHeight: 0, position: 'relative' }}><ScoreView practicing={practicing} split={splitView} /></div> : null}

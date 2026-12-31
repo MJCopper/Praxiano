@@ -1,3 +1,5 @@
+import { effectiveRangeMode, outside, planOctaves, useRangeCue } from './rangePlan'
+import { CHORD_GRACE_SEC } from '../utils/midiParser'
 import { pianoClock } from '../piano/pianoClock'
 import { tempoRatio, matchPlayer, takeRunning, performanceChanged, playerLedPractice } from '../piano/mode'
 import { useWaiting } from './waitState'
@@ -8,11 +10,10 @@ import { useTrills } from './trills'
 import { matchKeyLight, onPlayedKey } from '../piano/noteLifecycle'
 import { duringPracticeStepMove, isPracticeStepMove } from './stepMotion'
 import { useComputerPiano } from '../store/computerPiano'
-import { foldRange } from '../utils/keyView'
+import { practiceRange } from '../utils/keyView'
 import { create } from 'zustand'
 import { useStore } from '../store'
 import { useMidiSettings } from '../store/midiSettings'
-import { rangeOf } from '../hooks/useMidiInput'
 import { outputLatencySec } from '../audio/engine'
 import { barOf } from '../utils/debugTimestamp'
 import { usePractice, practisedHand } from './practiceMode'
@@ -131,9 +132,8 @@ function publishOutcomes(outs: Outcome[]) {
   useListen.setState({ recent })
 }
 
-function fitExpectedNotes(notes: Expected[], range = listeningRange()): Expected[] {
-  const state = useStore.getState()
-  return !acoustic() && range && (foldRange(state) || state.octaveIn)
+function fitExpectedNotes(notes: Expected[], range = listeningRange(), mode = useRangeCue.getState().cue?.mode): Expected[] {
+  return range && mode === 'fold'
     ? foldToKeyboard(notes, range)
     : notes
 }
@@ -144,17 +144,22 @@ export function rebuildListening(keepWaiting = false): void {
   if (matcher) emit({ type: 'end', why: usePractice.getState().active ? 'change' : 'leave' })
   rangeChanged = false
   lastRange = rangeKey()
-  if (!matchPlayer(usePractice.getState()) || !s.midi) { matcher = null; useListen.setState({ listening: false, recent: [], reach: null }); return }
+  if (!matchPlayer(usePractice.getState()) || !s.midi) { matcher = null; useRangeCue.setState({ cue: null }); useListen.setState({ listening: false, recent: [], reach: null }); return }
   win = MATCH_WINDOW_SEC * ratio()
   const range = listeningRange()
   let exp = expectedNotes()
   // what lies beyond your keys is counted on the notes as written, before Octave in moved them
   const reach = range ? beyondReach(s.midi._unmoved ? expectedNotes(s.midi._unmoved) : exp, range) : null
-  exp = fitExpectedNotes(exp, range)
+  const mode = effectiveRangeMode(s.rangeMode, playerLedPractice(usePractice.getState()))
+  const enabled = !acoustic()
+  if (enabled) exp = fitExpectedNotes(exp, range, mode)
   matcher = new Matcher(exp, win, t => barOf(t, useStore.getState().barStarts) ?? 1)
   const now = s.currentTime
   matcher.skip(e => e.time < now - 1e-6)
-  if (range) matcher.skip(e => e.midi < range.low || e.midi > range.high, true)
+  const lanes = range && enabled && (mode === 'auto' || mode === 'guided')
+    ? planOctaves(matcher.expected, range, CHORD_GRACE_SEC, mode === 'guided') : undefined
+  if (range) matcher.skip(e => outside(e, range), true)
+  useRangeCue.setState({ cue: range && enabled ? { mode, base: range, octave: 0, previous: 0, lanes } : null })
   lastObservation = performance.now()
   useListen.setState({ listening: true, recent: [], reach })
   emit({ type: 'start', at: now })
@@ -262,7 +267,7 @@ useStore.subscribe((s, prev) => {
     || (s.tracks !== prev.tracks && (s.tracks.length !== prev.tracks.length ||
       s.tracks.some((t, i) => t.practiceHand !== prev.tracks[i]?.practiceHand)))) {
     rebuildListening()
-  } else if (s.octaveIn !== prev.octaveIn ||
+  } else if (s.rangeMode !== prev.rangeMode ||
     (s.practiceAutoLeftHand !== prev.practiceAutoLeftHand && playerLedPractice(practice)) ||
     ((s.keyboardSize !== prev.keyboardSize || s.keyboardOctave !== prev.keyboardOctave) && rangeKey() !== lastRange)) {
     rebuildListening(true)
@@ -291,10 +296,7 @@ usePractice.subscribe((p, prev) => {
 // waits for a key it doesn't have. Octave in switched: the same.
 function listeningRange() {
   if(acoustic())return {low:21,high:108}
-  const visible = foldRange(useStore.getState())
-  if (visible) return { low: visible.min, high: visible.max }
-  const midi = useMidiSettings.getState()
-  return midi.devices.some(device => device.key === midi.activeDevice && device.connected) ? rangeOf(midi.activeDevice) : undefined
+  return practiceRange(useStore.getState())
 }
 function rangeKey(): string {
   const r = listeningRange()

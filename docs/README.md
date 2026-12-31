@@ -32,6 +32,44 @@ Open **☰** in Play or Practice. The choices depend on the screen and whether a
 
 To return to **Free Play** from Practice, switch to **Play** and select the bird icon. This closes the song and keeps it in your library.
 
+## Practise on a smaller keyboard
+
+Centre the controller's octave setting before measuring its lowest and highest keys. On the KeyStep 37 MK2 and MPK Mini MK2/MK3, press both octave buttons together to reset.
+
+Open **☰ → Practice Controls → Keyboard range** or find **Notes beyond your keyboard** in Settings.
+
+| Option | What to do |
+|---|---|
+| **Adapt to keyboard** | Play the highlighted keys. Praxiano moves individual notes by octaves to fit. |
+| **Skip unreachable notes** | Play only the notes within reach. The others do not count as misses. |
+| **Automatic accompaniment** | Play the notes you can reach. Praxiano plays the rest at their written pitches. |
+| **Automatic octave shift** (default) | Leave the controller centred. With Wait on or off, Praxiano shifts octaves and plays unreachable notes at their written pitches. |
+| **Guided octave shift** | In Wait, press the controller's octave buttons as prompted, then play the highlighted notes. **OCT +1** means one octave above centre. |
+
+Waterfall bars stay above the keys you’ll use. Dim bars belong to another octave position and brighten when it’s time to play them.
+
+**Next** previews the octave for the next cue. Finish the current notes before shifting. On the MPK Mini MK2/MK3 or KeyStep 37 MK2, **Reset → ▲ ×1** means press both octave buttons together, then press Octave Up once.
+
+With **Both hands**, both shift modes keep as many right-hand notes in reach as possible, then fit the left hand. Praxiano plays the remaining notes. With one hand selected, only that hand determines the octave. **Auto left** follows your right hand. During continuous play, **Automatic octave shift** follows the song tempo. **Guided octave shift** uses **Adapt to keyboard**. Your original MIDI file stays unchanged.
+
+## Check which hand plays a note
+
+Pause the song and open **☰ → Practice Controls → Hand assignment**. If the song cannot enter Practice, open **Settings → Practice → Fingering → Hand assignment → Review this song** to check the split or restore the original.
+
+- **Original** keeps the song’s hands and your edits.
+- **Smart** suggests fixes for unusually wide chords or more than five keys in one hand.
+- **Reanalyse** suggests a new split for the whole piece.
+
+Choose **Changes** for edited chords, **Warnings** for remaining playability issues, **Review** for both plus model disagreements, or **All notes** for the whole song. Use **Previous** and **Next** to move between them. **At playhead** shows the chord at or just after your current position. **Keep original here** excludes a chord from automatic changes.
+
+**Refresh suggestions** previews a new split using your current settings. Your saved split stays in place until you choose **Apply**.
+
+Compare **Hear left** and **Hear right**. Choose **L** or **R** to fix a note, or **Lock selection** to keep the whole chord. **Apply** saves the selected mode and your edits for this song. **Restore original** clears them.
+
+To check the hands yourself first, select **Original** and **Hide model answers**. Lock your choices and apply them. Show the answers again and open **Comparison with saved decisions** to see how often the model agreed with you.
+
+The MIDI file stays unchanged. With sync enabled, your saved choices follow the song to your other devices.
+
 ## Read your practice stats
 
 After you play a note, the top-left corner of the waterfall shows your accuracy, correct notes and current streak. For example, **90% · ✓ 18 · Streak 6** means you played 18 notes correctly, including six in a row. **Early**, **Late** and **Missed** appear briefly. With microphone input, you see a cue count.
@@ -46,7 +84,7 @@ Change your hand colours in **Settings → Appearance → Hand colours**. To cha
 
 If the notes move unevenly, try **Visual Settings → Graphics quality → Performance**. Choose **Minimal** to reduce effects further.
 
-For more room to play, use **Hide controls after**. Tap near the top of the waterfall to bring the controls back. On desktop, press **F11** for [fullscreen](SHORTCUTS.md#fullscreen).
+For more room to play, use **Hide controls after**. Tap near the top of the waterfall to bring the controls back. Android and macOS stay in fullscreen. On Windows and Linux, press **F11** for [fullscreen](SHORTCUTS.md#fullscreen).
 
 ## Quick fixes
 

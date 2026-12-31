@@ -1,3 +1,4 @@
+import { shiftedInput } from '../practice/rangePlan'
 import { isBlackKey } from '../utils/midiParser'
 import { holdKey, releaseKeys, playerKey } from '../piano/noteLifecycle'
 import { livePedal } from './livePedal'
@@ -181,12 +182,18 @@ function noteOn(key: string, note: number, raw: number, stamp: number, t0: numbe
       _notes.ignore(key, note); countEvent('duplicatesDropped'); return
     }
   }
+  const physical = note
+  // Touch and focus already address the displayed pitches. A release always
+  // belongs to its original Note On, even if another key changed the octave.
+  if (hardware || key === computerDevice) {
+    note = _notes.sounding(key, physical) ?? shiftedInput(physical, key === computerDevice)
+  }
   const vel = hardware ? shapeVelocity(raw, s) : raw
   soundOn(note, vel)
   const measuring = measuringInput()
   const soundSent = measuring ? performance.now() : 0
   if (measuring) recordNote(stamp, t0, soundSent, note, vel, key)
-  _notes.hold(key, note, hardware ? t0 : undefined)
+  _notes.hold(key, note, hardware ? t0 : undefined, physical)
   if (hardware) {
     _played.add(key)
     setActive(key)
@@ -197,7 +204,9 @@ function noteOn(key: string, note: number, raw: number, stamp: number, t0: numbe
 
 function noteOff(key: string, note: number, at = performance.now(), stamp?: number) {
   if (_notes.consumeIgnored(key, note) || !_notes.isHeld(key, note)) return
-  const ends = _notes.release(key, note)
+  const physical = note
+  note = _notes.sounding(key, physical)!
+  const ends = _notes.release(key, physical)
   if (ends) soundOff(note)
   playerKey({ note, vel: 0, on: false, at, device: key }, ends)
   if (ends && measuringInput()) releaseForFrame(at, isBlackKey(note), useStore.getState().showFrameStats, stamp)
@@ -321,7 +330,7 @@ function handleMessage(e: MIDIMessageEvent, portId: string) {
   }
   else if (type === 0xE0) pitchBend(d1, d2)
   else if (type === 0xD0) channelPressure(d1)
-  else if (type === 0xA0) polyPressure(d1, d2)
+  else if (type === 0xA0) polyPressure(_notes.sounding(key, d1) ?? d1, d2)
 }
 
 // ── Devices ──────────────────────────────────────────────────────────────────

@@ -227,6 +227,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     paths.add(song.path.toLowerCase())
   }
   const unpinned = new Set(await local('unpinned'))
+  const replacements = new Map<string, LocalSong>()
   const incoming = remoteSongs.filter(
     (r) =>
       !unpinned.has(r.id) &&
@@ -239,7 +240,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     conflicts.push(message)
     record(report, 'conflict', message)
   }
-  let uploaded = 0, downloaded = 0, applied = 0
+  let uploaded = 0, downloaded = 0, applied = 0, replaced = 0
   let matched = 0, bytes = 0, collisions = 0
   if (preview) {
     h.previewCounts?.(serverSnapshot(remote))
@@ -247,8 +248,11 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
       const other = byPath.get(song.path.toLowerCase())
       if (other?.data.digest === song.digest) matched++
       else {
+        const prior = bases.get('song:' + song.local)
+        const server = prior && remote.get('song:' + prior.id)
+        if (server && prior.digest === song.digest && prior.version !== server.version) continue
         bytes += song.size
-        if (other) collisions++
+        if (other && (!prior || prior.version !== other.version)) collisions++
       }
     }
     const selectedRemote = remoteSongs.filter(r => selected(r.data.path))
@@ -271,8 +275,6 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
         if (r.deleted || !['take','marks','checkpoint'].includes(r.kind)) continue
         const song = remote.get('song:' + r.data.song)
         if (!song || song.deleted) record(report, 'integrity', r.kind + ' · missing song ' + r.data.song)
-        else if (selected(song.data.path) && r.data.digest !== song.data.digest)
-          record(report, 'conflict', song.data.path + ' · ' + r.kind + ' belongs to an older revision')
       }
     }
   }
@@ -340,14 +342,40 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     const key = 'song:' + song.local
     const prior = bases.get(key)
     const other = prior ? remote.get('song:' + prior.id) : byPath.get(song.path.toLowerCase())
-    const data = { path: song.path, digest: song.digest }
+    const data = { path: song.path, digest: song.digest, ...(song.lesson ? { lesson: song.lesson } : {}) }
     if (other?.deleted) {
       conflict(song.path + ' · deleted on server')
       continue
     }
-    if (other && same(data, other.data)) {
+    // An acknowledged, unchanged local copy can follow a new server revision.
+    // Recheck the digest in the write transaction after fetching the blob.
+    if (other && prior?.version && prior.version !== other.version &&
+        prior.path === song.path && prior.digest === song.digest && other.data.digest !== song.digest) {
+      const destination = other.data.path
+      if (!selected(destination) || (destination !== song.path && paths.has(destination.toLowerCase()))) {
+        conflict(song.path + ' · destination unavailable')
+      } else if (skipMidi) record(report, deferred!, destination)
+      else if (h.busy(song.absolute)) conflict(song.path + ' · close the song to receive the update')
+      else {
+        replacements.set(other.id, song)
+        incoming.push(other)
+      }
+      continue
+    }
+    if (other && !prior && other.data.path === song.path && other.data.digest === song.digest &&
+        song.lesson && !other.data.lesson) {
+      base(key, { id: other.id, version: other.version, ...other.data })
       linked.set(other.id, song)
-      base(key, { id: other.id, version: other.version, ...data })
+      if (!skipMidi) await push('song', other.id, other.version, data, song.path,
+        version => base(key, { id: other.id, version, ...data }))
+      continue
+    }
+    if (other && other.data.path === song.path && other.data.digest === song.digest &&
+        (same(data, other.data) || other.data.lesson && (!prior || prior.version !== other.version))) {
+      if (!preview && other.data.lesson && !same(song.lesson, other.data.lesson))
+        await local('lesson', { path: song.absolute, digest: song.digest, lesson: other.data.lesson })
+      linked.set(other.id, song)
+      base(key, { id: other.id, version: other.version, ...other.data })
       continue
     }
     if (preview && other && (!prior || prior.version !== other.version)) {
@@ -375,6 +403,8 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
           other.data.path.split('/').join(song.absolute.includes('\\') ? '\\' : '/')
         h.libraryChanged?.()
         h.moved(song.absolute, to)
+        if (other.data.lesson && !same(song.lesson, other.data.lesson))
+          await local('lesson', { path: to, digest: song.digest, lesson: other.data.lesson })
         song.absolute = to
         song.path = other.data.path
         linked.set(other.id, song)
@@ -468,7 +498,22 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
       if (!/^[a-f0-9]{64}$/.test(digest)) throw Error('Invalid digest.')
       const bytes = await api('blobs/' + digest)
       if ((await hash(bytes)) !== digest) throw Error('Download verification failed.')
-      await local('import', { path, bytes: bytesToBase64(bytes) })
+      const old = replacements.get(r.id)
+      if (old && h.busy(old.absolute)) {
+        conflict(path + ' · close the song to receive the update')
+        continue
+      }
+      await local('import', { path, bytes: bytesToBase64(bytes), lesson: r.data.lesson,
+        previous: old && { from: old.absolute, digest: old.digest } })
+      if (old) {
+        replaced++
+        h.invalidate(old.absolute)
+        if (old.path !== path) {
+          const to = old.absolute.slice(0, -old.path.length) + path.split('/').join(old.absolute.includes('\\') ? '\\' : '/')
+          h.moved(old.absolute, to)
+          h.invalidate(to)
+        }
+      }
       h.libraryChanged?.()
       report.downloaded = ++downloaded
       report.checking = ''
@@ -539,6 +584,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     const ref = { song: id, digest: s.digest }
     const added = new Map<number, SessionRecord>()
     const existing = new Set<string>()
+    const priorDigests = new Set((takes.get(id) ?? []).map(r => r.data.digest).filter(d => d !== s.digest))
     const reset = remote.get('reset:' + id)
     if (reset) {
       conflict(s.path + ' · history reset requires review')
@@ -550,25 +596,32 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
         for (const [index, t] of (session.takes ?? []).entries()) {
           signal?.throwIfAborted()
           if (t.trial) continue
-          const { played, syncId, ...take } = t
+          const { played, syncId, revisionDigest, ...take } = t
           const data = { ...ref, session: session.id, notes: session.notes, take }
-          const key =
+          let key =
             syncId && (!remote.has('take:' + syncId) || remote.get('take:' + syncId)?.data.song === id)
               ? syncId
               : await hash(JSON.stringify([data, index]))
+          // Earlier clients hashed the revision into locally authored take IDs.
+          // Recover those IDs instead of uploading a second copy after replacement.
+          if (!syncId && !remote.has('take:' + key)) for (const digest of priorDigests) {
+            const candidate = await hash(JSON.stringify([{ ...data, digest }, index]))
+            if (remote.has('take:' + candidate)) { key = candidate; break }
+          }
           if (verify && existing.has(key)) record(report, 'duplicate', s.path + ' · repeated take ID')
           existing.add(key)
           const other = remote.get('take:' + key)
-          if (!other) await push('take', key, 0, data, s.path)
+          if (!other) await push('take', key, 0, revisionDigest ? { ...data, recordedDigest: revisionDigest } : data, s.path)
           else if (verify && !same(other.data.take, take)) conflict(s.path + ' · different take for the same ID')
         }
     }
     for (const r of takes.get(id) ?? []) {
-      if (existing.has(r.id) || r.data.digest !== s.digest) continue
+      if (existing.has(r.id)) continue
       if (preview) { record(report, 'receive', s.path + ' · take'); continue }
       const { session, notes, take } = r.data
       const group: SessionRecord = added.get(session) ?? { id: session, notes, takes: [] }
-      group.takes.push({ ...take, syncId: r.id })
+      const recorded = r.data.recordedDigest ?? r.data.digest
+      group.takes.push({ ...take, syncId: r.id, ...(recorded !== s.digest ? { revisionDigest: recorded } : {}) })
       added.set(session, group)
     }
     const patch: any = { path: s.absolute, digest: s.digest, sessions: [...added.values()] }
@@ -582,12 +635,33 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
             ? { ...ref, at: s.saved, progress: JSON.parse(s.progress) }
             : null
           : { ...ref, ...(await h.marks(s)) }
+      if (kind === "marks" && current && !current.hands && prev?.hands !== undefined) current.hands = null
       if (verify && prev && !other && same(prev, current)) {
         record(report, 'integrity', s.path + ' · missing server ' + kind)
         continue
       }
       if (other && other.data.digest !== s.digest) {
-        conflict(s.path + ' · old ' + kind)
+        // Old cue positions, note plans and tempo maps may refer to different notes.
+        if (kind === 'marks' && current) {
+          const portable = { ...current, favourite: other.data.favourite, tags: other.data.tags,
+            grade: other.data.grade ?? null, pair: other.data.pair ?? null }
+          if (!prev && !current.favourite && !current.tags.length && !current.pair && current.grade == null) {
+            if (!preview) await h.marks(s, portable, hasPath)
+            await push(kind, id, other.version, portable, s.path, () => base(key, portable))
+          } else if (same(prev, other.data) || same(portable, current)) {
+            await push(kind, id, other.version, current, s.path, () => base(key, current))
+          } else conflict(s.path + ' · library details changed on both devices')
+        } else if (current) await push(kind, id, other.version, current, s.path, () => base(key, current))
+        continue
+      }
+      if (other && prev && prev.digest !== s.digest && kind === 'marks' && current &&
+          prev.favourite === current.favourite && same(prev.tags,current.tags) &&
+          prev.grade === current.grade && prev.pair === current.pair) {
+        if (preview) record(report, 'receive', s.path + ' · library details')
+        else {
+          await h.marks(s, other.data, hasPath)
+          base(key, other.data)
+        }
         continue
       }
       if (other && same(current, other.data)) {
@@ -600,6 +674,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
           !current.favourite &&
           !current.tags.length &&
           !current.tempo &&
+          !current.hands &&
           !current.pair &&
           current.grade == null)
       if (other && !same(prev, other.data)) {
@@ -608,7 +683,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
           continue
         }
         const choice =
-          (!prev && blank) || same(prev, current)
+          ((!prev || prev.digest !== s.digest) && blank) || same(prev, current)
             ? 'remote'
             : preview ? undefined : await h.choose?.(s.path + ' · ' + kind, current, other.data)
         if (choice === 'remote') {
@@ -655,7 +730,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     uploaded +
     ' uploaded, ' +
     downloaded +
-    ' downloaded, ' +
+    ' downloaded' + (replaced ? ' (' + replaced + ' updated)' : '') + ', ' +
     applied +
     ' progress updates.' +
     (conflicts.length ? ' Review ' + conflicts.length + ': ' + conflicts.slice(0, 4).join(', ') : '')

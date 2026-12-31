@@ -1,5 +1,5 @@
 interface DeviceNotes {
-  held: Set<number>
+  held: Map<number, number>
   accepted: Map<number, number>
   ignored: Map<number, number>
 }
@@ -12,7 +12,7 @@ export class MidiInputNotes {
   private device(key: string): DeviceNotes {
     let notes = this.devices.get(key)
     if (!notes) {
-      notes = { held: new Set(), accepted: new Map(), ignored: new Map() }
+      notes = { held: new Map(), accepted: new Map(), ignored: new Map() }
       this.devices.set(key, notes)
     }
     return notes
@@ -20,6 +20,7 @@ export class MidiInputNotes {
 
   keys(): IterableIterator<string> { return this.devices.keys() }
   isHeld(key: string, note: number): boolean { return this.devices.get(key)?.held.has(note) ?? false }
+  sounding(key: string, physical: number): number | undefined { return this.devices.get(key)?.held.get(physical) }
   lastOn(key: string, note: number): number | undefined { return this.devices.get(key)?.accepted.get(note) }
 
   ignore(key: string, note: number): void {
@@ -36,17 +37,19 @@ export class MidiInputNotes {
     return true
   }
 
-  hold(key: string, note: number, at?: number): void {
+  hold(key: string, note: number, at?: number, physical = note): void {
     const device = this.device(key)
-    if (at !== undefined) device.accepted.set(note, at)
-    if (device.held.has(note)) return
-    device.held.add(note)
+    if (at !== undefined) device.accepted.set(physical, at)
+    if (device.held.has(physical)) return
+    device.held.set(physical, note)
     this.owners.set(note, (this.owners.get(note) ?? 0) + 1)
   }
 
   /** True only when this input released the pitch and was its last owner. */
-  release(key: string, note: number): boolean {
-    if (!this.devices.get(key)?.held.delete(note)) return false
+  release(key: string, physical: number): boolean {
+    const note = this.sounding(key, physical)
+    if (note === undefined) return false
+    this.devices.get(key)!.held.delete(physical)
     const left = (this.owners.get(note) ?? 1) - 1
     if (left > 0) {
       this.owners.set(note, left)
@@ -66,7 +69,7 @@ export class MidiInputNotes {
     const notes = this.devices.get(key)
     if (!notes) return []
     const released: number[] = []
-    for (const note of notes.held) if (this.release(key, note)) released.push(note)
+    for (const [physical, note] of notes.held) if (this.release(key, physical)) released.push(note)
     this.devices.delete(key)
     return released
   }

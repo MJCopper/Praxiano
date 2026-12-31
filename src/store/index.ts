@@ -1,3 +1,5 @@
+import { applyPlan, validPlan, type HandPlans } from '../practice/handPlan'
+import { rangeModes, type RangeMode } from '../practice/rangePlan'
 import { graphicsModes, type GraphicsMode } from '../utils/graphicsQuality'
 import { clampPlaybarDistance } from '../utils/rollGeometry'
 import { moveLessons } from './lessonIndex'
@@ -212,6 +214,7 @@ interface PraxianoStore {
   setLessonArranger: (patch: Partial<LessonArrangerUi>) => void
   // Places whose hands you've said are right, per song (songKey → each place's
   // start in ms): kept, so "4 of 15" is still there tomorrow (7. 12.)
+  handPlans: HandPlans
   handsHeard: Record<string, number[]>
   setHandsHeard: (key: string, starts: number[]) => void
   // Lessons Praxiano arranged whose one-time notice (check the hands, how to fix
@@ -579,8 +582,8 @@ interface PraxianoStore {
   setFingerHints: (v: boolean) => void
   handsApart: boolean                      // practice mode: where the hands meet, notes moved an octave apart while practising (practice/handsApart.ts); the song never changes
   setHandsApart: (v: boolean) => void
-  octaveIn: boolean                        // practice mode: notes of your part beyond your keyboard's keys are asked for an octave in, where your keys reach (practice/listen.ts); off: not waited for
-  setOctaveIn: (v: boolean) => void
+  rangeMode: RangeMode
+  setRangeMode: (mode: RangeMode) => void
   /** the same song with other notes (Hands apart): tracks, mix, place, loop and tempo all stay */
   swapSongNotes: (midi: ParsedMidi) => void
   handSize: 'small' | 'medium' | 'large'   // for suggested fingering: how far the hand reaches
@@ -762,6 +765,7 @@ export const useStore = create<PraxianoStore>((set, get) => ({
     const key = raw ? computeSongKey(raw) : null
     const corr = key ? get().tempoCorrections[key] : undefined
     midi = prepareSong(midi, { skip: get().skipEmptyBars, keepCountIn: get().keepDrumCountIn, correction: corr ?? null })
+    if (key && get().handPlans[key]) midi = applyPlan(midi, get().handPlans[key])
     if (corr) midi = applyTempoCorrection(midi, correctionToSong(corr, midi._leadSec ?? 0))
     // ── Apply PRAXIANO_TRACK_NAME / PRAXIANO_TRACK_COLOR overrides from header meta ──
     const praxianoNames = (midi as any)._praxianoTrackNames as Record<number, string> | undefined
@@ -971,6 +975,7 @@ export const useStore = create<PraxianoStore>((set, get) => ({
   setMidiEditorOpen: (midiEditorOpen) => set(s => ({ midiEditorOpen, ...(midiEditorOpen ? {} : { lessonArranger: { ...s.lessonArranger, open: false, folded: false, listening: false, flow: s.lessonArranger.back ? s.lessonArranger.flow : null } }) })),
   lessonArranger: { open: false, from: 'editor', back: false, folded: false, listening: false, flow: null },
   setLessonArranger: (patch) => set(s => ({ lessonArranger: { ...s.lessonArranger, ...patch } })),
+  handPlans: {},
   handsHeard: {},
   setHandsHeard: (key, starts) => set(s => {
     const next = { ...s.handsHeard }
@@ -1372,8 +1377,8 @@ export const useStore = create<PraxianoStore>((set, get) => ({
   setFingerHints: (fingerHints) => set({ fingerHints }),
   handsApart: false,
   setHandsApart: (handsApart) => set({ handsApart }),
-  octaveIn: false,
-  setOctaveIn: (octaveIn) => set({ octaveIn }),
+  rangeMode: 'auto',
+  setRangeMode: rangeMode => set({ rangeMode }),
   swapSongNotes: (next) => {
     // the song's stored beat correction, as setMidi applies it (the song is already prepared)
     const raw = next._origRaw ?? next._raw
@@ -1628,7 +1633,8 @@ async function restoreLibraryPrefs() {
     if (typeof prefs.practiceFingering === 'boolean') store.setPracticeFingering(prefs.practiceFingering)
     if (typeof prefs.fingerHints === 'boolean') store.setFingerHints(prefs.fingerHints)
     if (typeof prefs.handsApart === 'boolean') store.setHandsApart(prefs.handsApart)
-    if (typeof prefs.octaveIn === 'boolean') store.setOctaveIn(prefs.octaveIn)
+    const rangeMode = rangeModes.find(mode => mode === prefs.rangeMode)
+    if (rangeMode || prefs.octaveIn === true) store.setRangeMode(rangeMode ?? 'fold')
     if (prefs.handSize === 'small' || prefs.handSize === 'medium' || prefs.handSize === 'large') store.setHandSize(prefs.handSize)
     if (prefs.footerChord === 'toPlay' || prefs.footerChord === 'youPlay') store.setFooterChord(prefs.footerChord)
     if (prefs.toPlayShows === 'chords' || prefs.toPlayShows === 'notes') store.setToPlayShows(prefs.toPlayShows)
@@ -1647,9 +1653,10 @@ async function restoreLibraryPrefs() {
       const dismissed = Object.fromEntries(Object.keys(obj(prefs.tempoWarningDismissed)).map(k => [k, true as const]))
       const cache = Object.fromEntries(Object.entries(obj(prefs.tempoTrustCache)).filter(([, v]) => v && typeof v.flagged === 'boolean' && typeof v.v === 'number'))
       const index = Object.fromEntries(Object.entries(obj(prefs.libraryTrustIndex)).filter(([, v]) => v && typeof v.songKey === 'string' && typeof v.size === 'number' && typeof v.mtime === 'number'))
+      const handPlans = Object.fromEntries(Object.entries(obj(prefs.handPlans)).filter(([,v]) => validPlan(v))) as HandPlans
       const heard = Object.fromEntries(Object.entries(obj(prefs.handsHeard)).filter(([, v]) => Array.isArray(v) && v.every(x => typeof x === 'number')))
       const noticeSeen = Array.isArray(prefs.lessonNoticeSeen) ? prefs.lessonNoticeSeen.filter((x: unknown): x is string => typeof x === 'string') : []
-      useStore.setState({ tempoWarningDismissed: dismissed, tempoTrustCache: cache, libraryTrustIndex: index, handsHeard: heard, lessonNoticeSeen: noticeSeen })
+      useStore.setState({ tempoWarningDismissed: dismissed, tempoTrustCache: cache, libraryTrustIndex: index, handPlans, handsHeard: heard, lessonNoticeSeen: noticeSeen })
     }
     if (typeof prefs.noteEditorToolbarX === 'number' && typeof prefs.noteEditorToolbarY === 'number') store.setNoteEditorToolbarPos(prefs.noteEditorToolbarX, prefs.noteEditorToolbarY)
     for (const which of ['chord', 'scale'] as const) {
@@ -1887,7 +1894,7 @@ let _prevPracticePlaybar: boolean | null = null
 let _prevPracticeFingering: boolean | null = null
 let _prevFingerHints: boolean | null = null
 let _prevHandsApart: boolean | null = null
-let _prevOctaveIn: boolean | null = null
+let _prevRangeMode: RangeMode | null = null
 let _prevHandSize: string | null = null
 let _prevToPlayShows: string | null = null
 let _prevFooterChord: string | null = null
@@ -1896,6 +1903,7 @@ let _prevTapTempoPadEnabled: boolean | null = null
 let _prevTapTempoMode: string | null = null
 let _prevTempoWarningsEnabled: boolean | null = null
 let _prevTempoWarningDismissed: object | null = null
+let _prevHandPlans: object | null = null
 let _prevHandsHeard: object | null = null
 let _prevLessonNoticeSeen: string[] | null = null
 let _prevMetronomeVolume: number | null = null
@@ -1986,7 +1994,7 @@ const _unsubPrefs = useStore.subscribe((state) => {
     _prevPracticeFingering = state.practiceFingering
     _prevFingerHints = state.fingerHints
     _prevHandsApart = state.handsApart
-    _prevOctaveIn = state.octaveIn
+    _prevRangeMode = state.rangeMode
     _prevHandSize = state.handSize
     _prevToPlayShows = state.toPlayShows
     _prevFooterChord = state.footerChord
@@ -1995,6 +2003,7 @@ const _unsubPrefs = useStore.subscribe((state) => {
     _prevTapTempoMode = state.tapTempoMode
     _prevTempoWarningsEnabled = state.tempoWarningsEnabled
     _prevTempoWarningDismissed = state.tempoWarningDismissed
+    _prevHandPlans = state.handPlans
     _prevHandsHeard = state.handsHeard
     _prevLessonNoticeSeen = state.lessonNoticeSeen
     _prevMetronomeVolume = state.metronomeVolume
@@ -2088,7 +2097,7 @@ const _unsubPrefs = useStore.subscribe((state) => {
     state.practiceFingering !== _prevPracticeFingering ||
     state.fingerHints !== _prevFingerHints ||
     state.handsApart !== _prevHandsApart ||
-    state.octaveIn !== _prevOctaveIn ||
+    state.rangeMode !== _prevRangeMode ||
     state.handSize !== _prevHandSize ||
     state.toPlayShows !== _prevToPlayShows ||
     state.footerChord !== _prevFooterChord ||
@@ -2097,6 +2106,7 @@ const _unsubPrefs = useStore.subscribe((state) => {
     state.tapTempoMode !== _prevTapTempoMode ||
     state.tempoWarningsEnabled !== _prevTempoWarningsEnabled ||
     state.tempoWarningDismissed !== _prevTempoWarningDismissed ||
+    state.handPlans !== _prevHandPlans ||
     state.handsHeard !== _prevHandsHeard ||
     state.lessonNoticeSeen !== _prevLessonNoticeSeen ||
     state.metronomeVolume !== _prevMetronomeVolume ||
@@ -2182,7 +2192,7 @@ const _unsubPrefs = useStore.subscribe((state) => {
     _prevPracticeFingering = state.practiceFingering
     _prevFingerHints = state.fingerHints
     _prevHandsApart = state.handsApart
-    _prevOctaveIn = state.octaveIn
+    _prevRangeMode = state.rangeMode
     _prevHandSize = state.handSize
     _prevToPlayShows = state.toPlayShows
     _prevFooterChord = state.footerChord
@@ -2191,6 +2201,7 @@ const _unsubPrefs = useStore.subscribe((state) => {
     _prevTapTempoMode = state.tapTempoMode
     _prevTempoWarningsEnabled = state.tempoWarningsEnabled
     _prevTempoWarningDismissed = state.tempoWarningDismissed
+    _prevHandPlans = state.handPlans
     _prevHandsHeard = state.handsHeard
     _prevLessonNoticeSeen = state.lessonNoticeSeen
     _prevMetronomeVolume = state.metronomeVolume
@@ -2283,7 +2294,7 @@ const _unsubPrefs = useStore.subscribe((state) => {
       practiceFingering: state.practiceFingering,
       fingerHints: state.fingerHints,
       handsApart: state.handsApart,
-      octaveIn: state.octaveIn,
+      rangeMode: state.rangeMode, octaveIn: false,
       handSize: state.handSize,
       toPlayShows: state.toPlayShows,
       footerChord: state.footerChord,
@@ -2292,6 +2303,7 @@ const _unsubPrefs = useStore.subscribe((state) => {
       tapTempoMode: state.tapTempoMode,
       tempoWarningsEnabled: state.tempoWarningsEnabled,
       tempoWarningDismissed: state.tempoWarningDismissed,
+      handPlans: state.handPlans,
       handsHeard: state.handsHeard,
       lessonNoticeSeen: state.lessonNoticeSeen,
       metronomeVolume: state.metronomeVolume,

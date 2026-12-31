@@ -1,3 +1,4 @@
+import { invalidateSyncedHistory } from '../../practice/history'
 import { useLessonFilter } from '../Practice/LessonFilter'
 import LessonVersions from '../Practice/LessonVersions'
 import ResumeLesson from '../Practice/ResumeLesson'
@@ -698,8 +699,11 @@ const LibraryPanel = memo(function LibraryPanel({ hidden = false }: { hidden?: b
       setLoading(true)
       const result = await window.electronAPI.openFolder()
       if (!result) { setLoading(false); return }
-      const files = await window.electronAPI.scanMidiFolder(result)
-      setLibraryFolderAndFiles(result, files)
+      const root = typeof result === 'string' ? result : result.root
+      if (typeof result !== 'string' && result.moves.length) useStore.getState().remapLibraryPaths(result.moves)
+      if (typeof result !== 'string') result.updated.forEach(invalidateSyncedHistory)
+      const files = await window.electronAPI.scanMidiFolder(root)
+      setLibraryFolderAndFiles(root, files)
       setLoading(false)
     } catch (err) {
       console.error('Failed to scan folder:', err)

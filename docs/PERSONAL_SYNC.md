@@ -18,6 +18,12 @@ You can practise offline. When you’re back online, pause playback and keep Pra
 
 **Progress only** updates songs that are already on both devices. Your keyboard and sound settings, PDFs and note replay recordings stay on each device.
 
+## Update a song on all devices
+
+Update Praxiano on each device and sync them before replacing songs. [Import the revised lessons](LIBRARY_TRAINING.md#update-your-lessons) on one device and choose **Sync now**. On the other devices, close the song, turn off **Progress only** and choose **Sync now**. An unchanged copy will update in place.
+
+If two devices edited the same MIDI independently, check **Preview**. Praxiano keeps a separate copy marked **local** when it can safely save both. Compare the two versions before deleting either one.
+
 ## If something is missing
 
 - Open **Preview → Pending changes** to see what’s waiting to transfer. On Android, check whether downloads are waiting for Wi-Fi.

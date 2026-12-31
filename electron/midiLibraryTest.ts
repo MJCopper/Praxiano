@@ -41,6 +41,44 @@ export async function runMidiLibraryTest() {
     assert.equal(imported, join(source, 'outside.mid'))
     await rm(external)
     assert.deepEqual(lib.read(imported), bytes)
+    const lessons = join(root, 'Lessons')
+    await mkdir(lessons)
+    const first = 'Study - Easy.mid', second = 'Study - Hard.mid'
+    await writeFile(join(lessons, first), bytes)
+    await lib.importFolder(lessons, false, async summary => {
+      assert.equal(summary.added, 1)
+      return 'update'
+    })
+    const original = join(source,'Lessons',first), updated = join(source,'Lessons',second)
+    store.save(original, history)
+    await rm(join(lessons, first))
+    await writeFile(join(lessons, second), other)
+    await lib.importFolder(lessons, false, async summary => {
+      assert.equal(summary.renamed, 1)
+      return 'skip'
+    })
+    assert.deepEqual(lib.read(original), bytes)
+    await lib.importFolder(lessons, false, async () => 'update')
+    assert.equal(lib.info(original), undefined)
+    assert.deepEqual(lib.read(updated), other)
+    assert.deepEqual(store.load(updated), history)
+    await writeFile(join(lessons, second), bytes)
+    await lib.importFolder(lessons, false, async () => 'cancel')
+    assert.deepEqual(lib.read(updated), other)
+    await lib.importFolder(lessons, false, async () => 'update')
+    assert.deepEqual(lib.read(updated), bytes)
+    assert.deepEqual(store.load(updated), history)
+    await writeFile(join(lessons, second), 'invalid MIDI')
+    const invalid = await lib.importFolder(lessons, false, async () => 'update')
+    assert.equal(invalid.failed, 1)
+    assert.deepEqual(lib.read(updated), bytes)
+    await writeFile(join(lessons, second), other)
+    await lib.importFolder(lessons, false, async () => 'both')
+    assert.deepEqual(lib.read(updated), bytes)
+    const extra = join(source, 'Lessons', 'Study - Hard (2).mid')
+    assert.deepEqual(lib.read(extra), other)
+    lib.remove(extra)
+    lib.remove(updated)
     const copy = lib.write(join(source, 'copy.mid'), bytes)
     const inspect = new DatabaseSync(join(data, 'history.sqlite'), { readOnly: true })
     try {
@@ -106,6 +144,12 @@ export async function runMidiLibraryTest() {
     assert.equal(await mobile.read(dest), large)
     assert.equal(await mobile.read(path), null)
     assert.equal(db.prepare('SELECT count(*) AS n FROM midi_blobs').get()?.n, 1)
+    const previous = { from: dest, digest: String((await mobile.info(dest))!.digest) }
+    await mobile.save(path, bytes.toString('base64'), 1, { previous })
+    assert.equal(await mobile.read(dest), null)
+    assert.equal(await mobile.read(path), bytes.toString('base64'))
+    await assert.rejects(mobile.save(path, large, 1, { previous }), /exists/)
+    assert.equal(db.prepare('SELECT count(*) AS n FROM midi_revisions').get()?.n, 1)
   } finally { db.close() }
   return 0
 }

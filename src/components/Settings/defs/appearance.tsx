@@ -1,4 +1,4 @@
-import { changeFullscreen, fullscreenDelays, useFullscreen } from '../../Workspace/fullscreen'
+import { fullscreenLocked, changeFullscreen, fullscreenDelays, useFullscreen } from '../../Workspace/fullscreen'
 import { usePracticing } from '../../../piano/usePianoTransport'
 import { Maximize2, Palette, ZoomIn, RotateCcw, Sparkles, MessageSquare, Hand, Signpost, Shrink } from 'lucide-react'
 import { useStore } from '../../../store'
@@ -167,9 +167,9 @@ function FullscreenOptions() {
     <label className="visual-toggle">{t`Show musical information in fullscreen`}
       <Switch label={t`Show musical information in fullscreen`} value={options.info} onChange={info => changeFullscreen({ info })} />
     </label>
-    <label className="visual-toggle">{t`Start in fullscreen`}
+    {!fullscreenLocked() && <label className="visual-toggle">{t`Start in fullscreen`}
       <Switch label={t`Start in fullscreen`} value={options.startup} onChange={startup => changeFullscreen({ startup })} />
-    </label>
+    </label>}
   </div>
 }
 

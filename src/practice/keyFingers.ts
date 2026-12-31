@@ -1,5 +1,5 @@
 import { GuideWindow } from './guideWindow'
-import { foldRange, foldIntoRange } from '../utils/keyView'
+import { displayFoldRange, foldIntoRange } from '../utils/keyView'
 import { create } from 'zustand'
 import { useStore } from '../store'
 import { usePractice, practisedHand } from './practiceMode'
@@ -62,7 +62,7 @@ function refresh() {
       const c = song()
       const shift = s.detectedKey?.transpose ?? 0
       const t = s.currentTime
-      const range = foldRange(s)
+      const range = displayFoldRange(s)
       const hand = practisedHand()   // practising one hand: only its fingers (the other plays along)
       for (const i of c.window.at(t)) {
         const n = c.notes[i]
@@ -94,7 +94,7 @@ useStore.subscribe((s, prev) => {
   const crossed = s.currentTime !== prev.currentTime && !useWaiting.getState().holding &&
     (s.currentTime < prev.currentTime || s.currentTime >= nextChange)
   if (crossed || s.midi !== prev.midi || s.tracks !== prev.tracks || s.detectedKey !== prev.detectedKey ||
-      s.keyboardSize !== prev.keyboardSize || s.keyboardOctave !== prev.keyboardOctave ||
+      s.rangeMode !== prev.rangeMode || s.keyboardSize !== prev.keyboardSize || s.keyboardOctave !== prev.keyboardOctave ||
       s.practiceAutoLeftHand !== prev.practiceAutoLeftHand || s.keyView !== prev.keyView ||
       s.practiceFingering !== prev.practiceFingering) update()
 })

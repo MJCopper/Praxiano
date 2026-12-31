@@ -1,3 +1,4 @@
+import { readManifest, manifestEntry, planImports, revision, type ChooseImport, type Planned, type Policy } from '../../practice/songImport'
 import { checkedSheet, maxSheetBytes, siblingPdf } from '../../practice/sheets'
 import { prefKeys } from '../../practice/librarySql'
 import { clientPref, setClientPref } from '../../utils/clientPrefs'
@@ -11,12 +12,12 @@ import { Directory, Filesystem } from '@capacitor/filesystem'
 import type { LibraryFile, MidiFileResult } from '../../types'
 import { basename, dirname, extname, join } from './path'
 
-type AndroidImportResult = { paths: string[]; imported: number; existing: number; failed: number; skipped: number }
+type AndroidImportResult = { manifest?: string; paths: string[]; imported: number; existing: number; failed: number; skipped: number }
 
-export async function importAndroidLibrary(folder: boolean) {
+export async function importAndroidLibrary(folder: boolean, choose: ChooseImport) {
   const report = await withAndroidSystemBars(() => folder ? files.importFolder() : files.importFiles({ multiple: true }))
-  const saved = await collectImports(report.paths)
-  return { ...report, paths: saved.paths, existing: saved.existing, imported: saved.paths.length - saved.existing, failed: report.failed + saved.failed }
+  const saved = await collectImports(report.paths, false, false, choose, report.manifest)
+  return { ...report, moves: saved.moves, skipped: report.skipped + saved.skipped, paths: saved.paths, existing: saved.existing, imported: saved.paths.length - saved.existing, failed: report.failed + saved.failed }
 }
 
 const library = '/Library'
@@ -48,9 +49,26 @@ function stagingOptions(path: string, legacy: boolean) {
   if (ios && !legacy) options.path = 'MidiInbox' + path.slice(library.length)
   return options
 }
-function collectImports(paths: string[], recovering = false, legacy = false) {
+function collectImports(paths: string[], recovering = false, legacy = false, choose?: ChooseImport, manifest?: string) {
   const result = imports.then(async () => {
-    const saved = { paths: [] as string[], existing: 0, failed: 0 }
+    const saved = { paths: [] as string[], existing: 0, failed: 0, skipped: 0, moves: [] as {oldPath:string; newPath:string}[] }
+    const plans = new Map<string, Planned>()
+    let policy: Policy = 'both'
+    if (choose && paths.length) {
+      const lessons = readManifest(manifest)
+      const candidates = []
+      for (const path of paths) {
+        const { data } = await Filesystem.readFile(stagingOptions(path, false))
+        if (typeof data !== 'string') throw Error('Invalid staged file')
+        const hash = await crypto.subtle.digest('SHA-256', base64ToBytes(data))
+        const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,'0')).join('')
+        const lesson = manifestEntry(lessons.get(path.split('/').slice(3).join('/')), digest)
+        candidates.push({ path, digest, lesson })
+      }
+      const result = planImports(candidates, await practice.importInventory())
+      for (const plan of result.plans) plans.set(plan.path, plan)
+      policy = await choose(result.summary)
+    }
     for (const path of paths) {
       try {
         const options = stagingOptions(path, legacy)
@@ -60,10 +78,29 @@ function collectImports(paths: string[], recovering = false, legacy = false) {
           saved.existing++
           continue
         }
+        const plan = plans.get(path)
+        const previous = plan?.match
+        if (policy === 'cancel' || (policy === 'skip' && previous)) {
+          await Filesystem.deleteFile(options)
+          saved.skipped++
+          continue
+        }
+        if (plan && previous?.from === path && previous.digest === plan.digest &&
+            (await practice.songInfo(path))?.digest === plan.digest) {
+          if (plan.lesson && JSON.stringify(previous.lesson) !== JSON.stringify(plan.lesson))
+            await practice.sync('lesson', { path, digest: plan.digest, lesson: revision(plan) })
+          saved.paths.push(path)
+          saved.existing++
+          await Filesystem.deleteFile(options).catch(console.error)
+          continue
+        }
         const info = await Filesystem.stat(options)
         const { data } = await Filesystem.readFile(options)
         if (typeof data !== 'string') throw Error('Invalid staged file')
-        const entry = await practice.importSong(path, data, info.mtime)
+        const update = plan && (!previous || policy === 'update')
+          ? { previous, lesson: revision(plan), digest: plan.digest } : undefined
+        const entry = await practice.importSong(path, data, info.mtime, update)
+        if (update && previous && previous.from !== path) saved.moves.push({ oldPath: previous.from, newPath: path })
         if (await practice.readSong(entry.path) !== data) throw Error('MIDI verification failed')
         if (recovering && !legacy && entry.path !== path) recovered.set(path, entry.path)
         saved.paths.push(entry.path)
@@ -171,6 +208,7 @@ export async function installAndroidBridge() {
   })
   const vault=registerPlugin<{wifi():Promise<{connected:boolean}>;credential(input:{value?:string;clear?:boolean}):Promise<{value?:string}>}>('PraxianoPracticeDb')
   window.electronAPI = {
+    fullscreenLocked: !ios,
     async syncLocal(action,input){
       if(action==='wifi')return ios?(navigator as any).connection?.type==='wifi':(await vault.wifi()).connected
       if(action==='credential') return (await vault.credential({value:input})).value
@@ -179,7 +217,7 @@ export async function installAndroidBridge() {
       if(action==='import'||action==='rename'){
         const path=library+'/'+(action==='import'?input.path:input.to)
         fileOptions(path)
-        if(action==='import')return practice.importSong(path,input.bytes)
+        if(action==='import')return practice.importSong(path,input.bytes,undefined,{previous:input.previous,lesson:input.lesson})
         return move(input.path,path)
       }
       const result=await practice.sync(action,input)
@@ -329,8 +367,7 @@ export async function installAndroidBridge() {
     async i18nRefresh() { return { stats: null, remote: null, fetchedAt: null, offline: true } },
     async i18nDownload() { return 'failed' },
     i18nRememberReady: unsupported, i18nDev: unsupported,
-    async setFullScreen(value) {
-      if (value) useAndroidWindow.setState({ panel: null })
+    async setFullScreen() {
       await syncAndroidBars()
     },
     onSaveBeforeClose(listener) { updateCloseListener = listener },

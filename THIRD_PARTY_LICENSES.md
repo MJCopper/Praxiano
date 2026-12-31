@@ -1,5 +1,15 @@
 # Credits and third-party licences
 
+## Praxiano
+
+Praxiano contributors developed the v3 neural network and the hand-assignment
+logic that combines it with movement, reach and fingering checks. The network
+was trained on local piano lessons. Earlier tools helped prepare the hand
+labels. Praxiano runs v3 locally and includes no previous hand-model weights.
+
+Praxiano builds on the projects below. Their original code and the third-party
+components retain their respective credits and licences.
+
 ## Orfeo
 
 Praxiano is based on [Orfeo](https://github.com/Squarebow/Orfeo), the piano learning and MIDI visualisation app by SquareBow.
@@ -365,30 +375,6 @@ fixture credits are in `src/testFixtures/Demo/CREDITS.txt`.
 | `Mozart - Rondo Alla Turca.mid` | [Sonate Opus KV 331 - Rondo Alla Turca](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=108), W. A. Mozart | Rune Zedeler and Chris Sawer | Public Domain |
 | `Scott Joplin - The Entertainer.mid` | [The Entertainer](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=263), Scott Joplin | Chris Sawer | Public Domain |
 | `Vivaldi - Summer (Presto).mid` | [Estate / Summer, Op. 8, No. 2](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=336), third movement, Antonio Vivaldi | Anonymous | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
-
----
-
-## Hand reader training data
-
-Praxiano's hand reader (the small neural network that works out which hand plays each
-note) was trained on piano scores from **PDMX**, and its learned weights ship inside
-the app in `src/utils/handModelWeights.ts`. No scores from the dataset ship with Praxiano.
-
-- **Dataset:** [PDMX: A Large-Scale Public Domain MusicXML Dataset for Symbolic Music Processing](https://doi.org/10.5281/zenodo.15571083),
-  Phillip Long, Zachary Novack, Taylor Berg-Kirkpatrick and Julian McAuley
-  (ICASSP 2025, [arXiv:2409.10831](https://arxiv.org/abs/2409.10831)). Collaborators' paper:
-  [Generating Symbolic Music from Natural Language Prompts using an LLM-Enhanced Dataset](https://arxiv.org/abs/2410.02084).
-- **License:** [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-- **What was used:** only the solo-piano scores marked public domain or CC0, leaving out
-  every score whose license information conflicts. Thanks to everyone who shared them
-  on MuseScore.
-
-The hand reader was also tested, never trained, against the
-[PIG piano fingering dataset](http://beam.kisarazu.ac.jp/research/PianoFingeringDataset/)
-by Eita Nakamura, Yasuyuki Saito and Kazuyoshi Yoshii
-([Statistical Learning and Estimation of Piano Fingering](https://arxiv.org/abs/1904.10237)),
-used with the authors' permission. Nothing from PIG ships with Praxiano; it is credited here
-with thanks.
 
 ---
 

@@ -31,6 +31,13 @@ export function runWaterfallBarsTest() {
     assert.equal(sprite[9], 2)
     assert.equal(instance[8], 2)
   }
+  gpu.setAccompaniment(true,8,true,.26)
+  gpu.setAccompaniment(true,8,false,.26)
+  assert.deepEqual(calls.splice(0), [[true,8,true,2,.72],[true,8,false,0,.26]])
+  gpu.setAccompaniment(false,16,true,.315,1)
+  gpu.setAccompaniment(false,16,false,.315,1)
+  assert.deepEqual(calls.splice(0), [[false,16,true,2,1],[false,16,false,0,.315]],
+    'an in-range Auto Left note glows at full brightness and returns to its resting opacity')
   gpu.release(true, 8, 3)
   gpu.setSounding(true, 8, false)
   assert.deepEqual(calls.splice(0), [[true, 8, 3, true], [true, 8, false, 2]])

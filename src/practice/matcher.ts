@@ -12,6 +12,7 @@ import { eventCursor } from '../audio/eventCursor'
 export type Hand = 'L' | 'R'
 
 export interface Expected {
+  octave?: number
   midi: number          // as you should play it (the key change already added)
   time: number          // in the song, seconds
   hand: Hand
@@ -220,6 +221,12 @@ export class StepWaiter {
     })
   }
   pendingStep(): readonly number[] { return this.steps[this.cur]?.idx ?? [] }
+  // Preview without consuming a step, waiting on accompaniment, or crossing a loop end.
+  followingOctave(end: number): number | undefined {
+    for (let i = this.cur + 1; i < this.steps.length && this.steps[i].time < end; i++) {
+      if (!this.done(i)) return this.m.expected[this.steps[i].idx[0]].octave
+    }
+  }
   private done(k: number) { return this.steps[k].idx.every(i => this.m.isDone(i)) }
   /** Playing from `time`: the next step is the first at or after it */
   reset(time: number): void {

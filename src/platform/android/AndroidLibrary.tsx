@@ -1,3 +1,5 @@
+import { invalidateSyncedHistory } from '../../practice/history'
+import { summaryText, type Policy, type Summary } from '../../practice/songImport'
 import { useLessonFilter } from '../../components/Practice/LessonFilter'
 import LessonVersions from '../../components/Practice/LessonVersions'
 import ResumeLesson from '../../components/Practice/ResumeLesson'
@@ -168,6 +170,10 @@ function AndroidLibrary() {
     for (const entry of index.entries) if (entry.searchName.includes(searching) && lesson.matches(entry.file)) matches.push(entry.file)
     return matches
   }, [index, parent, searching, lesson.matches, lesson.active])
+  const [decision, setDecision] = useState<{ summary: Summary; resolve: (p: Policy) => void }>()
+  useLayoutEffect(() => {
+    if (decision && !index) decision.resolve('cancel')
+  }, [decision, index])
   if (!index) return null
   const subfolders = searching || lesson.active ? [] : index.folders.get(parent) ?? []
 
@@ -181,7 +187,11 @@ function AndroidLibrary() {
     void action().catch(err => setError(err instanceof Error ? err.message : String(err))).finally(() => setBusy(false))
   }
   const importSongs = (directory: boolean) => run(async () => {
-    const result = await importAndroidLibrary(directory)
+    const result = await importAndroidLibrary(directory, summary => new Promise(resolve => {
+      setDecision({ summary, resolve: policy => { setDecision(undefined); resolve(policy) } })
+    }))
+    if (result.moves.length) useStore.getState().remapLibraryPaths(result.moves)
+    result.paths.forEach(invalidateSyncedHistory)
     if (result.paths.length) await refresh()
     if (result.imported || result.existing || result.failed || result.skipped) {
       setNotice(t`Imported: ${result.imported}. Already in Library: ${result.existing}. Failed: ${result.failed}. Skipped: ${result.skipped}.`)
@@ -269,6 +279,22 @@ function AndroidLibrary() {
   )
   return (
     <section className="android-library" aria-label={t`Song library`} aria-busy={busy}>
+      {decision && <dialog ref={node => { if (node && !node.open) node.showModal() }}
+        style={{ background: '#14181e', color: 'white', border: '1px solid #475261', borderRadius: 12, maxWidth: '90vw', margin: 'auto' }}
+        onCancel={() => decision.resolve('cancel')}>
+        <strong>Import songs</strong>
+        <p>{summaryText(decision.summary)}</p>
+        {!!(decision.summary.changed + decision.summary.renamed) &&
+          <p>Updates keep practice history. Changed arrangements start with a fresh checkpoint.</p>}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <button onClick={() => decision.resolve('update')}>{decision.summary.changed + decision.summary.renamed ? 'Update existing' : 'Import'}</button>
+          {!!(decision.summary.changed + decision.summary.renamed) && <>
+            <button onClick={() => decision.resolve('both')}>Keep both</button>
+            <button onClick={() => decision.resolve('skip')}>Skip existing</button>
+          </>}
+          <button onClick={() => decision.resolve('cancel')}>Cancel</button>
+        </div>
+      </dialog>}
       <div className="android-library-header">
         <input aria-label={t`Search library`} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={t`Search songs`} />
         <button aria-label={t`Close library`} onClick={close}><X size={20} /></button>

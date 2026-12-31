@@ -15,6 +15,7 @@ const zoomListeners = new Map<(data: any) => void, (e: unknown, data: any) => vo
 ipcRenderer.on('audio:port', (e) => { window.postMessage('praxiano-audio-port', '*', e.ports) })
 
 contextBridge.exposeInMainWorld('electronAPI', {
+  fullscreenLocked: process.platform === 'darwin',
   // Native audio engine (beta)
   connectNativeAudio:     () => ipcRenderer.invoke('audio:connect'),
   video: {

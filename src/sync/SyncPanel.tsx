@@ -124,6 +124,7 @@ async function execute(config: Config, provided: string, mode: RunMode) {
               favourite: s.libraryFavourites.has(path),
               tags: s.songTags[path] ?? [],
               tempo: s.tempoCorrections[song.fingerprint] ?? null,
+              ...(s.handPlans[song.fingerprint] ? { hands: s.handPlans[song.fingerprint] } : {}),
               pair: pair?.startsWith(prefix) ? pair.slice(prefix.length).replace(/\\/g, '/') : null,
             }
           if ((value.grade ?? null) !== (song.grade ?? null)) {
@@ -235,7 +236,7 @@ export function installSync() {
   const unsubscribe = useStore.subscribe((s, old) => {
     if (s.playbackState === 'playing' && controller) controller.abort()
     if ((!refreshing && s.libraryFiles !== old.libraryFiles) || s.libraryFavourites !== old.libraryFavourites ||
-        s.songTags !== old.songTags || s.tempoCorrections !== old.tempoCorrections) changed()
+        s.songTags !== old.songTags || s.handPlans !== old.handPlans || s.tempoCorrections !== old.tempoCorrections) changed()
     else if (s.playbackState !== old.playbackState || s.midi !== old.midi || s.noteEditorActive !== old.noteEditorActive) wake()
   })
   const wait = useWaiting.subscribe((s, old) => {

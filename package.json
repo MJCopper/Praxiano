@@ -2,7 +2,8 @@
   "name": "praxiano",
   "version": "2.0.0",
   "description": "Modern piano learning app with MIDI visualization",
-  "author": "SquareBow",
+  "author": "Praxiano contributors",
+  "contributors": ["SquareBow (Orfeo)", "HOAI-droid and contributors (Pianooo)"],
   "license": "SEE LICENSE IN LICENSE.md",
   "engines": {
     "node": ">=22.12.0"
@@ -17,6 +18,14 @@
     "build": "npm run copyworklet && npm run check:hand-engine && electron-vite build",
     "preview": "install-electron && electron-vite preview",
     "typecheck": "tsc --noEmit",
+    "hands:quality": "node scripts/hand-training/lesson-quality.mjs",
+    "hands:train": "bash scripts/hand-training/run.sh",
+    "lessons:manifest": "node --import ./scripts/ts-esbuild-hooks.mjs scripts/lesson-manifest.mjs",
+    "hands:external": "node --import ./scripts/ts-esbuild-hooks.mjs scripts/hand-training/external.mjs",
+    "hands:lessons": "node --import ./scripts/ts-esbuild-hooks.mjs scripts/lesson-benchmark.mjs",
+    "hands:validate-pig": "node --import ./scripts/ts-esbuild-hooks.mjs scripts/validate-pig.mjs",
+    "hands:references": "node --import ./scripts/ts-esbuild-hooks.mjs scripts/hand-references.mjs",
+    "test:hands": "node --import ./scripts/ts-esbuild-hooks.mjs scripts/test-hand-references.mjs",
     "test": "node --import ./scripts/ts-esbuild-hooks.mjs src/runAllTests.ts",
     "dist:linux": "npm run build && electron-builder --linux AppImage deb rpm --x64",
     "dist": "npm run copyworklet && npm run check:hand-engine && npm run native:build && electron-vite build && electron-builder --win nsis portable appx",
@@ -169,8 +178,8 @@
       "icon": "build/appx/Square310x310Logo.png",
       "category": "Audio",
       "synopsis": "Learn piano from MIDI files",
-      "maintainer": "SquareBow <info@squarebow.com>",
-      "vendor": "SquareBow",
+      "maintainer": "MJCopper <58446559+MJCopper@users.noreply.github.com>",
+      "vendor": "Praxiano contributors",
       "artifactName": "${productName}-${version}-linux-${arch}.${ext}"
     },
     "mac": {

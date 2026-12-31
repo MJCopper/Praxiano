@@ -1,3 +1,6 @@
+import { analysisKey, type Limits } from './handAnalysis'
+import { songKey } from '../utils/songIdentity'
+import { handPlanStamp } from './readPracticeSong'
 import { useWaiting } from './waitState'
 // ── Reading the library ahead, in the background ────────────────────────────
 // The trained hand model is too slow to read a long song every time it opens,
@@ -11,8 +14,8 @@ import { useWaiting } from './waitState'
 // before. Settings › Dev Tools › Hand reading shows how far it got.
 import { create } from 'zustand'
 import { useStore } from '../store'
-import { addReadings, takeFreshReadings, forgetReadings, readingStats, type StoredReadings } from '../utils/handReadCache'
-import { HAND_MODEL_NAME, handModelOn } from '../utils/handModelReader'
+import { cachedAnalysis, addReadings, takeFreshReadings, forgetReadings, readingStats, type StoredReadings } from '../utils/handReadCache'
+import { handModelOn } from '../utils/handModelReader'
 import { READY_RULES } from '../utils/practiceReadiness'
 import { base64ToBytes } from '../utils/base64'
 import type { SongKind } from '../utils/queueView'
@@ -49,7 +52,7 @@ let workerPromise: Promise<Worker> | null = null
 // kind: lesson / can become one / can't (the playlist's views, utils/queueView.ts)
 const KIND_OF: Record<string, SongKind> = { '1': 'lesson', '2': 'prepare', '0': 'cant' }
 const CODE_OF: Record<SongKind, string> = { lesson: '1', prepare: '2', cant: '0' }
-type Answer = { ready: boolean; kind: SongKind; fp: string }   // fp: the piano part's fingerprint (sameSong.ts)
+type Answer = { ready: boolean; kind: SongKind; fp: string; source?: string }   // fp: the piano part's fingerprint (sameSong.ts)
 let readDone = new Map<string, Answer>()
 // this session: a Library song → ready or not, once its turn has come
 const readyByPath = new Map<string, Answer>()
@@ -85,13 +88,6 @@ let forgetting: Promise<void> | null = null
 let persistence: Promise<unknown> = Promise.resolve()
 
 const api = () => (window as any).electronAPI
-
-function fileKey(bytes: Uint8Array, options: { rhMaxFingers: number; lhMaxFingers: number }): string {
-  let h = 0x811c9dc5, g = 0x9e3779b9
-  for (let i = 0; i < bytes.length; i++) { h = Math.imul(h ^ bytes[i], 0x01000193); g = Math.imul(g ^ bytes[i], 0x5bd1e995); g ^= g >>> 15 }
-  // the rules for "ready" are part of the key: a change to them checks every song again
-  return `${HAND_MODEL_NAME}:r${READY_RULES}:${options.rhMaxFingers}/${options.lhMaxFingers}:${(h >>> 0).toString(36)}.${(g >>> 0).toString(36)}.${bytes.length}`
-}
 
 async function save(): Promise<void> {
   // readings made by opening songs here go to the disk as well
@@ -146,6 +142,21 @@ function getWorker(): Promise<Worker> {
 const busy = () => document.hidden || useStore.getState().playbackState === 'playing' || useWaiting.getState().holding
 const sleep = (ms: number) => new Promise(res => setTimeout(res, ms))
 
+// Opening the review twice (including React Strict Mode) shares one worker request.
+const reviews = new Map<string, Promise<void>>()
+export function requestHandReview(key: string, raw: ArrayBuffer, name: string, path: string, options: Limits) {
+  const current = reviews.get(key)
+  if (current) return current
+  const request = load().then(async () => {
+    if (cachedAnalysis(key)) return
+    const out = await workerJob({ bytes: raw.slice(0), name, path, options, reviewOnly: true })
+    if (!out.ok || !cachedAnalysis(key)) throw Error('Hand analysis unavailable')
+    void save().catch(console.error)
+  }).finally(() => reviews.delete(key))
+  reviews.set(key, request)
+  return request
+}
+
 let jobId = 0
 /** One song through the background reader (its readings are kept here as well) */
 export async function workerJob(job: Omit<PrescanJob, 'id'>): Promise<PrescanReply> {
@@ -197,8 +208,14 @@ export async function prescanLibrary(): Promise<void> {
     if (generation !== revision || !handModelOn()) return
     await load()
     if (generation !== revision) return
-    const libraryFiles = useStore.getState().libraryFiles
-    const current = () => generation === revision && useStore.getState().libraryFiles === libraryFiles
+    const { libraryFiles, handPlans, rhMaxFingers, lhMaxFingers, handSize } = useStore.getState()
+    const options = { rhMaxFingers, lhMaxFingers, handSize }
+    const optionKey = `${rhMaxFingers}/${lhMaxFingers}:${handSize}`
+    const current = () => {
+      const s = useStore.getState()
+      return generation === revision && s.libraryFiles === libraryFiles && s.handPlans === handPlans &&
+        s.rhMaxFingers === rhMaxFingers && s.lhMaxFingers === lhMaxFingers && s.handSize === handSize
+    }
     const eligible = libraryFiles.filter(f => /\.(mid|midi|kar)$/i.test(f.path))
     const queued = new Set(useStore.getState().queue.paths.map(norm))
     const first: typeof eligible = [], later: typeof eligible = []
@@ -235,9 +252,6 @@ export async function prescanLibrary(): Promise<void> {
       }
       const file = files[i]
       try {
-        const { rhMaxFingers, lhMaxFingers } = useStore.getState()
-        const options = { rhMaxFingers, lhMaxFingers }
-        const optionKey = `${rhMaxFingers}/${lhMaxFingers}`
         const stat = metadata.get(file.path)
         const stamp = stat && Number.isFinite(stat.mtime) && Number.isFinite(stat.size) ? stat : undefined
         const cached = stamps.get(file.path)
@@ -248,12 +262,20 @@ export async function prescanLibrary(): Promise<void> {
           while (busy() && current() && handModelOn()) await sleep(1000)
           if (!current() || !handModelOn()) break
           if (result) {
-            const key = fileKey(result.bytes, options)
+            const raw = result.bytes.buffer as ArrayBuffer
+            const source = songKey(raw)
+            const plan = handPlans[source]
+            const reading = analysisKey(source, options, result.fileName, file.path)
+            const key = reading + ':r' + READY_RULES + handPlanStamp(plan)
             answer = readDone.get(key)
             if (!answer) {
               useHandPrescan.setState({ current: file.name })
-              const out = await workerJob({ bytes: result.bytes.buffer as ArrayBuffer, name: result.fileName, path: file.path, options })
+              const out = await workerJob({
+                bytes: raw, name: result.fileName, path: file.path, options, plan,
+                skipAnalysis: !!cachedAnalysis(reading),
+              })
               if (!current()) break
+              if (!out.ok) throw Error('Hand scan failed')
               const kind: SongKind = out.kind ?? (out.ready ? 'lesson' : 'cant')
               answer = { ready: !!out.ready, kind, fp: out.fp ?? '' }
               pending.done.push(`${key}|${CODE_OF[kind]}|${answer.fp}`)
@@ -261,6 +283,7 @@ export async function prescanLibrary(): Promise<void> {
               read++
               if (++sinceSave >= SAVE_EVERY) { sinceSave = 0; await save() }
             }
+            answer = { ...answer, source }
             if (stamp && current()) stamps.set(file.path, { ...stamp, options: optionKey, answer })
           }
         }
@@ -316,9 +339,22 @@ export function startHandPrescan(): void {
   void load()    // what was read before: at once, a song opened now uses it
   setTimeout(() => {
     void prescanLibrary()
-    // a new library folder, or new songs in it: read what's new
-    let last = useStore.getState().libraryFiles
-    useStore.subscribe(s => { if (s.libraryFiles !== last) { last = s.libraryFiles; void prescanLibrary() } })
+    // Invalidate only affected songs, including renamed copies. A running
+    // scan notices changed inputs and cannot publish an obsolete worker reply.
+    useStore.subscribe((s, prev) => {
+      const settings = s.rhMaxFingers !== prev.rhMaxFingers || s.lhMaxFingers !== prev.lhMaxFingers ||
+        s.handSize !== prev.handSize
+      if (settings) {
+        stamps.clear()
+        readyByPath.clear()
+        useHandPrescan.setState(p => ({ kinds: p.kinds + 1, readyCount: 0 }))
+      } else if (s.handPlans !== prev.handPlans) {
+        const changed = (a: Answer) => !!a.source && s.handPlans[a.source] !== prev.handPlans[a.source]
+        for (const [path, stamp] of stamps) if (changed(stamp.answer)) stamps.delete(path)
+        for (const [path, answer] of readyByPath) if (changed(answer)) forgetSong(path)
+      } else if (s.libraryFiles === prev.libraryFiles) return
+      void prescanLibrary()
+    })
     // readings made by opening songs are saved now and then
     setInterval(() => { if (!useHandPrescan.getState().running) void save().catch(console.error) }, 60000)
   }, START_AFTER)

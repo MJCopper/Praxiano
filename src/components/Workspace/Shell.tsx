@@ -1,3 +1,4 @@
+import { fullscreenLocked } from './fullscreen'
 import { PlayerMenu } from './PlayerMenu'
 import { useSongEditor } from '../TrackPanel/TrackPanel'
 import { Instruments } from './Instruments'
@@ -104,7 +105,7 @@ export function PlayerNavigation({
       style={{ paddingRight: Math.max(8, captionInset) }}
     >
       <Navigation player={!browsing} />
-      {!isAndroidApp && <div ref={fullscreenSlot} className="ws-caption-action app-no-drag" />}
+      {!isAndroidApp && !fullscreenLocked() && <div ref={fullscreenSlot} className="ws-caption-action app-no-drag" />}
     </div>
   )
 }

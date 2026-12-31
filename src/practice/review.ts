@@ -91,7 +91,7 @@ export function reviewableTakes(): TakeRecord[] {
   const { song, session } = currentSession()
   // The active session may have newer takes than its saved copy.
   const all = [...allTakes(song ? cachedHistory(song) : null, session?.id), ...(session?.takes ?? [])]
-  return all.filter(k => k.played?.length).sort((a, b) => a.at - b.at)
+  return all.filter(k => !k.revisionDigest && k.played?.length).sort((a, b) => a.at - b.at)
 }
 
 export function openReview(prefer?: TakeRecord | null, startBar?: number): boolean {

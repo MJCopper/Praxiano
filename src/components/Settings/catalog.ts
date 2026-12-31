@@ -1,3 +1,4 @@
+import { fullscreenLocked } from '../Workspace/fullscreen'
 import { t } from '../../utils/i18n'
 import type { SettingsGroupId } from '../../types'
 
@@ -27,7 +28,7 @@ export type SettingId =
   | 'sync' | 'chordTranscription' | 'openWith' | 'showLyrics' | 'tags' | 'practiceQueue'
   | 'noteEditor' | 'unsavedWarning' | 'saveTrackChanges' | 'tapTempo' | 'tempoWarnings' | 'countIn' | 'skipEmptyBars' | 'maxFingers' | 'loopRegion' | 'focusMode'
   | 'scoreWriting' | 'scoreChords' | 'scoreTriplets' | 'scoreSwing' | 'scoreVoices' | 'scorePedal'
-  | 'learningPreferences' | 'practiceMode' | 'practiceWaitOnEntry' | 'practiceAutoStartWait' | 'practiceAutoLeftHand' | 'practiceSummary' | 'practicePlaybar' | 'practiceFingering' | 'scoreFingering' | 'fingerHints' | 'handsApart' | 'octaveIn' | 'handSize' | 'toPlayShows' | 'stepThrough' | 'chordPrompter' | 'closePanels' | 'handTags' | 'trackVu'
+  | 'learningPreferences' | 'handAssignment' | 'practiceMode' | 'practiceWaitOnEntry' | 'practiceAutoStartWait' | 'practiceAutoLeftHand' | 'practiceSummary' | 'practicePlaybar' | 'practiceFingering' | 'scoreFingering' | 'fingerHints' | 'handsApart' | 'octaveIn' | 'handSize' | 'toPlayShows' | 'stepThrough' | 'chordPrompter' | 'closePanels' | 'handTags' | 'trackVu'
   | 'displaySystem' | 'accidentals' | 'chordTracking' | 'chordReading' | 'chordNaming'
   | 'keyRange' | 'portableKeyboards' | 'showOctaves' | 'showNoteNames' | 'reflectPianoRoll' | 'preciseScrubTime' | 'explorerPause' | 'mutedOnRoll' | 'tempoDisplay'
   | 'rollZoom' | 'barNumbers' | 'playbar' | 'playbarDistance' | 'dimBelowPlaybar' | 'graphicsQuality' | 'visualEffects'
@@ -70,7 +71,7 @@ export const GROUPS: GroupInfo[] = [
       { key: 'learning', name: t`Learning`, ids: ['learningPreferences'] },
       { key: 'tools', name: t`Practice tools`, ids: ['stepThrough', 'chordPrompter', 'closePanels', 'handTags', 'maxFingers', 'reflectPianoRoll', 'starmap'] },
       { key: 'score', name: t`Score`, ids: ['scoreWriting', 'scoreChords', 'scoreTriplets', 'scoreSwing', 'scoreVoices', 'scorePedal'] },
-      { key: 'fingering', name: t`Fingering`, ids: ['fingerHints', 'handSize', 'practiceFingering', 'scoreFingering'] },
+      { key: 'fingering', name: t`Fingering`, ids: ['handAssignment', 'fingerHints', 'handSize', 'practiceFingering', 'scoreFingering'] },
     ] },
   { id: 'editing', name: t`Editing`, intro: t`Edit your songs`, manualUrl: 'https://github.com/MJCopper/Praxiano/tree/HEAD/docs',
     stack: [['saveTrackChanges'], ['noteEditor'], ['trackVu', 'unsavedWarning']], looseFirst: true },
@@ -210,10 +211,12 @@ export const SETTINGS: SettingInfo[] = [
     description: t`Turn on to keep your hands out of each other's way in a piano part Praxiano arranged. Where they would meet on the same keys, one of them plays an octave away.
 Only while you practise: the song itself, its other versions and anything you save stay as they are. The same switch is in practice mode, under Hands.`,
     keywords: 'practice hands apart meet same key octave overlap collide easier rebuilt' },
-  { id: 'octaveIn', group: 'practice', name: t`Notes beyond your keyboard`, summary: t`Play them an octave in, where your keys reach.`,
-    description: t`Turn on to play the notes your keyboard doesn't have an octave higher or lower, where your keys reach.
-The falling notes, the sound and the lit keys move with them, and the waiting waits for them there; only while you practise, the song itself never changes. Off: Praxiano doesn't wait for notes beyond your keyboard. Practice mode says how many there are, under Hands, with the same switch.`,
-    keywords: 'practice keyboard short range keys octave beyond reach low high 61 49 37 25' },
+  { id: 'octaveIn', group: 'practice', name: t`Notes beyond your keyboard`, summary: t`Adapt, skip or accompany notes outside your range.`,
+    description: t`Choose how to handle notes outside your keyboard. In Wait, shift the whole keyboard automatically or follow the octave prompts. If a chord cannot fit, Praxiano plays the remaining notes. Your MIDI file stays unchanged.`,
+    keywords: 'practice keyboard short range keys octave beyond reach low high 61 49 37 25 automatic guided shift skip accompaniment' },
+  { id: 'handAssignment', group: 'practice', name: t`Hand assignment`, summary: t`Check or restore the hands for the open song.`,
+    description: t`Open a piano song to compare the left and right hands. You can restore the original split here even if the song cannot enter Practice.`,
+    keywords: 'hands split smart reanalyse corrections restore original practice hand assignment' },
   { id: 'fingerHints', group: 'practice', name: t`Suggested fingering`, summary: t`Finger numbers worked out by Praxiano where you haven't set your own.`,
     description: t`Turn on to have Praxiano suggest a finger for every note you haven't fingered yourself, from the rules piano teachers use (stay in position, the thumb under in scales, the usual chord shapes, the thumb off black keys). 1 is the thumb and 5 the little finger, in both hands.
 It's only a suggestion: it can't know your hand or how the music is phrased, and it may not be the best technique for every passage. A teacher's fingering is better; your own numbers always win. Suggestions show hollow on the keyboard and grey on the score, and aren't saved with the song.`,
@@ -314,7 +317,7 @@ with octave buttons to move them. Notes beyond their edges show fainter on the k
     keywords: 'effects bloom glow neon mist particles hit minimal classic cinematic visual presets particle color colour intensity spread threshold hex' },
   // ── Appearance
   { id: 'fullscreen', group: 'appearance', name: t`Fullscreen`, summary: t`Keep the piano in view while playing.`,
-    description: t`Move the pointer to the top edge or tap near the top of the waterfall to reveal controls. Press F11 to toggle fullscreen, or Escape to leave.`,
+    description: fullscreenLocked() ? t`Move the pointer to the top edge or tap near the top of the waterfall to reveal controls.` : t`Move the pointer to the top edge or tap near the top of the waterfall to reveal controls. Press F11 to toggle fullscreen, or Escape to leave.`,
     keywords: 'fullscreen display focus presentation auto hide controls delay musical information startup' },
   { id: 'theme', group: 'appearance', name: t`Theme`, summary: t`Dark today; a warm light theme is coming.`,
     description: t`Dark today; a warm light theme is in progress.`,
@@ -414,8 +417,8 @@ with octave buttons to move them. Notes beyond their edges show fainter on the k
   { id: 'devScore', group: 'devtools', name: 'The score', summary: 'How the practice score reads the song.',
     description: 'Shows how the score in practice mode was written from the song (grid, key, simplified or not) and switches between score and piano roll and the ways of writing it. Saves nothing.',
     keywords: 'dev test practice score notation staff sheet music vexflow' },
-  { id: 'devHands', group: 'devtools', name: 'Hand reading', summary: 'The trained hand model, always on; compared with the old engine on the open song.',
-    description: "Switch which reads the hands of a piano part Praxiano has to guess: the trained hand model (on by default in test builds) or today's engine, and compare the two on the open song: notes moved to the other hand, notes each is sure of, time taken. Session only, nothing saved.",
+  { id: 'devHands', group: 'devtools', name: 'Hand reading', summary: 'Compare Praxiano v3 with the hand-placement rules alone.',
+    description: 'Inspect changes in hand assignments and confidence for the open song. View background analysis and cached readings.',
     keywords: 'dev test hands hand model neural network engine left right split confidence sure' },
   { id: 'devShareHands', group: 'devtools', name: 'Save hands from the Library', summary: 'One file with the piano notes and hands of every song whose hands are known.',
     description: 'Goes through the Library and saves one file: the piano notes of each song that comes as two hands, the hand of each note, and the file name. Players do not see this in 2.0 (20. 12.); a version that sends the hands by itself is planned for later.',

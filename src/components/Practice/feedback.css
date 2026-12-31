@@ -384,3 +384,10 @@
 .round-metrics div:first-child dd {
   color: var(--text-amber);
 }
+
+.hand-review { display: grid; gap: 8px; padding: 8px; color: var(--text-active); font-size: 13px; }
+.hand-review > div { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.hand-review > div > span { flex: 1 1 130px; }
+.hand-review button { min-height: 38px; min-width: 38px; padding: 6px 9px; background: var(--bg-panel); border: 1px solid var(--border2); border-radius: 7px; color: inherit; }
+.hand-review button[aria-pressed=true], .hand-review button:hover { background: var(--accent-amber-subtle); color: var(--text-amber); }
+.hand-review button:disabled { opacity: .55; }

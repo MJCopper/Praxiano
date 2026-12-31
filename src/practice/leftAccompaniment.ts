@@ -1,6 +1,23 @@
-import type { ParsedTrack } from '../types'
+import type { ParsedNote, ParsedTrack } from '../types'
 
-interface Attack { pitch: number; velocity: number }
+// A projected lane can contain several different pitches. Only illuminate
+// the exact score note whose voice started, including through pedal sustain.
+const active = new Set<ParsedNote>()
+const listeners = new Set<() => void>()
+export const soundingAccompaniment: ReadonlySet<ParsedNote> = active
+export let accompanimentRevision = 0
+export function onAccompanimentChange(listener: () => void) {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+function illuminate(source: ParsedNote, on: boolean) {
+  if (on) active.add(source)
+  else active.delete(source)
+  accompanimentRevision++
+  for (const listener of listeners) listener()
+}
+
+interface Attack { pitch: number; velocity: number; source: ParsedNote }
 type Event = { time: number; note: Attack; release: boolean }
 type Voice = (pitch: number, velocity: number) => () => void
 const EPS = 1e-6
@@ -24,7 +41,7 @@ export function leftAccompanimentEvents(tracks: ParsedTrack[], transpose: number
       if (pedal[low - 1]?.down) end = pedal[low]?.time ?? duration
       else end = Math.max(end, note.time + MIN_HELD_SECONDS)
       end = Math.max(note.time + 0.01, end)
-      const held = { pitch, velocity: Math.max(1, Math.min(127, Math.round(note.velocity * 127))) }
+      const held = { source: note, pitch, velocity: Math.max(1, Math.min(127, Math.round(note.velocity * 127))) }
       events.push({ time: note.time, note: held, release: false }, { time: end, note: held, release: true })
     }
   }
@@ -66,8 +83,21 @@ export class LeftAccompaniment {
     const voice = this.voices.get(pitch)
     if (voice?.note === note) return
     voice?.release()
-    if (note) this.voices.set(pitch, { note, release: this.play(pitch, note.velocity) })
-    else this.voices.delete(pitch)
+    if (note) {
+      const release = this.play(pitch, note.velocity)
+      this.voices.set(pitch, { note, release: () => {
+        illuminate(note.source, false)
+        release()
+      } })
+      illuminate(note.source, true)
+    } else this.voices.delete(pitch)
+  }
+
+  /** Follow continuous playback without starting a second clock. */
+  follow(time: number) {
+    if (this.cue !== null && time < this.cue) this.stop()
+    this.cue = time
+    this.advance(time)
   }
 
   /** Sound attacks written at the exact time of a correctly played right-hand note. */

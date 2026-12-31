@@ -151,7 +151,7 @@ function placeCost(f: number, black: boolean, prevBlack: boolean | null): number
 }
 
 /** Every way to put fingers on a moment's notes (low to high, fingers rising) */
-function shapes(m: Moment): number[][] {
+function shapes(m: Pick<Moment, 'pitch' | 'fixed'>): number[][] {
   const k = m.pitch.length
   const out: number[][] = []
   const rec = (start: number, acc: number[]) => {
@@ -167,7 +167,7 @@ function shapes(m: Moment): number[][] {
 }
 
 /** A chord's own cost: the stretch between neighbouring fingers */
-function shapeCost(m: Moment, sh: number[], scale: number): number {
+function shapeCost(m: Pick<Moment, 'white' | 'black' | 'pitch' | 'scale'>, sh: number[], scale: number): number {
   let c = 0
   if (m.scale !== undefined && sh[0] === m.scale) c -= SCALE_PULL   // the scale book's finger
   // the usual shapes (1-3-5, 5-3-1): fingers as far apart as the keys, within the hand
@@ -346,4 +346,15 @@ export function suggestFingering(notes: FingerNote[], hand: 'L' | 'R', size: Han
     if (twin !== undefined) out[k] = out[twin]
   }
   return out
+}
+
+/** Lowest effort among legal shapes for a simultaneous chord, respecting fixed fingers.
+ * Keys arrive in ascending pitch order, one entry per distinct key. */
+export function chordEffort(keys: number[], fixed: (number | undefined)[], hand: 'L' | 'R', size: HandSize) {
+  const midi = hand === 'L' ? keys.slice().reverse() : keys
+  const m = {
+    pitch: midi.map(k => hand === 'L' ? -k : k), white: midi.map(whiteAt), black: midi.map(isBlack),
+    fixed: hand === 'L' ? fixed.slice().reverse() : fixed,
+  }
+  return Math.min(...shapes(m).map(shape => shapeCost(m, shape, SIZE[size])))
 }

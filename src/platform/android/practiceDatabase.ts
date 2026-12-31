@@ -82,7 +82,11 @@ export function androidPracticeDatabase(legacy: () => { path: string; data: unkn
     songInfo: library.info,
     songStats: library.stats,
     readSong: library.read,
-    importSong: (path: string, data: string, modified?: number) => mutate(() => library.save(path, data, modified)),
+    importInventory: library.inventory,
+    importSong: (...args: Parameters<typeof library.save>) => mutate(() => {
+      recentHistory = undefined
+      return library.save(...args)
+    }),
     deleteSong: (path: string) => mutate(async () => {
       recentHistory = undefined
       await sync('unpin',{path})

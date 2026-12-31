@@ -191,7 +191,7 @@ export function songWithHandsApart(song: ParsedMidi, hands: Record<number, 'L' |
 /** The same song, only practice moves (Hands apart, Octave in) moved or put
  *  back its notes: a session, the review and practice mode carry on as they were */
 export function sameSongSwap(a: ParsedMidi | null | undefined, b: ParsedMidi | null | undefined): boolean {
-  if (!a || !b || !(a._movesSig || b._movesSig)) return false
+  if (!a || !b || !(a._movesSig || b._movesSig || a._beforeHands || b._beforeHands)) return false
   const f = a._origRaw ?? a._raw
   return !!f && f === (b._origRaw ?? b._raw)
 }
@@ -206,7 +206,7 @@ export function wantedMoves(practising: boolean, hands: Record<number, 'L' | 'R'
   const song = s.midi
   const free = practising && !s.noteEditorActive && !s.midiEditorOpen && !!hands && !!song
   // Hands apart: only a song Praxiano rebuilt (the user, 5. 12.: a song as it came is played as it came)
-  return { apart: free && s.handsApart && !!song?._arranged, range: free && s.octaveIn && range ? range : null, shift }
+  return { apart: free && s.handsApart && !!song?._arranged, range: free && range ? range : null, shift }
 }
 /** Does the open song still need moving or putting back? */
 export function movesPending(want: PracticeMovesWant): boolean {

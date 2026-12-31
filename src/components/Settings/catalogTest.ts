@@ -14,7 +14,7 @@ export function runCatalogTest(): number {
   const ids = SETTINGS.map(s => s.id)
   check(new Set(ids).size === ids.length, 'unique setting ids')
   const count = (g: string) => SETTINGS.filter(s => s.group === g).length
-  check([5, 1, 8, 11, 1, 5, 10, 27, 4, 5, 4, 7, 5, 1, 23].join() === GROUPS.map(g => count(g.id)).join(), `group sizes ${GROUPS.map(g => count(g.id))}`)
+  check([5, 1, 8, 11, 1, 5, 10, 28, 4, 5, 4, 7, 5, 1, 23].join() === GROUPS.map(g => count(g.id)).join(), `group sizes ${GROUPS.map(g => count(g.id))}`)
   check(SETTINGS.every(s => s.name && s.summary && s.description), 'name/summary/description on every setting')
   check(SETTINGS.every(s => s.summary.split('\n').length <= 2 && s.summary.length <= 90), 'summaries are short (one line, or two at most)')
 
@@ -33,6 +33,7 @@ export function runCatalogTest(): number {
   // 4. search: name, description, keywords; case + accent insensitive; all words must match
   check(searchSettings('').length === 0 && searchSettings('   ').length === 0, 'empty query -> no results')
   const ids0 = (q: string) => searchSettings(q).flatMap(r => r.settings.map(s => s.id))
+  check(ids0('hand assignment').includes('handAssignment'), 'hand review is reachable even outside Practice')
   check(ids0('learning preferences').includes('learningPreferences'), 'learning preferences are searchable')
   check(GROUPS.find(g => g.id === 'practice')?.tabs?.find(t => t.key === 'learning')?.ids.includes('learningPreferences') === true, 'Home learning shortcut target')
   check(ids0('tap tempo').includes('tapTempo'), 'by name')

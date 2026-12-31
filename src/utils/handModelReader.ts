@@ -1,32 +1,21 @@
-// ── The trained hand model, switched into the engine ─────────────────────────
-// setHandModelOn(true) makes every one-stream hand reading (a one-track piano, a
-// merge, Prepare for practice, the readiness check) go through the trained
-// model after the dividing line (handAssignment.ts › setSecondHandReader).
-// Every reading is remembered (handReadCache.ts), and the library is read
-// ahead in the background (handPrescan.ts), so songs open on readings already
-// made. Dev mode and test builds only until it ships: Settings › Dev Tools ›
-// Hand reading switches it and compares the two on the open song.
-
-import { setSecondHandReader, type Hand } from './handAssignment'
-import { HandModel, unpackHandModel } from './handModel'
-import { HAND_MODEL_WEIGHTS } from './handModelWeights'
+import { setSecondHandReader } from './handAssignment'
+import { resolveHands } from '../practice/resolveHands'
 import { rememberingReader } from './handReadCache'
 
-let model: HandModel | null = null
-/** The shipped model, built on first use (unpacking takes a few milliseconds). */
-export function shippedHandModel(): HandModel {
-  if (!model) model = new HandModel(unpackHandModel(HAND_MODEL_WEIGHTS))
-  return model
-}
-export const HAND_MODEL_NAME = HAND_MODEL_WEIGHTS.name
-
-const reader = rememberingReader(HAND_MODEL_WEIGHTS.name,
-  (notes, engine) => shippedHandModel().read(notes, engine).map(r => ({ hand: r.hand as Hand, confidence: r.confidence })))
+export const HAND_MODEL_NAME = 'Praxiano v3'
+export const handReaderVersion = 'v3-2830191d-1'
+const reader = rememberingReader(handReaderVersion, (notes, engine, limits) => {
+  const chosen = resolveHands(notes, engine, limits ?? { lhMaxFingers: 4, rhMaxFingers: 4 })
+  return chosen.map(({ hand, confidence, model }) => ({
+    hand,
+    confidence: hand === model ? confidence : Math.min(0.49, confidence),
+  }))
+})
 
 /** The model in this engine only (the background reader's own copy) */
 export function installHandModel(enable: boolean): void {
   on = enable
-  setSecondHandReader(enable ? reader : null, `m${HAND_MODEL_WEIGHTS.name}`)
+  setSecondHandReader(enable ? reader : null, `m${handReaderVersion}`)
 }
 
 let on = false

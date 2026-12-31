@@ -1,3 +1,4 @@
+import { checkReplacement, asCandidate, importInventory, lessonWrite, retireRevision, type Match, type Lesson } from '../../practice/songImport'
 import { base64ToBytes } from '../../utils/base64'
 import { statement, insertIndexedSong, moveIndexedSong, type SqlStatement, type SqlRow } from '../../practice/historySql'
 import { fileInfo, insertBlob, listMidi, midiStats, moveFile, pruneBlob, putFile, supportedSong } from '../../practice/midiLibrarySql'
@@ -32,27 +33,47 @@ export function mobileMidiLibrary(query: Query, batch: Batch) {
     }
     return parts.join('')
   }
-  async function save(path: string, data: string, mtime = Date.now()) {
+  async function save(path: string, data: string, mtime = Date.now(), update?: { previous?: Match; lesson?: Lesson; digest?: string }) {
     if (!supportedSong.test(path) || !data) throw Error('Invalid library file')
     const bytes = base64ToBytes(data)
     const hash = await crypto.subtle.digest('SHA-256', bytes)
     const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('')
     const ext = extname(path), stem = path.slice(0, -ext.length)
-    for (let n = 2; ; n++) {
+    const previous = update?.previous
+    const commands: Command[] = []
+    if (update) {
+      if ((update.digest && digest !== update.digest) || (update.lesson && digest !== update.lesson.digest))
+        throw Error('Import checksum changed')
+      if (previous?.from !== path && await info(path)) throw Error('Destination already exists')
+      if (previous) {
+        if (digest !== previous.digest) checkReplacement(path, bytes)
+        const old = await info(previous.from)
+        if (!old || old.digest !== previous.digest) throw Error('Song changed during import')
+        if (previous.from !== path) commands.push(moveFile(previous.from, path, path),
+          ...moveIndexedSong(previous.from, path, previous.from, path))
+        mtime = Math.max(mtime, Number(old.mtime) + 1)
+        if (old.digest !== digest) commands.push(...retireRevision(path, previous.digest, songKey(bytes.buffer)))
+      }
+    }
+    for (let n = 2; !update; n++) {
       const existing = await info(path)
       if (!existing) break
       if (existing.digest === digest) return { path, existing: true }
       path = stem + ' (' + n + ')' + ext
     }
     await batch([
+      ...commands,
       { ...statement(insertBlob, digest, data), blobIndex: 1 },
       putFile(path, path, digest, bytes.length, mtime, songKey(bytes.buffer)),
       insertIndexedSong(path, path),
+      ...(previous && previous.digest !== digest ? [pruneBlob(previous.digest)] : []),
+      ...(update?.lesson ? [lessonWrite(path, update.lesson)] : []),
     ])
-    return { path, existing: false }
+    return { path, existing: previous?.digest === digest && previous.from === path }
   }
   return {
     info, read, save,
+    inventory: async () => (await query(importInventory)).map(asCandidate),
     stats: (paths: string[]) => midiStats(paths, path => path, query),
     async files() {
       return (await query(listMidi())).map(row => {

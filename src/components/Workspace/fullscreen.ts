@@ -1,12 +1,15 @@
 import { create } from 'zustand'
 import { useEffect } from 'react'
 
+// Mobile installs its bridge after loading this module.
+export const fullscreenLocked = () => typeof window !== 'undefined' && window.electronAPI?.fullscreenLocked === true
+
 const defaults = { autoHide: true, delay: 3, info: false, startup: false }
 export const fullscreenDelays = [1, 2, 3, 5, 10, 20, 30]
 export const useFullscreen = create(() => ({ active: false, options: defaults }))
 
 export function setFullscreen(active: boolean) {
-  useFullscreen.setState({ active })
+  useFullscreen.setState({ active: fullscreenLocked() || active })
 }
 
 export function changeFullscreen(patch: Partial<typeof defaults>) {
@@ -16,9 +19,10 @@ export function changeFullscreen(patch: Partial<typeof defaults>) {
 }
 
 export function useFullscreenWindow() {
-  const active = useFullscreen(s => s.active)
+  const active = useFullscreen(s => fullscreenLocked() || s.active)
   useEffect(() => {
     let live = true
+    if (fullscreenLocked()) setFullscreen(true)
     const initial = useFullscreen.getState()
     void window.electronAPI.getPrefs(['fullscreenOptions']).then(prefs => {
       const saved = prefs?.fullscreenOptions
@@ -29,7 +33,7 @@ export function useFullscreenWindow() {
         info: saved.info === true,
         startup: saved.startup === true,
       }
-      useFullscreen.setState({ options, active: options.startup })
+      useFullscreen.setState({ options, active: fullscreenLocked() || options.startup })
     }).catch(console.error)
     return () => { live = false }
   }, [])

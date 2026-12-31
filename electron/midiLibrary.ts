@@ -1,3 +1,4 @@
+import { readManifest, manifestEntry, checkReplacement, asCandidate, importInventory, lessonWrite, planImports, retireRevision, revision, type ChooseImport, type Lesson, type Planned } from '../src/practice/songImport'
 import type { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
 import { basename, dirname, extname, join, relative, resolve, isAbsolute, sep } from 'node:path'
@@ -79,17 +80,78 @@ export function midiLibrary(db: DatabaseSync) {
     folder(dirname(path))
     sql(insertBlob).run(digest, bytes)
     const fingerprint = songKey(Uint8Array.from(bytes).buffer)
+    if (prev && prev.digest !== digest) retireRevision(key(path), prev.digest, fingerprint).forEach(run)
     run(putFile(key(path), path, digest, bytes.length, Math.max(Math.round(modified), (prev?.mtime ?? 0) + 1), fingerprint))
     run(insertIndexedSong(path, key(path)))
     if (prev && prev.digest !== digest) run(pruneBlob(prev.digest))
     return path
   }
-  async function importFolder(source: string, legacy = false) {
+  function replaceSong(path: string, bytes: Uint8Array, previous?: { from: string; digest: string }, lesson?: Lesson) {
+    if (previous) checkReplacement(path, bytes)
+    return atomic(() => {
+      if (previous && info(previous.from)?.digest !== previous.digest) throw Error('The song changed while importing')
+      if (!previous || key(previous.from) !== key(path)) {
+        if (info(path)) throw Error('Destination already exists')
+      }
+      if (previous && previous.from !== path) {
+        run(moveFile(key(previous.from), key(path), path))
+        moveIndexedSong(previous.from, path, key(previous.from), key(path)).forEach(run)
+      }
+      const result = store(path, bytes, true)
+      if (lesson) {
+        if (info(path)?.digest !== lesson.digest) throw Error('Lesson checksum mismatch')
+        run(lessonWrite(key(path), lesson))
+      }
+      return result
+    })
+  }
+  const inventory = () => sql(importInventory.sql).all().map(asCandidate)
+  async function importFolder(source: string, legacy = false, choose?: ChooseImport) {
     if (!(await stat(source)).isDirectory()) throw Error('Cannot open folder')
     let inaccessible = 0
     const songs = await scanMidiFolder(source, () => inaccessible++)
     const base = inside(source) ? source : join(root(), basename(source))
     let failed = 0
+    const updated: string[] = []
+    const moves: { oldPath: string; newPath: string }[] = []
+    if (choose && songs.length) {
+      const raw = await readFile(join(source, 'Lessons.json'), 'utf8').catch(error => {
+        if (error.code !== 'ENOENT') throw error
+      })
+      const manifest = readManifest(raw || undefined)
+      const files: Planned[] = []
+      for (const song of songs) {
+        const rel = relative(source, song.path)
+        const bytes = await readFile(song.path).catch(() => null)
+        if (!bytes?.length) { failed++; continue }
+        const digest = createHash('sha256').update(bytes).digest('hex')
+        const lesson = manifestEntry(manifest.get(rel.split(sep).join('/')), digest)
+        files.push({ path: join(base, rel), digest, lesson })
+      }
+      const { plans, summary } = planImports(files, inventory())
+      const policy = await choose(summary)
+      if (policy === 'cancel') return { total: 0, failed: 0, inaccessible: 0, moves, updated, cancelled: true }
+      for (const file of plans) {
+        const { match, path, digest } = file
+        try {
+          if (match && match.from === path && match.digest === digest) {
+            if (file.lesson && JSON.stringify(match.lesson) !== JSON.stringify(file.lesson) &&
+                info(path)?.digest === digest) run(lessonWrite(key(path), revision(file)!))
+            continue
+          }
+          if (match && policy === 'skip') continue
+          const bytes = await readFile(join(source, relative(base, path)))
+          if (createHash('sha256').update(bytes).digest('hex') !== digest) throw Error('Source changed')
+          if (match && policy === 'both') atomic(() => store(path, bytes))
+          else {
+            replaceSong(path, bytes, match, revision(file))
+            if (match && match.digest !== digest) updated.push(path)
+            if (match && match.from !== path) moves.push({ oldPath: match.from, newPath: path })
+          }
+        } catch { failed++ }
+      }
+      return { total: songs.length, failed, inaccessible, moves, updated }
+    }
     // Bound both memory and the time spent holding a write transaction.
     let pending: Array<{ path: string; bytes: Buffer; mtime: number }> = []
     let size = 0
@@ -111,7 +173,7 @@ export function midiLibrary(db: DatabaseSync) {
     }
     flush()
     if (legacy && !failed && !inaccessible) sql('UPDATE midi_library_state SET imported=1 WHERE id=1').run()
-    return { total: songs.length, failed, inaccessible }
+    return { total: songs.length, failed, inaccessible, moves, updated }
   }
   function move(pairs: {oldPath: string; newPath: string}[], fromDir?: string, toDir?: string) {
     atomic(() => {
@@ -151,9 +213,22 @@ export function midiLibrary(db: DatabaseSync) {
     },
     needsImport: () => state()?.imported === 0,
     write: (path: string, bytes: Uint8Array, replace = false) => atomic(() => store(path, bytes, replace)),
-    async importFile(source: string) {
+    replaceSong,
+    async importFile(source: string, choose?: ChooseImport) {
       const path = inside(source) ? source : join(root(), basename(source))
       const bytes = await readFile(source)
+      const existing = info(path)
+      if (choose && existing && createHash('sha256').update(bytes).digest('hex') !== existing.digest) {
+        const policy = await choose({ added: 0, changed: 1, unchanged: 0, renamed: 0 })
+        if (policy === 'cancel') return ''
+        if (policy === 'skip') return existing.path
+        if (policy === 'update') {
+          const metadata = sql('SELECT data FROM midi_lessons JOIN songs ON songs.id=song_id WHERE path_key=?').get(key(path))
+          const match = { from: existing.path, digest: existing.digest, lesson: metadata ? JSON.parse(String(metadata.data)) : undefined }
+          const digest = createHash('sha256').update(bytes).digest('hex')
+          return replaceSong(path, bytes, match, revision({ path, digest, match }))
+        }
+      }
       return atomic(() => store(path, bytes))
     },
     removeFolder(path: string) {

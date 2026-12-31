@@ -65,3 +65,32 @@
     --hand-target: 48px;
   }
 }
+
+.range-choice {
+  min-width: 0;
+  width: 100%;
+  color: var(--text-default);
+  background: var(--bg-tile);
+  border: 1px solid var(--border2);
+  border-radius: 7px;
+  padding: 7px;
+  font: inherit;
+}
+.practice-octave {
+  pointer-events: none;
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  padding: 5px 10px;
+  background: rgb(10 18 28 / 90%);
+  color: #fff;
+  border: 1px solid var(--border2);
+  border-radius: 8px;
+  white-space: nowrap;
+  font-size: clamp(12px, 2vh, 16px);
+  font-variant-numeric: tabular-nums;
+}
+.practice-octave strong { color: #7bc2ff }
+.practice-octave small { color: #c4d3e6; font-size: .9em }

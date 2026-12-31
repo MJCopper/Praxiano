@@ -4,7 +4,7 @@ import { pianoClock } from '../piano/pianoClock'
 import { lessonSteps, markStep } from '../practice/lessonProgress'
 import { usePractice, onPerformanceChange } from '../practice/practiceMode'
 import { useWaiting } from '../practice/waitState'
-import { endHold, startWaiting, waitingOn } from '../practice/waiting'
+import { endHold, pauseWaiting, startWaiting, waitingOn } from '../practice/waiting'
 import { useEffect } from 'react'
 import { useStore } from '../store'
 import { startCountIn, cancelCountIn, isCountingIn } from '../utils/countInRunner'
@@ -150,7 +150,7 @@ export function play() {
 export function pause() {
   if (isCountingIn()) cancelCountIn()
   cancelSeek()
-  endHold(false)
+  pauseWaiting()
   useStore.setState({ playbackState: 'paused' })
 }
 

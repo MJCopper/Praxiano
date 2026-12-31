@@ -94,6 +94,15 @@ export function runMatcherTest(): number {
     check(m.summary().pending === 1, 'and stays out on the next take')
   }
 
+  {
+    const m = new Matcher([{...E(60,0),octave:1}, {...E(20,1),octave:-3}, {...E(48,2),octave:0}],W)
+    m.skip(e => e.midi === 20,true)
+    const steps = new StepWaiter(m,0,.03)
+    check(steps.followingOctave(2) === undefined,'preview stops at the loop boundary')
+    check(steps.followingOctave(3) === 0,'preview skips accompaniment and can return to centre')
+    check(steps.check(Infinity)?.time === 0,'preview never advances the active chord')
+  }
+
   // the waiting: a chord holds the song until all its notes are down
   {
     const m = new Matcher([E(48, 1, 'L'), E(60, 1.01), E(64, 1.02), E(62, 2)], W)

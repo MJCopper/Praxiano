@@ -6,6 +6,9 @@
 // song transposed, while the song plays waits for the next stop, so a run is
 // never cut short (the same rule as Praxiano's listening, listen.ts).
 import { useStore } from '../store'
+import { guideAudio } from '../piano/mode'
+import { effectiveRangeMode } from './rangePlan'
+import { practiceRange } from '../utils/keyView'
 import { useMidiSettings } from '../store/midiSettings'
 import { rangeOf } from '../hooks/useMidiInput'
 import { usePractice, practiceGate } from './practiceMode'
@@ -15,7 +18,11 @@ function want() {
   const p = usePractice.getState()
   const gate = p.active && p.songReady ? practiceGate() : null
   const hands = gate?.ok ? gate.hands : null
-  const r = rangeOf(useMidiSettings.getState().activeDevice) ?? null
+  // The matcher and display handle range adaptation directly. Only rewrite
+  // the temporary backing score if continuous play will sound the player part.
+  const s = useStore.getState()
+  const fold = guideAudio(p) && effectiveRangeMode(s.rangeMode, false) === 'fold'
+  const r = fold ? practiceRange(s) ?? null : null
   return { w: wantedMoves(!!gate?.ok, hands, r, useStore.getState().detectedKey?.transpose ?? 0), hands }
 }
 
@@ -34,12 +41,12 @@ function syncWhenStopped(): void {
 }
 
 useStore.subscribe((s, prev) => {
-  if (s.handsApart !== prev.handsApart || s.octaveIn !== prev.octaveIn || s.noteEditorActive !== prev.noteEditorActive
+  if (s.handsApart !== prev.handsApart || s.rangeMode !== prev.rangeMode || s.keyboardSize !== prev.keyboardSize || s.keyboardOctave !== prev.keyboardOctave || s.noteEditorActive !== prev.noteEditorActive
     || s.midiEditorOpen !== prev.midiEditorOpen || s.midi !== prev.midi) syncMoves()
   else if ((s.detectedKey?.transpose ?? 0) !== (prev.detectedKey?.transpose ?? 0)) syncWhenStopped()
   if (waiting && prev.playbackState === 'playing' && s.playbackState !== 'playing') { waiting = false; syncMoves() }
 })
-usePractice.subscribe((p, prev) => { if (p.active !== prev.active || p.songReady !== prev.songReady) syncMoves() })
+usePractice.subscribe((p, prev) => { if (p.active !== prev.active || p.songReady !== prev.songReady || guideAudio(p) !== guideAudio(prev)) syncMoves() })
 let lastRange = ''
 useMidiSettings.subscribe(() => {
   const r = rangeOf(useMidiSettings.getState().activeDevice)

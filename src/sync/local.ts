@@ -1,3 +1,4 @@
+import type { Lesson } from '../practice/songImport'
 import {
   statement,
   type SqlRow,
@@ -21,6 +22,7 @@ export interface LocalSong {
   progress?: string
   saved?: number
   grade?: number
+  lesson?: Lesson
 }
 export interface Change {
   kind: string
@@ -91,12 +93,13 @@ export function localSync(query: Query, batch: Batch): SyncCall {
       case 'inventory':
         return (
           await query(
-            statement(`SELECT f.path,f.digest,f.size,f.fingerprint,s.id AS local,
+            statement(`SELECT f.path,f.digest,f.size,f.fingerprint,s.id AS local,m.data AS metadata,
         s.history IS NOT NULL AS history,v.data AS curriculum,c.data AS progress,c.saved_at AS saved
         FROM midi_files f JOIN songs s USING(path_key) LEFT JOIN lesson_checkpoints c ON s.id=c.song_id
-        LEFT JOIN curriculum_versions v ON s.id=v.song_id`),
+        LEFT JOIN midi_lessons m ON s.id=m.song_id LEFT JOIN curriculum_versions v ON s.id=v.song_id`),
           )
-        ).map(({ curriculum, ...row }) => ({
+        ).map(({ curriculum, metadata, ...row }) => ({
+          lesson: metadata ? JSON.parse(String(metadata)) : undefined,
           ...row,
           grade: curriculum ? JSON.parse(String(curriculum)).edit?.level : undefined,
         }))
@@ -126,6 +129,11 @@ export function localSync(query: Query, batch: Batch): SyncCall {
         commands.push(statement("INSERT OR REPLACE INTO sync_meta VALUES('cursor',?)", JSON.stringify(p.cursor)))
         return batch(commands)
       }
+      case 'lesson':
+        if (p.lesson?.digest !== p.digest) throw Error('Invalid lesson digest')
+        return batch([statement(`INSERT OR REPLACE INTO midi_lessons(song_id,data)
+          SELECT s.id,? FROM songs s JOIN midi_files f USING(path_key) WHERE f.path=? AND f.digest=?`,
+          JSON.stringify(p.lesson), p.path, p.digest)])
       case 'history':
       case 'apply': {
         const row = (await query(statement('SELECT path,path_key,digest FROM midi_files WHERE path=?', p.path)))[0]

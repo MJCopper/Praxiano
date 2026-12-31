@@ -1,3 +1,5 @@
+import { HandReview } from '../../Practice/HandReview'
+import { RangeControl } from '../../Practice/RangeControl'
 import { usePracticing } from '../../../piano/usePianoTransport'
 import { openSongByPath } from '../../../utils/queueControl'
 import {LearningPreferences} from '../../Workspace/LearningPreferences'
@@ -21,8 +23,8 @@ import { useSongScore } from '../../Practice/ScoreView'
 import { usePractice } from '../../../practice/practiceMode'
 import { keySpecOf } from '../../../notation/score'
 import { madeUpFingering, FINGER_VERSION } from '../../../utils/fingering'
-import { assignHands, setSecondHandReader } from '../../../utils/handAssignment'
-import { setHandModelOn, handModelOn, shippedHandModel, HAND_MODEL_NAME } from '../../../utils/handModelReader'
+import { assignHands } from '../../../utils/handAssignment'
+import { handModelOn, HAND_MODEL_NAME } from '../../../utils/handModelReader'
 import { readingStats } from '../../../utils/handReadCache'
 import { useHandPrescan, prescanLibrary, forgetAndRescan } from '../../../practice/handPrescan'
 import { arrangeBytes } from '../../../practice/arrangeSong'
@@ -238,27 +240,24 @@ export function HandReadingPanel() {
     const pianos = midi.tracks.filter(t => t.group === 'piano' && !t.isDrum && t.notes.length)
     const parts = pianos.map(t => ({ name: t.name || t.gmName, notes: t.notes }))
     if (pianos.length > 1) parts.push({ name: 'All piano tracks as one', notes: pianos.flatMap(t => t.notes) })
-    const was = handModelOn()
-    setSecondHandReader(null) // the engine alone
     const out: HandRow[] = []
     for (const p of parts) {
       const notes = p.notes.map(n => ({ midi: n.midi, time: n.time, duration: n.duration }))
-      const eng = assignHands(notes).assignments
+      const eng = assignHands(notes, { secondReading: false }).assignments
       const t0 = performance.now()
-      const m = shippedHandModel().read(notes, eng.map(a => ({ hand: a.hand, confidence: a.confidence })))
+      const m = assignHands(notes).assignments
       const ms = performance.now() - t0
       out.push({ name: p.name, notes: notes.length, ms,
         changed: m.filter((r, i) => r.hand !== eng[i].hand).length,
         engineSure: eng.filter(a => a.confidence >= 0.9).length, modelSure: m.filter(r => r.confidence >= 0.9).length })
     }
-    setHandModelOn(was)
     setRows(out)
   }
   const pc = (a: number, b: number) => `${b ? Math.round(100 * a / b) : 0} %`
   return (
     <div style={devBox}>
       <div style={devHead}>Hand reading · test builds only</div>
-      <div>The trained model ({HAND_MODEL_NAME}) reads the hands of every piano part Praxiano has to guess (one track, two pianos played as one, Prepare for practice), always, in every build: no switch. The file's own staves or hand tracks are never re-read. Compare shows what the old engine alone would have made of the open song.</div>
+      <div>{HAND_MODEL_NAME} combines hand predictions with movement and reach checks. Compare shows how its assignments differ from the rules alone.</div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
         <OptionBtn active={false} onClick={() => { void reopen() }}>Open the song again</OptionBtn>
         <OptionBtn active={false} onClick={compare}>Compare on the open song</OptionBtn>
@@ -341,9 +340,11 @@ export const PRACTICE_DEFS: SettingDef[] = [
     Control: () => { const v = useStore(s => s.handsApart); return <Switch value={v} onChange={useStore.getState().setHandsApart} label={t`Hands apart`} /> },
   },
   {
-    // the same switch as practice mode › Hands (practice/listen.ts)
-    id: 'octaveIn', icon: HandMetal, kind: 'switch',
-    Control: () => { const v = useStore(s => s.octaveIn); return <Switch value={v} onChange={useStore.getState().setOctaveIn} label={t`Notes beyond your keyboard`} /> },
+    id: 'octaveIn', icon: HandMetal, kind: 'choice', Control: RangeControl,
+  },
+  {
+    id: 'handAssignment', icon: Hand, kind: 'choice',
+    Control: () => <HandReview settings />,
   },
   {
     id: 'fingerHints', icon: HandMetal, kind: 'switch',

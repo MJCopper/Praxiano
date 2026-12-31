@@ -1,3 +1,4 @@
+import { summaryText, type ChooseImport } from '../src/practice/songImport'
 import "./sheetPrint"
 import { checkedSheet, maxSheetBytes, siblingPdf } from '../src/practice/sheets'
 import {pathToFileURL} from 'node:url'
@@ -203,7 +204,9 @@ function createWindow() {
     backgroundColor: '#111116',
     show: false,
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#111116', symbolColor: '#b09aff', height: 40 },
+    ...(process.platform === 'darwin'
+      ? { frame: false, fullscreenable: false, maximizable: false }
+      : { titleBarOverlay: { color: '#111116', symbolColor: '#b09aff', height: 40 } }),
     webPreferences: {
       preload: join(__dirname, '../preload/preload.cjs'),
       contextIsolation: true, nodeIntegration: false, webSecurity: false,
@@ -248,6 +251,10 @@ function createWindow() {
   win.webContents.on('did-finish-load', () => { appliedFactor = 0; setFactor(win) })
   win.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return
+    if (process.platform === 'darwin' && (input.key === 'F11' || (input.control && input.meta && input.code === 'KeyF'))) {
+      event.preventDefault()
+      return
+    }
     // ── Developer tools (Ctrl+Shift+I or F12) — the user manual asks for
     // them in bug reports. Electron's default menu normally provides the
     // shortcut, but that menu is switched off (Menu.setApplicationMenu(null),
@@ -272,7 +279,10 @@ function createWindow() {
   }
   // ── Show maximized once renderer is ready — avoids white flash on launch ───
   win.once('ready-to-show', () => {
-    win.maximize()
+    if (process.platform === 'darwin') {
+      win.setWindowButtonVisibility(false)
+      win.setSimpleFullScreen(true)
+    } else win.maximize()
     win.show()
   })
   // A reload starts the page over: hold songs until it asks for them again
@@ -590,7 +600,7 @@ ipcMain.handle('sync:local',async (_e,action:string,input:any)=>{
   if(action==='import'||action==='rename'){
     const path=join(lib.root(),action==='import'?input.path:input.to)
     if(!lib.inside(path)||!/[.](midi?|kar)$/i.test(path))throw Error('Invalid song')
-    if(action==='import')return lib.write(path,Buffer.from(input.bytes,'base64'))
+    if(action==='import')return lib.replaceSong(path,Buffer.from(input.bytes,'base64'),input.previous,input.lesson)
     if(lib.info(input.path)?.digest!==input.digest)throw Error('Song changed')
     return lib.move([{oldPath:input.path,newPath:path}])
   }
@@ -950,6 +960,16 @@ ipcMain.handle('soundfont:download', (e, id: string) => {
   activeSoundfontDownloads.set(id, download)
   return download
 })
+const chooseImport: ChooseImport = async summary => {
+  const conflicts = summary.changed + summary.renamed
+  const buttons = conflicts ? ['Update existing', 'Keep both', 'Skip existing', 'Cancel'] : ['Import', 'Cancel']
+  const { response } = await dialog.showMessageBox({
+    type: 'question', message: 'Import songs', buttons, cancelId: buttons.length - 1,
+    defaultId: conflicts ? 2 : 0, noLink: true,
+    detail: summaryText(summary) + (conflicts ? '\nUpdates keep practice history. Changed arrangements start with a fresh checkpoint.' : ''),
+  })
+  return conflicts ? (['update','both','skip','cancel'] as const)[response] : response === 0 ? 'update' : 'cancel'
+}
 ipcMain.handle('dialog:openMidi', async () => {
   const result = await openDialog({
     title: t`Open MIDI File`,
@@ -962,17 +982,21 @@ ipcMain.handle('dialog:openMidi', async () => {
   if (result.canceled || !result.filePaths[0]) return null
   const filePath = result.filePaths[0]
   rememberDialogDir('midi', dirname(filePath))
-  const path = await library().importFile(filePath)
+  const path = await library().importFile(filePath, chooseImport)
+  if (!path) return null
   return { fileName: basename(path), filePath: path, base64: songBytes(path).toString('base64') }
 })
 
 async function importDirectory(path: string, legacy = false) {
   try {
-    const { total, failed, inaccessible } = await library().importFolder(path, legacy)
+    const result = await library().importFolder(path, legacy, legacy ? undefined : chooseImport)
+    if (result.cancelled) return null
+    const { total, failed, inaccessible } = result
     if (failed || inaccessible || !total) await dialog.showMessageBox({
       type: 'warning', message: inaccessible ? t`Some folders could not be read.` : failed ? t`Some files could not be imported.` : t`No supported songs found.`,
       detail: t`Imported or matched ${total - failed} of ${total} files. Your originals are unchanged.`,
     })
+    return { moves: result.moves, updated: result.updated }
   } catch (error) {
     dialog.showErrorBox(t`Library import incomplete`, String(error))
   }
@@ -980,10 +1004,10 @@ async function importDirectory(path: string, legacy = false) {
 ipcMain.handle('dialog:openFolder', async () => {
   const result = await openDialog({ title: t`Import folder into Praxiano`, properties: ['openDirectory'] })
   if (result.canceled || !result.filePaths[0]) return null
-  await importDirectory(result.filePaths[0])
-  return library().root()
+  const changes = await importDirectory(result.filePaths[0])
+  return changes ? { root: library().root(), ...changes } : null
 })
-let migration: Promise<void> | undefined
+let migration: ReturnType<typeof importDirectory> | undefined
 ipcMain.handle('fs:scanMidiFolder', async (_e, folderPath: string) => {
   const lib = library()
   if (lib.needsImport()) await (migration ??= importDirectory(lib.root(), true))
@@ -1100,7 +1124,7 @@ ipcMain.handle('fs:writeCachedImport', (_e, path: string, base64: string) => {
   library().write(path, Buffer.from(base64, 'base64'), true)
   appendFileLogEvent(path, { type: 'import', timestamp: Date.now(), summary: 'Imported and converted to MIDI' })
 })
-ipcMain.handle('fs:copyMidiToLibrary', (_e, source: string) => library().importFile(source))
+ipcMain.handle('fs:copyMidiToLibrary', (_e, source: string) => library().importFile(source, chooseImport))
 
 // ── Library folder management — create/rename/delete/move, all scoped to
 // libraryFolder. `Demo` and `Praxiano` are reserved: never renamed, deleted, or
@@ -2302,7 +2326,7 @@ ipcMain.handle('app:confirm-close', () => {
 
 // ── OS-level fullscreen — toggled by the player ───────────────────────
 ipcMain.handle('window:setFullScreen', (_e, value: boolean) => {
-  mainWin?.setFullScreen(value)
+  if (process.platform !== 'darwin') mainWin?.setFullScreen(value)
 })
 
 // ── Auto-update — GitHub Releases as the update feed (see package.json's
@@ -2568,9 +2592,9 @@ app.whenReady().then(async () => {
   // list, no cap, no persistence, no DPR coordination with the piano-roll
   // fix). Nulling it out guarantees there's exactly one zoom path. macOS
   // always shows a menu bar, and Quit and copy/paste in text fields live in
-  // it, so there it gets the app, Edit and Window menus — still no View. ──
+  // it, so there it gets the app and Edit menus — still no View. ──
   Menu.setApplicationMenu(process.platform === 'darwin'
-    ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }])
+    ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }])
     : null)
   createWindow()
   if (updateMode === 'auto') {

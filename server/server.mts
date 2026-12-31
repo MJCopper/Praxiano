@@ -33,6 +33,17 @@ function validId(x: unknown) {
 function number(x: unknown) {
   return Number.isSafeInteger(x) && Number(x) >= 0
 }
+function validateHands(hands: any) {
+  check(['Original', 'Smart', 'Reanalyse'].includes(hands.mode))
+  check(number(hands.count) && hands.count > 0 && hands.count <= 1000000)
+  check(typeof hands.version === 'string' && hands.version.length < 100)
+  for (const map of [hands.auto, hands.manual]) {
+    check(map && typeof map === 'object' && !Array.isArray(map))
+    check(Object.entries(map).every(([i, h]) =>
+      /^(0|[1-9]\d*)$/.test(i) && +i < hands.count && (h === 'L' || h === 'R')))
+  }
+  check(hands.mode !== 'Original' || !Object.keys(hands.auto).length)
+}
 function validateMidi(b: Buffer) {
   check(
     b.length >= 22 &&
@@ -158,6 +169,7 @@ export function service(file: string, token: string, report?: typeof log) {
       }
       if (kind === 'reset') check(id === value.song && value.confirm === true)
       if (kind === 'checkpoint') check(number(value.at) && value.progress && typeof value.progress === 'object')
+      if (kind === 'marks' && value.hands != null) validateHands(value.hands)
       if (kind === 'marks' && value.pair!=null) pathKey(value.pair)
       if (kind === 'marks')
         check(

@@ -4,18 +4,17 @@ import { setChannelVolume } from '../../audio/engine'
 import { t } from '../../utils/i18n'
 import { X } from 'lucide-react'
 import { useStore } from '../../store'
-import { useAndroidWindow } from './window'
 
 export default function AndroidTracks() {
   const practice = usePracticing()
-  const open = useAndroidWindow(s => s.panel === 'tracks')
+  const open = useStore(s => s.trackPanelOpen)
   const tracks = useStore(s => s.tracks)
   if (!open) return null
   return (
     <section className="android-library android-tracks" aria-label={t`Tracks`}>
       <div className="android-library-header">
         <strong>{t`Tracks`}</strong>
-        <button aria-label={t`Close tracks`} onClick={() => useAndroidWindow.setState({ panel: null })}><X size={20} /></button>
+        <button aria-label={t`Close tracks`} onClick={() => useStore.getState().setTrackPanelOpen(false)}><X size={20} /></button>
       </div>
       <div className="android-library-list">
         {practice ? <PracticeMixer /> : tracks.map(track => (

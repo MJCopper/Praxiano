@@ -5,14 +5,15 @@ import { lessonSteps, prepareLessonStep } from './guidedPractice'
 import { drainHitEffects, onHitEffect, pushHitEffect } from '../utils/hitEffectQueue'
 import { currentSession } from './session'
 import { playTouchNote } from '../hooks/useMidiInput'
-import { foldRange } from '../utils/keyView'
+import { shiftedInput, useRangeCue } from './rangePlan'
+import { foldRange, targetRange } from '../utils/keyView'
 import { useStore, playerTrackFlags } from '../store'
 import { shiftMidiRange, useMidiSettings } from '../store/midiSettings'
 import type { ParsedMidi, ParsedNote, TrackState } from '../types'
 import { applySongDefaults, usePractice, practiceGate, enterPractice, leavePractice, setBand, setBandPreset, setHearMine, speedPercent, setSpeedPercent, startTrial } from './practiceMode'
 import { isShown } from '../utils/trackShown'
 import { currentMatcher, onWaitHit, useListen, useWaiting } from './listen'
-import { startWaiting } from './waiting'
+import { pauseWaiting, startWaiting } from './waiting'
 import { useKeyFingers } from './keyFingers'
 import { backToPractice, rememberPracticePlace } from './editRoundTrip'
 
@@ -190,6 +191,16 @@ async function checkPracticeMode(): Promise<number> {
   check(enterPractice(), 'starts a short lesson with a 25-key layout')
   usePractice.setState({ waitOn: true })
   startWaiting()
+  check(useRangeCue.getState().cue?.mode === 'auto' && useRangeCue.getState().cue?.upcoming === 1,
+    'Wait defaults to automatic octave shift on a fresh setup')
+  usePractice.setState({waitOn:false})
+  useStore.setState({playbackState:'playing',currentTime:0})
+  useStore.setState({currentTime:.22})
+  check(!useWaiting.getState().holding && shiftedInput(62) === 74 &&
+    currentMatcher()!.expected[1].midi === 74, 'continuous Auto shifts at song tempo without folding D5')
+  useStore.setState({playbackState:'paused',currentTime:0})
+  usePractice.setState({waitOn:true})
+  startWaiting()
   const playStep = (midi: number) => {
     const matcher = currentMatcher()!
     const wait = useWaiting.getState()
@@ -197,6 +208,35 @@ async function checkPracticeMode(): Promise<number> {
     useListen.setState({ recent: [outcome] })
     return outcome.kind
   }
+  for (const mode of ['skip', 'accompany', 'auto', 'guided'] as const) {
+    useStore.getState().setRangeMode(mode)
+    check(useWaiting.getState().holding, mode + ' keeps Wait armed')
+    if (mode === 'skip' || mode === 'accompany') {
+      check(currentMatcher()!.coverage(0, 1).unreachable === 2, mode + ' excludes both high notes')
+      continue
+    }
+    check(useRangeCue.getState().cue?.upcoming === 1, mode + ' previews the shift before advancing')
+    check(playStep(72) === 'hit' && useRangeCue.getState().cue?.octave === 1, mode + ' shifts for D5')
+    check(targetRange(useStore.getState()).min === 60 && useStore.getState().keyboardOctave === 0,
+      mode + ' shifts the view without changing calibration')
+    pauseWaiting()
+    check(!useWaiting.getState().holding && targetRange(useStore.getState()).min === 60,
+      mode + ' pause preserves the shifted view')
+    startWaiting()
+    check(useRangeCue.getState().cue?.previous === 0, mode + ' resume preserves the pending shift')
+    if (mode === 'guided') check(playStep(62) === 'extra' && useWaiting.getState().at === 0.25, 'guided rejects unshifted input')
+    check(playStep(shiftedInput(mode === 'auto' ? 62 : 74)) === 'hit', mode + ' accepts the original pitch')
+    useStore.setState({loopRegionActive:true,loopStart:.25,loopEnd:.75})
+    const positions: number[] = []
+    const off = useRangeCue.subscribe(s => positions.push(s.cue?.octave ?? 0))
+    check(playStep(76) === 'hit' && useWaiting.getState().at === .25, mode + ' repeats shifted loop')
+    off()
+    check(!positions.includes(0) && useRangeCue.getState().cue?.octave === 1,
+      mode + ' loop does not briefly reset to centre')
+    useStore.setState({loopRegionActive:false,loopStart:null,loopEnd:null,currentTime:0})
+    startWaiting()
+  }
+  useStore.getState().setRangeMode('fold')
   check(playStep(72) === 'hit' && useWaiting.getState().at === 0.25, 'Wait advances from C5 to the D step')
   check(useKeyFingers.getState().fingers.get(62) === 2 && !useKeyFingers.getState().fingers.has(74),
     'finger number follows the folded D onto the playable key')

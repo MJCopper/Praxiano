@@ -1,3 +1,5 @@
+import { RangeControl } from './RangeControl'
+import { useRangeCue } from '../../practice/rangePlan'
 import { usePianoHands } from '../../piano/usePianoTransport'
 import { useStore } from '../../store'
 import { useListen } from '../../practice/listen'
@@ -37,10 +39,9 @@ export function useHandRange() {
   const rebuilt = useStore((s) => !!s.midi?._arranged)
   // notes of your part beyond your keyboard's keys (practice/listen.ts)
   const reach = useListen((s) => s.reach)
-  const octaveIn = useStore((s) => s.octaveIn)
-  const movedIn = useStore((s) => s.midi?._octaveIn ?? 0)
+  const octaveIn = useRangeCue(s => s.cue?.mode === 'fold')
   const beyond = reach ? reach.L.below + reach.L.above + reach.R.below + reach.R.above : 0
-  return { rebuilt, reach, octaveIn, movedIn, beyond }
+  return { rebuilt, reach, octaveIn, movedIn: octaveIn ? beyond : 0, beyond }
 }
 
 export function HandRange({ compact = false }: { compact?: boolean }) {
@@ -73,7 +74,7 @@ export function HandRange({ compact = false }: { compact?: boolean }) {
               : t`${n} ${hand} notes are above it.`,
         )
 
-  const showRange = beyond > 0 || movedIn > 0
+  const showRange = compact || beyond > 0 || movedIn > 0
   if (!showRange && !rebuilt) return null
   const body = (
     <div className="hand-range">
@@ -85,15 +86,7 @@ export function HandRange({ compact = false }: { compact?: boolean }) {
               {reachLines.join(' ')}
             </small>
           )}
-          <label>
-            <input
-              type="checkbox"
-              checked={octaveIn}
-              onChange={(e) => useStore.getState().setOctaveIn(e.target.checked)}
-            />
-            {t`Play them an octave in`}
-          </label>
-          <small>{t`Move out-of-range notes by an octave during practice. With this off, Wait skips unreachable notes.`}</small>
+          <RangeControl />
           {octaveIn && movedIn > 0 && (
             <small>
               {movedIn === 1 ? t`1 note moved an octave in.` : t`${movedIn} notes moved an octave in.`}

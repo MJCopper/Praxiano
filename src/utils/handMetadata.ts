@@ -138,7 +138,7 @@ const HAND_MAP_PREFIX = 'PRAXIANO_HAND_MAP:'
 // fresh — otherwise a file saved before a fix would carry the old, wrong
 // tags forever, since the whole point of the hint is to *skip* recomputing.
 // Cheap to recompute (same single track, no merge), so there's no reason not to.
-export const HAND_ENGINE_VERSION = 14
+export const HAND_ENGINE_VERSION = 15
 // …followed by the trained hand model's name when it reads too ("13mrun2"):
 // hands the model saved are read again without it, and the other way round.
 // An older Praxiano reads the number and ignores the rest.
@@ -293,16 +293,21 @@ export function setHandsUnchecked<T extends { text?: string }>(meta: T[], on: bo
 // elsewhere afterwards stops playing like hands and asks again by itself.
 export const HANDS_APPROVED = 'PRAXIANO_HANDS_APPROVED'
 
-export function setHandsApproved<T extends { text?: string }>(meta: T[], on: boolean): (T | TextMeta)[] {
-  return setMark(meta, HANDS_APPROVED, on)
+export const HANDS_VERIFIED = HANDS_APPROVED + ':verified'
+
+export function setHandsApproved<T extends { text?: string }>(meta: T[], on: boolean, verified = false): (T | TextMeta)[] {
+  const rest = setMark(meta, HANDS_APPROVED, false)
+  return on ? [...rest, { type: 'text' as const, text: verified ? HANDS_VERIFIED : HANDS_APPROVED, ticks: 0 }] : rest
 }
 
 /** Approved: the mark, or a lesson copy Praxiano saved before the mark existed
  *  (an _PRAXIANO_vN file with a Left and a Right track named by its save, and no
  *  "not checked yet" mark): those were approved the old way, nothing to redo */
+export const legacyHandApprovalPath = (path: string) => /_PRAXIANO_v\d+/i.test(path)
+
 export function handsApprovedIn(meta: { text?: string }[], path: string, trackNames: string[]): boolean {
   if (meta.some(m => typeof m.text === 'string' && m.text.startsWith(HANDS_APPROVED))) return true
-  if (handsUncheckedIn(meta) || !/_PRAXIANO_v\d+/i.test(path)) return false
+  if (handsUncheckedIn(meta) || !legacyHandApprovalPath(path)) return false
   const hands = trackNames.map(nameHandFromSuffix)
   return hands.includes('L') && hands.includes('R')
 }

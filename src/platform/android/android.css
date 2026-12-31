@@ -185,7 +185,7 @@
   }
 }
 
-.android-immersive .android-library { position: absolute; inset: 0; width: 100%; z-index: 30; }
+.android-immersive .android-library { position: absolute; inset: 0; width: 100%; z-index: 41; }
 .android-transport-actions button,
 .android-controls-grid > button,
 .android-octave-controls button { min-width: 44px; min-height: 44px; }

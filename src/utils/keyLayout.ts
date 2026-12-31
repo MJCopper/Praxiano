@@ -29,10 +29,12 @@ export const isPortableSize = (n: number) => n === 25 || n === 37 || n === 49
 
 // ── Portable octave buttons ───────────────────────────────────────────────────
 // A portable keyboard's range shifts a whole octave at a time, like the octave
-// buttons on the real thing, and stays on the 88-key piano (A0–C8).
+// buttons on the MPK Mini and KeyStep 37. Other sizes stay on the piano.
 const PIANO_LOW = 21, PIANO_HIGH = 108
 
 export function octaveLimits(size: number): { down: number; up: number } {
+  if (size === 25) return { down: -4, up: 4 }
+  if (size === 37) return { down: -3, up: 3 }
   const r = PIANO_RANGES[size]
   if (!r || !isPortableSize(size)) return { down: 0, up: 0 }
   return {

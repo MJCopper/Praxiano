@@ -32,5 +32,10 @@ export function runMidiInputNotesTest(): number {
   assert.deepEqual(notes.clear().sort((a, b) => a - b), [60, 67])
   assert.equal(notes.lastOn('one', 60), undefined)
   assert.deepEqual([...notes.keys()], [])
+  notes.hold('hardware', 72, 0, 60)
+  notes.hold('hardware', 72, 1, 72)
+  assert.equal(notes.sounding('hardware', 60), 72)
+  assert.equal(notes.release('hardware', 60), false)
+  assert.deepEqual(notes.clear('hardware'), [72])
   return 0
 }

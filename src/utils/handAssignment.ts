@@ -141,8 +141,8 @@ export function assignHands<T extends HandInput>(
 
   const read = runDividingLine(notes, opts)
   if (!secondReader || !opts.secondReading) return { assignments: read, usedFastPath: false }
-  // the trained hand model reads the part again, seeing what the line decided
-  const again = secondReader(read.map(a => a.note), read.map(a => ({ hand: a.hand, confidence: a.confidence })))
+  // the v3 decoder combines a metadata-free prediction with the dividing line
+  const again = secondReader(read.map(a => a.note), read.map(a => ({ hand: a.hand, confidence: a.confidence })), opts)
   return { assignments: read.map((a, i) => ({ note: a.note, hand: again[i].hand, confidence: again[i].confidence })), usedFastPath: false }
 }
 
@@ -151,7 +151,7 @@ export function assignHands<T extends HandInput>(
 // replaces the line's. Staves, the fast path and single lines are not passed
 // to it: there the answer is already certain. Nothing is set by default, so the
 // engine's own tests and audits measure the engine alone.
-export type SecondHandReader = (notes: HandInput[], engine: { hand: Hand; confidence: number }[]) => { hand: Hand; confidence: number }[]
+export type SecondHandReader = (notes: HandInput[], engine: { hand: Hand; confidence: number }[], limits?: Required<HandAssignOptions>) => { hand: Hand; confidence: number }[]
 let secondReader: SecondHandReader | null = null
 let readerTag = ''
 /** `tag` names the reader in the hands saved into files (handMetadata.ts), so

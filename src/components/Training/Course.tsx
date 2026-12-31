@@ -90,6 +90,7 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
     s.setSettingsPanelOpen(true)
   }
   const files = useStore((s) => s.libraryFiles)
+  const handPlans = useStore((s) => s.handPlans)
   const current = useStore((s) => s.midi?._filePath)
   const range = useControllerRange()
   const songs = useLessonIndex((s) => s.songs)
@@ -184,7 +185,7 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
     category: t`Preferred category`,
     level: t`Suitable for your level`,
   }
-  useEffect(() => scan(files, retry > 0), [files, retry, rules.accuracy, rules.speed, rules.passes])
+  useEffect(() => scan(files, retry > 0), [files, handPlans, retry, rules.accuracy, rules.speed, rules.passes])
   useEffect(() => {
     const node = wideLibrary ? results.current : list.current
     if (node) node.scrollTop = page === 'learn' || wideLibrary ? learnScroll : 0

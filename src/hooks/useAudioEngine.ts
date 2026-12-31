@@ -367,11 +367,14 @@ async function openSelectedOutput(): Promise<void> {
   if (usesJzz(useStore.getState().audioEngine)) await initJZZ()
 }
 
-// Wait is paused, so this channel is free from song playback and separate from live keys.
+// In continuous practice prefer a channel unused by the song. Channel 16 belongs to live keys.
 const ACCOMPANIMENT_CHANNEL = 13
 export function playPracticeAccompaniment(note: number, velocity: number): () => void {
-  const engine = useStore.getState().audioEngine
-  const ch = ACCOMPANIMENT_CHANNEL
+  const { audioEngine: engine, playbackState, midi } = useStore.getState()
+  let ch = ACCOMPANIMENT_CHANNEL
+  if (playbackState === 'playing' && midi) {
+    ch = [13, 14, 12, 11, 10, 8, 7, 6, 5, 4, 3, 2, 1, 0].find(c => !midi.tracks.some(t => t.channel === c)) ?? ch
+  }
   if (engine === 'samples') return playSamplesAccompaniment(ch, note, velocity)
   if (engine === 'native') {
     nativeCall('midi', 0xc0 | ch, 0, 0)

@@ -1,4 +1,4 @@
-import { useFullscreen } from '../../components/Workspace/fullscreen'
+import { fullscreenLocked, useFullscreen } from '../../components/Workspace/fullscreen'
 import { registerPlugin, SystemBars } from '@capacitor/core'
 import { create } from 'zustand'
 
@@ -9,14 +9,11 @@ const windowControls = registerPlugin<{
 }>('PraxianoWindow')
 
 type Orientation = 'system' | 'landscape'
-type Panel = 'tracks' | null
 
 export const useAndroidWindow = create<{
   orientation: Orientation
-  panel: Panel
 }>(() => ({
   orientation: 'system',
-  panel: null,
 }))
 
 export function setAndroidOrientation(orientation: Orientation) {
@@ -37,6 +34,7 @@ let queue = Promise.resolve()
 
 export function syncAndroidBars() {
   queue = queue.catch(console.error).then(() => {
+    if (fullscreenLocked()) return SystemBars.hide()
     const editingText = document.activeElement?.matches('input:not([type="range"]), textarea, [contenteditable="true"]')
     return useFullscreen.getState().active && !dialogs && !editingText && !document.hidden
       ? SystemBars.hide()

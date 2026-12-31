@@ -1,12 +1,13 @@
+import { applyPlan, type HandPlan } from './handPlan'
 import { parseMidiBuffer } from '../utils/midiParser'
 import { songKey } from '../utils/songIdentity'
 import type { Analysis, Hand, Reach } from './curriculum'
 export function analyse(
   bytes: ArrayBuffer,
   path: string,
-  options: { rhMaxFingers?: number; lhMaxFingers?: number } = {},
+  options: { rhMaxFingers?: number; lhMaxFingers?: number; handPlan?: HandPlan } = {},
 ): Analysis {
-  const song = parseMidiBuffer(bytes, path.split(/[\\/]/).at(-1)!, path, options)
+  const song = applyPlan(parseMidiBuffer(bytes, path.split(/[\\/]/).at(-1)!, path, options), options.handPlan)
   const notes = song.tracks
     .filter((t) => !t.isDrum)
     .flatMap((t) => t.notes)

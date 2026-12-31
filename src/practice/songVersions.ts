@@ -9,7 +9,7 @@ import { base64ToBytes as fromBase64 } from '../utils/base64'
 // one marked, and of the others the newest whose hands are approved.
 import { create } from 'zustand'
 import { useStore } from '../store'
-import { parseMidiBuffer } from '../utils/midiParser'
+import { readPracticeSong } from './readPracticeSong'
 import { songPracticeState } from '../utils/practiceReadiness'
 import { openSongByPath, type SongOpenResult } from '../utils/queueControl'
 import { usePractice, expectVersionSwitch } from './practiceMode'
@@ -140,7 +140,7 @@ async function readVersionFiles(stale: () => boolean): Promise<{ files: VersionF
       if (stale()) return null
       if (!r?.base64) continue
       const u8 = fromBase64(r.base64)
-      files.push(describe(parseMidiBuffer(u8.buffer as ArrayBuffer, r.fileName ?? '', f.path), f.path, f.n))
+      files.push(describe(readPracticeSong(u8.buffer as ArrayBuffer, r.fileName ?? '', f.path, useStore.getState().handPlans), f.path, f.n))
     } catch { /* not readable: left out */ }
   }
   return stale() ? null : { files, openPath }

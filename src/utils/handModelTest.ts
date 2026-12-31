@@ -1,6 +1,8 @@
 import { assignHands, setSecondHandReader } from './handAssignment'
-import { setHandModelOn, shippedHandModel, handModelOn } from './handModelReader'
-import { noteFeatures, FEATURES } from './handModelFeatures'
+import { setHandModelOn, handModelOn } from './handModelReader'
+import { resolveHands } from '../practice/resolveHands'
+import { lessonReader } from '../practice/lessonReader'
+import weights from '../practice/lessonWeights.json'
 import { forgetReadings, readingStats, takeFreshReadings, addReadings } from './handReadCache'
 
 export function runHandModelTest(): number {
@@ -20,25 +22,24 @@ export function runHandModelTest(): number {
   }
 
   try {
-    const model = shippedHandModel()
-    check(true, 'the shipped model unpacks')
     const notes = piece()
-    const engine = notes.map(n => ({ hand: n.truth, confidence: 0.5 }))
-    const x = noteFeatures(notes, engine)
-    check(x.length === notes.length * FEATURES && x.every(Number.isFinite), 'one row of numbers per note, all finite')
-    const r = model.read(notes, engine)
+    const offRead = assignHands(notes, { secondReading: false }).assignments
+    const r = resolveHands(notes, offRead, { lhMaxFingers: 4, rhMaxFingers: 4 })
     check(r.length === notes.length && r.every(a => a.confidence >= 0 && a.confidence <= 1), 'a hand and a confidence for every note')
+    const raw = lessonReader(weights)(notes)
+    check(r.every((a, i) => a.lessonRight === raw[i] && a.model === (raw[i] >= 0.5 ? 'R' : 'L')),
+      'only the v3 probability drives the neural vote')
     const right = r.filter((a, i) => a.hand === notes[i].truth).length
     check(right / notes.length >= 0.98, `chords below, tune above: hands right ${right} / ${notes.length}`)
 
     // the switch: off = the engine alone, on = the model's answer
     setHandModelOn(false)
     check(!handModelOn(), 'off')
-    const offRead = assignHands(notes).assignments
+    const off = assignHands(notes).assignments
+    check(off.every((a,i) => a.hand === offRead[i].hand), "disabled uses rules")
     setHandModelOn(true)
     const onRead = assignHands(notes).assignments
-    const direct = model.read(notes, offRead.map(a => ({ hand: a.hand, confidence: a.confidence })))
-    check(onRead.every((a, i) => a.hand === direct[i].hand && Math.abs(a.confidence - direct[i].confidence) <= 0.5 / 127 + 1e-9), 'switched on, the engine gives the model\'s reading (kept to 1/127)')
+    check(onRead.every((a, i) => a.hand === r[i].hand), 'the installed reader uses the combined split')
     check(onRead.every((a, i) => a.note === notes[i]), 'in the caller\'s order')
 
     // readings are remembered: the same notes are read once, and a reading
@@ -58,6 +59,11 @@ export function runHandModelTest(): number {
     const moved = notes.map(n => ({ ...n, time: n.time + 0.25 }))
     assignHands(moved)
     check(readingStats().misses === 1, 'other notes are read afresh')
+    forgetReadings()
+
+    assignHands(moved, { lhMaxFingers: 5, rhMaxFingers: 5 })
+    assignHands(moved, { lhMaxFingers: 4, rhMaxFingers: 4 })
+    check(readingStats().misses === 2, 'different finger limits have separate cache entries')
     forgetReadings()
 
     // certain answers never go through the model

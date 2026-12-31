@@ -5,6 +5,8 @@ import { playPracticeAccompaniment } from '../../hooks/useAudioEngine'
 import { getNoteName } from '../../utils/noteNames'
 import { t } from '../../utils/i18n'
 import { base64ToBytes } from '../../utils/base64'
+import { useStore } from '../../store'
+import { applyPlan } from '../../practice/handPlan'
 import { parseMidiBuffer } from '../../utils/midiParser'
 import { songKey } from '../../utils/songIdentity'
 import { passage, type Cue } from '../../practice/analyseLesson'
@@ -36,6 +38,7 @@ export function PassageDrill({
   const [ready, setReady] = useState(false)
   const [pressed, mark] = useState<number[]>([])
   const saved = useRef(false)
+  const handPlan = useStore(s => item.analysis ? s.handPlans[item.analysis.revision] : undefined)
   useEffect(() => {
     let live = true
     setReady(false)
@@ -48,7 +51,7 @@ export function PassageDrill({
         if (!file) throw Error()
         const raw = base64ToBytes(file.base64).buffer
         if (songKey(raw) !== item.analysis?.revision) throw Error()
-        const song = parseMidiBuffer(raw, file.fileName, file.filePath)
+        const song = applyPlan(parseMidiBuffer(raw, file.fileName, file.filePath), handPlan)
         const bars = (song as typeof song & { _barStarts?: number[] })._barStarts ?? [0]
         const notes = song.tracks.filter((t) => !t.isDrum).flatMap((t) => t.notes)
         const next = passage(notes, bars[bar - 1] ?? Infinity, bars[bar] ?? song.duration, hand)
@@ -65,7 +68,7 @@ export function PassageDrill({
     return () => {
       live = false
     }
-  }, [item.path, item.analysis?.revision, bar, hand])
+  }, [item.path, item.analysis?.revision, bar, hand, handPlan])
   useEffect(() => {
     seek(0)
     wrong(0)

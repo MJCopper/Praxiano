@@ -1,3 +1,4 @@
+import { useRangeCue } from '../../practice/rangePlan'
 import { chooseKeyboardSize } from './keyboardPreference'
 import { useMemo, useState, useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { useStore } from '../../store'
@@ -238,16 +239,18 @@ function OctaveControls({ size }: { size: KeyboardSize }) {
   const naming = useStore(s => s.noteNaming)
   const acc = useStore(s => s.accidentals)
   const { down, up } = octaveLimits(size)
+  const cue = useRangeCue(s => s.cue)
+  const manual = cue?.mode !== 'auto' && cue?.mode !== 'guided'
   const r = targetRange({ keyboardSize: size, keyboardOctave: octave })
   const names = naming === 'hidden' ? 'english' : naming
   const shift = (d: number) => useStore.getState().setKeyboardOctave(octave + d)
   return (
     <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)' }}>
-      <OctaveButton dir={-1} enabled={octave > down} onClick={() => shift(-1)} />
+      <OctaveButton dir={-1} enabled={manual && octave > down} onClick={() => shift(-1)} />
       <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 600, color: 'var(--text-default)', whiteSpace: 'nowrap', userSelect: 'none', minWidth: 50, textAlign: 'center' }}>
         {`${getNoteLabel(r.min, names, acc)}–${getNoteLabel(r.max, names, acc)}`}
       </span>
-      <OctaveButton dir={1} enabled={octave < up} onClick={() => shift(1)} />
+      <OctaveButton dir={1} enabled={manual && octave < up} onClick={() => shift(1)} />
     </span>
   )
 }

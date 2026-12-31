@@ -121,10 +121,10 @@ class Batch {
   }
 
   // A held Wait cue changes only the signed opacity and halo padding.
-  sounding(offset: number, on: boolean, pad: number) {
+  sounding(offset: number, on: boolean, pad: number, opacity?: number) {
     const data = this.data
     pad += Math.floor(data[offset+7] / 32) * 32
-    const alpha = Math.abs(data[offset+6]) * (on ? -1 : 1)
+    const alpha = (opacity ?? Math.abs(data[offset+6])) * (on ? -1 : 1)
     if (data[offset+6] === alpha && data[offset+7] === pad) return
     this.glowing += Number(!!(pad & 31)) - Number(!!(data[offset+7] & 31))
     data[offset+6] = alpha
@@ -326,10 +326,10 @@ export class GpuWaterfall {
     layer.removeUnordered(offset / 8)
   }
 
-  updateNote(black: boolean, offset: number, sounding: boolean, glow: number) {
+  updateNote(black: boolean, offset: number, sounding: boolean, glow: number, opacity?: number) {
     const pad = haloPadding(sounding, glow)
     const layer = black ? this.accidental : this.natural
-    layer.sounding(offset, sounding, pad)
+    layer.sounding(offset, sounding, pad, opacity)
   }
 
   end() {

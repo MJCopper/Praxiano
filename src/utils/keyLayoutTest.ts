@@ -68,10 +68,10 @@ export function runKeyLayoutTest(): number {
   check(near(lay[60 - 36].width, 1 / mid.vw), 'mid-glide: a white key is 1/vw wide')
 
   // octave buttons
-  check(JSON.stringify(octaveLimits(25)) === '{"down":-2,"up":3}', `25 keys: 2 octaves down, 3 up (${JSON.stringify(octaveLimits(25))})`)
+  check(JSON.stringify(octaveLimits(25)) === '{"down":-4,"up":4}', `25 keys: 4 octaves down, 4 up (${JSON.stringify(octaveLimits(25))})`)
   check(JSON.stringify(octaveLimits(49)) === '{"down":-1,"up":2}', '49 keys: 1 down, 2 up')
   check(JSON.stringify(octaveLimits(61)) === '{"down":0,"up":0}', '61 keys: no octave buttons')
-  check(clampOctave(25, 9) === 3 && clampOctave(25, -9) === -2, 'octave stays on the 88-key piano')
+  check(clampOctave(25, 9) === 4 && clampOctave(25, -9) === -4 && clampOctave(37, 9) === 3 && clampOctave(37, -9) === -3, 'controller octave limits')
   const up1 = rangeOf(25, 1)
   check(up1.min === 60 && up1.max === 84, '25 keys up an octave: C4–C6')
   check(rangeOf(61, 2).min === 36, 'a standard size ignores the octave')

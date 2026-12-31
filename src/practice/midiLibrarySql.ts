@@ -3,6 +3,8 @@ import { statement, type SqlStatement, type SqlRow } from './historySql'
 // File paths are logical library names. Only the content table holds bytes.
 // Keep entries independent of the practice index so resetting progress is safe.
 export const midiLibrarySchema = [
+  "CREATE TABLE IF NOT EXISTS midi_lessons (song_id INTEGER PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE, data TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS midi_revisions (song_id INTEGER REFERENCES songs(id) ON DELETE CASCADE, digest TEXT, retired INTEGER, checkpoint TEXT, metadata TEXT, PRIMARY KEY(song_id,digest))",
   'CREATE TABLE IF NOT EXISTS midi_blobs (digest TEXT PRIMARY KEY, content BLOB NOT NULL CHECK(typeof(content) = \'blob\'))',
   `CREATE TABLE IF NOT EXISTS midi_files (
     path_key TEXT PRIMARY KEY, path TEXT NOT NULL, digest TEXT NOT NULL REFERENCES midi_blobs(digest),

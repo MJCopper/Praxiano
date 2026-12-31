@@ -28,6 +28,7 @@ import {createRoot} from 'react-dom/client'
 const android = location.hash === '#android'
 if (android) {document.documentElement.classList.add('praxiano-android');await import('/src/platform/android/android.css')}
 window.electronAPI=new Proxy({
+fullscreenLocked:android||location.hash==="#mac",
 syncLocal:async (action,input)=>action==='counts' ? {song:12,take:3,checkpoint:1,attempt:0}
  : action==='meta'&&input.key==='cursor' ? JSON.stringify({snapshot:{at:Date.now(),counts:{song:15,take:4,checkpoint:2,attempt:0}}})
  : action==='meta'&&input.key==='config'
@@ -297,7 +298,8 @@ const browser = await chromium.launch({
   args: ['--disable-gpu', '--disable-background-networking'],
 })
 try {
-  for (const android of process.env.PRAXIANO_ANDROID_ONLY ? [true] : [false, true]) {
+  for (const platform of process.env.PRAXIANO_ANDROID_ONLY ? ['android'] : process.env.PRAXIANO_FULLSCREEN_ONLY ? ['desktop','mac','android'] : ['desktop','android']) {
+    const android = platform === 'android'
     const rotate = android && !!process.env.PRAXIANO_ROTATE
     const page = await browser.newPage(
       android
@@ -326,7 +328,7 @@ try {
       }
     })
     if (process.env.PRAXIANO_CACHED_ONLY) await page.addInitScript(() => { window.forceCachedRoll = true })
-    await page.goto('http://127.0.0.1:' + server.address().port + (android ? '#android' : ''))
+    await page.goto('http://127.0.0.1:' + server.address().port + (android ? '#android' : platform === 'mac' ? '#mac' : ''))
     page.setDefaultTimeout(10000)
     const click = async (name) => {
       const nav = page.locator('.ws-player-nav:visible [aria-keyshortcuts]:visible').filter({hasText:new RegExp('^'+name+'$')})
@@ -579,7 +581,7 @@ try {
       const toolbar = page.locator(android ? '.android-transport' : '.pf-bar')
       if (await toolbar.locator('button:not([data-hint]):not([aria-haspopup="menu"]), input:not([data-hint])').count())
         throw Error('Toolbar control without a hint')
-      for (const control of [page.locator('[data-player-menu]'), page.locator('[data-fullscreen-toggle]'),
+      for (const control of [page.locator('[data-player-menu]'), ...android ? [] : [page.locator('[data-fullscreen-toggle]')],
         toolbar.locator('[data-tour="practice-transport"]'), toolbar.locator('input[type=range]'),
         ...android ? [] : await toolbar.locator('.pf-speed .ws-stepper > *').all()]) {
         const hint = await control.getAttribute('data-hint')
@@ -613,6 +615,15 @@ try {
       await openQuick()
       await quick.getByRole('group',{name:'Hands',exact:true}).waitFor()
       await page.setViewportSize({width:568,height:320})
+      const range = quick.locator('summary').filter({hasText:'Keyboard range'})
+      await range.click()
+      const choice = quick.locator('select.range-choice')
+      for (const mode of ['skip','accompany','guided','auto','fold']) {
+        await choice.selectOption(mode)
+        if (await page.evaluate(() => window.store.getState().rangeMode) !== mode) throw Error('Range mode not applied')
+      }
+      if (await choice.evaluate(el => el.getBoundingClientRect().right > innerWidth)) throw Error('Range choice overflow')
+      await range.click()
       const tracks = quick.locator('details.practice-mixer')
       if (await tracks.locator('.mix-rows').count()) throw Error('Collapsed tracks rendered')
       await tracks.locator('summary').click()
@@ -630,7 +641,8 @@ try {
       }, undefined, {timeout:3000})
       for (const [width,height] of [[320,480],[375,812],[568,320],[812,375],[768,1024],[1440,820]]) {
         await page.setViewportSize({width,height})
-        await quick.getByText('Return home',{exact:true}).scrollIntoViewIfNeeded()
+        if (await quick.getByText('Return home',{exact:true}).count()) throw Error('Unexpected Home shortcut in Practice Controls')
+        await quick.locator('.quick-secondary > :last-child').scrollIntoViewIfNeeded()
         const errors = await quick.evaluate(dialog => {
           const rect = dialog.getBoundingClientRect()
           const problems = []
@@ -691,7 +703,7 @@ try {
       for (const mode of ['free','play','practice']) {
         if (mode === 'play') await page.evaluate(() => window.showTestSong())
         if (mode === 'practice') await page.evaluate(() => window.startTestPractice())
-        if (mode === 'practice') await page.locator('[data-fullscreen-toggle]').click()
+        if (!android && mode === 'practice') await page.locator('[data-fullscreen-toggle]').click()
         await checkFloor('.ws-playfield')
         if (mode === 'play') {
           await bird.waitFor()
@@ -837,6 +849,33 @@ try {
     }
     if (process.env.PRAXIANO_FULLSCREEN_ONLY) {
       const toggle = page.locator('[data-fullscreen-toggle]')
+      if (platform !== 'desktop') {
+        await page.waitForFunction(() => window.nativeFullscreen === true)
+        await page.evaluate(() => sessionStorage.setItem('fullscreenOptions', JSON.stringify({startup:false,autoHide:false,delay:10,info:true})))
+        await page.reload()
+        await page.locator('.ws-hero').waitFor()
+        await page.waitForFunction(() => window.nativeFullscreen === true)
+        if (await toggle.count()) throw Error('Fullscreen toggle on Home')
+        await click('Play')
+        await page.locator('[data-fullscreen-player]').waitFor()
+        await page.keyboard.press('F11')
+        await page.keyboard.press('Escape')
+        if (await toggle.count() || !await page.evaluate(() => window.nativeFullscreen)) throw Error('Fullscreen unlocked')
+        if (android) {
+          await page.locator('.android-transport [aria-label="Library"]').click()
+          await page.locator('.android-library').waitFor()
+          await page.locator('.android-transport [aria-label="Library"]').click()
+        }
+        await page.evaluate(() => window.store.getState().openSettingsWindow('appearance'))
+        const card = page.locator('[data-setting-card="fullscreen"]')
+        await card.waitFor()
+        if (await card.locator('select').inputValue() !== '10' || await card.locator('select').isEnabled()) throw Error('Fullscreen preferences lost')
+        if (await card.getByText('Start in fullscreen').count()) throw Error('Fullscreen startup option exposed')
+        if (errors.length) throw Error(errors.join(' '))
+        console.log('Locked fullscreen passed', platform)
+        await page.close()
+        continue
+      }
       async function checkCaption() {
         if (android) return
         const metrics = await toggle.evaluate(button => {
@@ -857,6 +896,8 @@ try {
       const idle = page.locator('[data-fullscreen-player][data-idle-player]')
       await toggle.click()
       await full.waitFor()
+      await page.locator('[data-tour="tab-library"]').waitFor()
+      await page.keyboard.press('Escape')
       await idle.waitFor()
       await toggle.waitFor({state:'hidden'})
       const key = page.locator('[data-android-note="60"]').first()
@@ -870,6 +911,22 @@ try {
       await page.evaluate(() => window.showTestSong())
       await page.keyboard.press('F11')
       await full.waitFor()
+      const menu = page.locator('dialog.ws-player-menu[open]')
+      await page.locator('[data-player-menu]').click()
+      await menu.getByText('Library panel', {exact:true}).click()
+      const library = page.locator('[data-tour="tab-library"]')
+      await library.waitFor()
+      await page.locator('[data-player-menu]').click()
+      await menu.getByText('Song tools', {exact:true}).click()
+      await menu.getByText('Tracks', {exact:true}).click()
+      const tracks = page.locator('[data-tour="tracks-panel"]')
+      await tracks.waitFor()
+      await page.keyboard.press('Escape')
+      await tracks.waitFor({state:'detached'})
+      await library.waitFor()
+      await page.keyboard.press('Escape')
+      await library.waitFor({state:'detached'})
+      if (!await page.evaluate(() => window.nativeFullscreen)) throw Error('Closing panels exited fullscreen')
       await page.evaluate(() => window.startTestPractice())
       await full.waitFor()
       await idle.waitFor()

@@ -1,3 +1,6 @@
+import { handPlanStamp } from '../practice/readPracticeSong'
+import { songKey } from '../utils/songIdentity'
+import { base64ToBytes } from '../utils/base64'
 import { useWaiting } from '../practice/waitState'
 import { syncChanged } from '../sync/changes'
 import { create } from 'zustand'
@@ -132,6 +135,9 @@ export function scan(files: { path: string }[], retry = false) {
     id = ++seq
   let worker: Worker | undefined, interrupt: (() => void) | undefined
   const current = () => id === seq
+  const plans = useStore.getState().handPlans
+  const hasPlans = Object.keys(plans).length > 0
+  const handStamp = (revision?: string) => revision ? handPlanStamp(plans[revision]) : ''
   const read = (path: string, base64: string) =>
     new Promise<Analysis | undefined>((resolve, reject) => {
       worker ??= new Worker(new URL('../practice/catalog.worker.ts', import.meta.url), { type: 'module' })
@@ -153,7 +159,8 @@ export function scan(files: { path: string }[], retry = false) {
         clearTimeout(timer)
         reject(Error('Analysis worker unavailable'))
       }
-      worker.postMessage({ base64, path, options: { rhMaxFingers, lhMaxFingers } })
+      const handPlan = hasPlans ? plans[songKey(base64ToBytes(base64).buffer as ArrayBuffer)] : undefined
+      worker.postMessage({ base64, path, options: { rhMaxFingers, lhMaxFingers, handPlan } })
     })
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
   const blocked = () => document.hidden || useCourse.getState().paused ||
@@ -274,7 +281,7 @@ export function scan(files: { path: string }[], retry = false) {
         const path = chunk[j],
           old = items[i + j]
         const stamp = stamps.get(path)
-        if (!stamp || stamp !== old.stamp || (retry && old.error)) missing.push(i + j)
+        if (!stamp || stamp + handStamp(old.analysis?.revision) !== old.stamp || (retry && old.error)) missing.push(i + j)
       }
       for (let k = 0; k < missing.length; k += 8) {
         const batch = missing.slice(k, k + 8),
@@ -288,7 +295,7 @@ export function scan(files: { path: string }[], retry = false) {
           const analysis = file ? await read(path, file.base64) : undefined
           if (!current()) return
           const edit = edited.get(path) ?? useCourse.getState().items[pos]?.edit
-          write.push({ path, analysis, error: !analysis, stamp: stamps.get(path) ?? '', edit })
+          write.push({ path, analysis, error: !analysis, stamp: (stamps.get(path) ?? '') + handStamp(analysis?.revision), edit })
 
           await wait(6)
         }

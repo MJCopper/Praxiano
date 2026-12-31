@@ -1,3 +1,5 @@
+import { songKey } from '../utils/songIdentity'
+import { engineVersion } from './handAnalysis'
 import { Midi } from '@tonejs/midi'
 import { isPracticeReady, readyToAdd } from './scanReady'
 import { useStore } from '../store'
@@ -27,6 +29,18 @@ export function runScanReadyTest(): number {
   let pass = 0, fail = 0
   const check = (c: boolean, m: string) => { c ? pass++ : (fail++, console.error('FAIL:', m)) }
   check(isPracticeReady(song('hands'), 'a_PRAXIANO_v1.mid', 'C:/Praxiano/a_PRAXIANO_v1.mid'), 'a lesson copy Praxiano saved, Left Hand + Right Hand: ready')
+  const original = song('hands')
+  const key = songKey(original)
+  const name = 'a_PRAXIANO_v1.mid'
+  const before = useStore.getState().handPlans
+  const manual = Object.fromEntries(Array.from({length:60},(_,i) => [i, 'R' as const]))
+  // Deliberately exchange the two tracks. A scan must see the same crossed
+  // arrangement as the player, then immediately honour Restore original.
+  const swapped = { ...manual, ...Object.fromEntries(Array.from({length:60},(_,i) => [i+60, 'L' as const])) }
+  useStore.setState({handPlans:{[key]:{count:120,version:engineVersion,mode:'Original',auto:{},manual:swapped}}})
+  check(!isPracticeReady(original,name,name), 'scan checks the saved split')
+  useStore.setState({handPlans:before})
+  check(isPracticeReady(original,name,name), 'restoring the original restores readiness')
   check(!isPracticeReady(song('hands'), 'a.mid', 'C:/a.mid'), 'a downloaded file named for the hands, never approved: not ready yet')
   check(!isPracticeReady(song('tune'), 'c.mid', 'C:/c.mid'), 'a piano all in one hand: not added, it needs preparing first')
   check(!isPracticeReady(song('mixed'), 'b.mid', 'C:/b.mid'), 'one piano track with both hands: not ready yet (Prepare for practice)')

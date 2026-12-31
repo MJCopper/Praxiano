@@ -1,4 +1,5 @@
 import { withoutMidiExtension } from '../../utils/songTitle'
+import { fullscreenLocked } from './fullscreen'
 import { FullscreenButton } from './FullscreenButton'
 import { controlPanel } from '../../piano/mode'
 import PlaybackControls, { MasterVolume } from '../Transport/PlaybackControls'
@@ -94,7 +95,7 @@ export function PianoBar({ mobile }: {
           <Repeat />
         </IconAction>
     ))}
-    <FullscreenButton />
+    {!fullscreenLocked() && <FullscreenButton />}
   </>
   return mobile ? (
     <div className="android-transport">
