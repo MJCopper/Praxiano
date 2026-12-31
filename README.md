@@ -1,3 +1,6 @@
+> [!WARNING]
+> Praxiano is a personal project and is currently in beta. It may contain bugs or behave unexpectedly. No guarantees are provided. **Use at your own risk.**
+
 <p align="center">
   <img src="assets/Praxiano-Logo.png" width="128" alt="Praxiano logo">
 </p>
