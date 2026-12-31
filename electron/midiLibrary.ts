@@ -140,7 +140,7 @@ export function midiLibrary(db: DatabaseSync) {
             continue
           }
           if (match && policy === 'skip') continue
-          const bytes = await readFile(join(source, relative(base, path)))
+          const bytes = await readFile(join(source, relative(base, file.source ?? path)))
           if (createHash('sha256').update(bytes).digest('hex') !== digest) throw Error('Source changed')
           if (match && policy === 'both') atomic(() => store(path, bytes))
           else {

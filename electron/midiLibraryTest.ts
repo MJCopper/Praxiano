@@ -1,3 +1,4 @@
+import { planImports } from '../src/practice/songImport'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
@@ -9,6 +10,15 @@ import { midiLibrarySchema } from '../src/practice/midiLibrarySql'
 import { mobileMidiLibrary } from '../src/platform/android/midiLibrary'
 
 export async function runMidiLibraryTest() {
+  // Older clients indexed songs by their own folder layout, without a manifest.
+  const prior = { path: 'C:\\Library\\Pop\\Artist - Song - Easy.mid', digest: 'old' }
+  const incoming = { path: 'C:\\Library\\Lessons\\Pop\\Artist - Song - Medium.mid', digest: 'new' }
+  const relocated = planImports([incoming], [prior])
+  assert.equal(relocated.summary.renamed, 1)
+  assert.equal(relocated.plans[0].source, incoming.path)
+  assert.equal(relocated.plans[0].path, prior.path.replace('Easy', 'Medium'))
+  assert.equal(planImports([{ ...incoming, path: incoming.path.replace('Medium','Simple') }], [prior]).summary.added, 1)
+  assert.equal(planImports([incoming], [prior, { ...prior, path: prior.path.replace('Pop','Other') }]).plans[0].match, undefined)
   const root = await mkdtemp(join(tmpdir(), 'praxiano-midi-'))
   const source = join(root, 'songs'), data = join(root, 'data')
   const song = join(source, 'A.mid'), renamed = join(source, 'New', 'B.mid')
@@ -78,6 +88,17 @@ export async function runMidiLibraryTest() {
     const extra = join(source, 'Lessons', 'Study - Hard (2).mid')
     assert.deepEqual(lib.read(extra), other)
     lib.remove(extra)
+    const alternate = join(root,'Revised lessons')
+    await mkdir(alternate)
+    await writeFile(join(alternate, second), other)
+    await lib.importFolder(alternate, false, async summary => {
+      assert.equal(summary.changed, 1)
+      assert.equal(summary.added, 0)
+      return 'update'
+    })
+    assert.deepEqual(lib.read(updated), other)
+    assert.deepEqual(store.load(updated), history)
+    assert.equal(lib.info(join(source,'Revised lessons',second)), undefined)
     lib.remove(updated)
     const copy = lib.write(join(source, 'copy.mid'), bytes)
     const inspect = new DatabaseSync(join(data, 'history.sqlite'), { readOnly: true })

@@ -66,7 +66,7 @@ function collectImports(paths: string[], recovering = false, legacy = false, cho
         candidates.push({ path, digest, lesson })
       }
       const result = planImports(candidates, await practice.importInventory())
-      for (const plan of result.plans) plans.set(plan.path, plan)
+      for (const plan of result.plans) plans.set(plan.source ?? plan.path, plan)
       policy = await choose(result.summary)
     }
     for (const path of paths) {
@@ -79,17 +79,18 @@ function collectImports(paths: string[], recovering = false, legacy = false, cho
           continue
         }
         const plan = plans.get(path)
+        const target = plan?.path ?? path
         const previous = plan?.match
         if (policy === 'cancel' || (policy === 'skip' && previous)) {
           await Filesystem.deleteFile(options)
           saved.skipped++
           continue
         }
-        if (plan && previous?.from === path && previous.digest === plan.digest &&
-            (await practice.songInfo(path))?.digest === plan.digest) {
+        if (plan && previous?.from === target && previous.digest === plan.digest &&
+            (await practice.songInfo(target))?.digest === plan.digest) {
           if (plan.lesson && JSON.stringify(previous.lesson) !== JSON.stringify(plan.lesson))
-            await practice.sync('lesson', { path, digest: plan.digest, lesson: revision(plan) })
-          saved.paths.push(path)
+            await practice.sync('lesson', { path: target, digest: plan.digest, lesson: revision(plan) })
+          saved.paths.push(target)
           saved.existing++
           await Filesystem.deleteFile(options).catch(console.error)
           continue
@@ -99,8 +100,8 @@ function collectImports(paths: string[], recovering = false, legacy = false, cho
         if (typeof data !== 'string') throw Error('Invalid staged file')
         const update = plan && (!previous || policy === 'update')
           ? { previous, lesson: revision(plan), digest: plan.digest } : undefined
-        const entry = await practice.importSong(path, data, info.mtime, update)
-        if (update && previous && previous.from !== path) saved.moves.push({ oldPath: previous.from, newPath: path })
+        const entry = await practice.importSong(target, data, info.mtime, update)
+        if (update && previous && previous.from !== target) saved.moves.push({ oldPath: previous.from, newPath: target })
         if (await practice.readSong(entry.path) !== data) throw Error('MIDI verification failed')
         if (recovering && !legacy && entry.path !== path) recovered.set(path, entry.path)
         saved.paths.push(entry.path)

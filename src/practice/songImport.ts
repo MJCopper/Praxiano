@@ -2,7 +2,7 @@ import { parseMidi } from 'midi-file'
 import { statement } from './historySql'
 
 export type Policy = 'update' | 'both' | 'skip' | 'cancel'
-export type Summary = { added: number; changed: number; unchanged: number; renamed: number }
+export type Summary = { added: number; changed: number; unchanged: number; renamed: number; librarySize?: number; relocated?: number }
 export type ChooseImport = (summary: Summary) => Promise<Policy>
 export type Lesson = {
   id: string; category: string; artist: string; title: string; difficulty: string
@@ -34,7 +34,7 @@ export function manifestEntry(entry: Lesson | undefined, digest: string): Lesson
 }
 export type Candidate = { path: string; digest: string; lesson?: Lesson }
 export type Match = { from: string; digest: string; lesson?: Lesson }
-export type Planned = Candidate & { match?: Match }
+export type Planned = Candidate & { match?: Match; source?: string }
 export const normal = (path: string) => path.replace(/\\/g, '/').normalize('NFC').toLowerCase()
 const suffix = / - (Easy|Medium|Hard|Simple)\.midi?$/i
 export function describe(path: string, digest: string, id: string): Lesson {
@@ -50,7 +50,7 @@ export function family(path: string) {
   return normal(path).replace(/ - (easy|medium|hard)\.midi?$/, ' - full.mid')
 }
 
-// Only infer a difficulty rename when both sides are unique within one folder.
+// Prefer the stored location. Legacy collections can have a different root.
 // Never merge Simple and two-hand versions or consume another exact destination.
 export function planImports(files: Candidate[], library: Candidate[]) {
   const summary: Summary = { added: 0, changed: 0, unchanged: 0, renamed: 0 }
@@ -67,7 +67,14 @@ export function planImports(files: Candidate[], library: Candidate[]) {
   const id = (f: Candidate) => f.lesson?.id ?? ''
   const known = unique(library, path), groups = unique(library, group), ids = unique(library, id)
   const requested = unique(files, path), targets = unique(files, group), incomingIds = unique(files, id)
+  const filename = (f: Candidate) => normal(f.path).split('/').pop()!
+  const graded = (f: Candidate) => filename(f).replace(/ - (easy|medium|hard|lesson)\.midi?$/, ' - full.mid')
+  const names = unique(library, filename), incomingNames = unique(files, filename)
+  const grades = unique(library, graded), incomingGrades = unique(files, graded)
+  const reserved = new Set<string>()
+  summary.librarySize = library.length
   const plans: Planned[] = files.map(file => {
+    const source = file.path
     let old = known.get(path(file))
     if (old === undefined) {
       const previous = incomingIds.get(id(file)) && ids.get(id(file))
@@ -75,11 +82,31 @@ export function planImports(files: Candidate[], library: Candidate[]) {
       if (candidate && !requested.has(path(candidate)) &&
           (!id(candidate) || !id(file) || id(candidate) === id(file))) old = candidate
     }
+    // Pre-manifest libraries may have been imported one category at a time,
+    // flattened, or synced under a different parent. Keep their folder layout.
+    if (old === undefined && (file.lesson || suffix.test(file.path))) {
+      const exact = incomingNames.get(filename(file)) && names.get(filename(file))
+      const candidate = exact ?? (incomingGrades.get(graded(file)) && grades.get(graded(file)))
+      if (candidate && !requested.has(path(candidate)) && !reserved.has(path(candidate)) &&
+          !(id(candidate) && incomingIds.has(id(candidate)))) old = candidate
+    }
+    if (old && !requested.has(path(old))) {
+      const folder = old.path.slice(0, Math.max(old.path.lastIndexOf('/'), old.path.lastIndexOf('\\')) + 1)
+      const destination = filename(file) === filename(old) ? old.path : folder + file.path.split(/[\\/]/).pop()!
+      const target = normal(destination)
+      if (target !== path(old) && target !== path(file) && (known.has(target) || requested.has(target))) {
+        old = undefined
+      } else {
+        if (normal(destination) !== path(file)) summary.relocated = (summary.relocated ?? 0) + 1
+        file = { ...file, path: destination }
+      }
+    }
+    if (old) reserved.add(path(old))
     if (!old) summary.added++
     else if (old.path !== file.path) summary.renamed++
     else if (old.digest === file.digest) summary.unchanged++
     else summary.changed++
-    return { ...file, match: old ? { from: old.path, digest: old.digest, lesson: old.lesson } : undefined }
+    return { ...file, source, match: old ? { from: old.path, digest: old.digest, lesson: old.lesson } : undefined }
   })
   return { plans, summary }
 }
@@ -124,7 +151,9 @@ export function asCandidate(row: Record<string, unknown>): Candidate {
   return { path: String(row.path), digest: String(row.digest), lesson: row.data ? JSON.parse(String(row.data)) : undefined }
 }
 export function summaryText(s: Summary) {
-  return [s.added + ' new', s.changed + ' changed', s.renamed + ' renamed', s.unchanged + ' unchanged'].join(' · ')
+  return [s.added + ' new', s.changed + ' changed', s.renamed + ' renamed', s.unchanged + ' unchanged'].join(' · ') +
+    (s.librarySize == null ? '' : '\nSongs in this library: ' + s.librarySize) +
+    (s.relocated ? '\nMatched in existing folders: ' + s.relocated : '')
 }
 
 // Check the new score before retiring a working copy.
