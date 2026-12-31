@@ -29,16 +29,13 @@ async function start() {
     { default: Transport, AndroidControls: Controls, AndroidOctaveControls: OctaveControls, AndroidLifecycle: Lifecycle },
     { default: Library },
     { default: Tracks },
-    { installTouchKeyboard },
   ] = await Promise.all([
     import('./mountApp'),
     import('./platform/android/AndroidTransport'),
     import('./platform/android/AndroidLibrary'),
     import('./platform/android/AndroidTracks'),
-    import('./platform/android/touchKeyboard'),
   ])
   mountApp({ Transport, Controls, Library, Tracks, OctaveControls, Lifecycle })
-  installTouchKeyboard()
 }
 
 void start().catch(error => {

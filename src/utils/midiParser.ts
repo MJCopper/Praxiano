@@ -344,10 +344,8 @@ export function midiToKeyIndex(midi: number): number {
   return midi - 21
 }
 
-export function isBlackKey(midi: number): boolean {
-  const note = midi % 12
-  return [1, 3, 6, 8, 10].includes(note)
-}
+export { isBlackKey } from './keyLayout'
+
 
 // ── Notes actually sounding at a given playback time ──────────────────────────
 // Every note whose [onset, onset+duration) window contains `time`, across every

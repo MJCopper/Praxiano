@@ -1,8 +1,8 @@
 import { useLiveFeedback, useLiveValue } from '../../practice/useLiveFeedback'
 import LoopBars from './LoopBars'
 import { ToolbarMetronome } from '../Transport/TopBar'
-import { Stepper } from '../Workspace/Controls'
-import { setSpeedPercent, tempoLimits, metronomeAllowed } from '../../practice/practiceMode'
+import { PianoSpeed } from '../Workspace/PianoSpeed'
+import { usePianoToolbar, usePianoSpeed } from '../../piano/usePianoTransport'
 import { useCoachSlot } from '../Workspace/CoachSlot'
 import { createPortal } from 'react-dom'
 import {NoteMetrics} from './NoteMetrics'
@@ -31,7 +31,7 @@ import { useReview } from '../../practice/reviewState'
 import { allTakes, cachedHistory } from '../../practice/history'
 import { noteAccuracy, type TakeRecord } from '../../practice/take'
 import { useWaiting } from '../../practice/listen'
-import { play, stop } from '../../hooks/usePlayback'
+import { PianoEngine } from '../../piano/PianoEngine'
 import { useMic } from '../../practice/acoustic'
 import { QuickInputs } from './PracticeInputs'
 
@@ -194,32 +194,32 @@ function returnToTraining() {
 }
 
 function PracticeTransport() {
-  const speed = useStore(s => s.originalBpm ? Math.round(100*s.bpm/s.originalBpm) : 100)
+  const { metronome } = usePianoToolbar()
   const title = useStore(s => s.midi?.fileName)
   const accuracy = useLiveValue(noteAccuracy)
   return <section className="pf-practice-controls">
     <strong>{title}</strong>
     <span>{t`Accuracy`} {accuracy === null ? '—' : accuracy+'%'}</span>
-    <Stepper label={t`Speed (%)`} value={speed} {...tempoLimits()} change={setSpeedPercent}/>
+    <PianoSpeed />
     <LoopBars/>
-    <ToolbarMetronome unavailable={metronomeAllowed() ? undefined : t`Unavailable in this mode`}/>
+    <ToolbarMetronome unavailable={metronome ? undefined : t`Unavailable in this mode`}/>
   </section>
 }
 function Quick({ close }: { close: () => void }) {
   const { views, current } = usePlayerView()
   const [guide, setGuide] = useState(false)
-  const p = usePractice()
+  const { lessonOpen, way } = usePianoToolbar()
   const tracks = useStore((s) => s.tracks)
   const hud = useFeedback((s) => s.hud)
   const autoBar = useFeedback((s) => s.autoBar)
   return (
     <div className="coach-options" role="region" aria-label={t`Quick practice`}>
-      {!p.trial && p.songReady && <PracticeTransport />}
+      {lessonOpen && <PracticeTransport />}
       <PracticeModes />
-      {p.way !== 'perform' && <HandChoice />}
+      {way !== 'perform' && <HandChoice />}
       <HandRange compact />
       <QuickArrangements close={close} />
-      {!p.trial && p.songReady && (
+      {lessonOpen && (
         <details onToggle={(e) => setGuide(e.currentTarget.open)}>
           <summary>{t`Guided practice`}</summary>
           {guide && <GuidedPractice close={close} />}
@@ -268,7 +268,7 @@ export function PracticeFeedback({ pdf }: { pdf: boolean }) {
   const holding = useWaiting((s) => s.holding)
   const summary = useStore((s) => s.practiceSummaryEnabled)
   const ready = usePractice((s) => s.songReady)
-  const speed = useStore((s) => (s.originalBpm > 0 ? Math.round((s.bpm / s.originalBpm) * 100) : 100))
+  const speed = usePianoSpeed()
   const dismiss = () => useFeedback.setState({ round: null })
   useEffect(() => {
     let live = true
@@ -336,9 +336,7 @@ export function PracticeFeedback({ pdf }: { pdf: boolean }) {
                   data-primary="true"
                   onClick={() => {
                     dismiss()
-                    stop()
-                    useStore.setState({ currentTime: round.passage?.from ?? round.from })
-                    play()
+                    PianoEngine.retryPassage(round.passage?.from ?? round.from)
                   }}
                 >{t`Retry`}</button>
                 {round.end === 'end' && <button onClick={returnToTraining}>{t`Next activity`}</button>}

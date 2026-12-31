@@ -1,4 +1,6 @@
-import { lightKey, clearAllKeys } from '../audio/playbackLights'
+import { activeMidiData, scheduleSong } from '../audio/songSchedule'
+import { tempoRatio } from '../piano/mode'
+import { clearAllKeys } from '../piano/noteLifecycle'
 import {useInstrument} from '../audio/liveInstrument'
 import {awaitSoundBank} from '../audio/loadBank'
 import { attachMirror, monitorMic } from '../audio/studioMirror'
@@ -13,28 +15,14 @@ import { attachMirror, monitorMic } from '../audio/studioMirror'
 import { useEffect } from 'react'
 import type { WorkletSynthesizer } from 'spessasynth_lib'
 import { useStore } from '../store'
-import { pushHitEffect, amberHex } from '../utils/hitEffectQueue'
-import { isHomogeneousHandTrack } from '../utils/handColors'
-import { liveHandColor } from '../audio/liveHandColor'
-import { NES } from '../utils/noteEditorState'
+import { PreviewNotes } from '../audio/previewNotes'
 import { programTimeline } from '../audio/programTimeline'
 import { eventCursor } from '../audio/eventCursor'
 import { createStudioSoundfontLoader } from '../audio/studioSoundfonts'
-import { studioScheduleChanged } from '../audio/studioScheduleChanged'
+import { studioScheduleChanged, studioLightsChanged } from '../audio/studioScheduleChanged'
 import { volumeAt, expressionAt, valueAt, volumeRatio } from '../audio/songVolume'
 import { useMidiSettings, latencyOffsetSec, midiPrefsReady } from '../store/midiSettings'
-import { isShown } from '../utils/trackShown'
 import { t } from '../utils/i18n'
-
-// ── Live edit-buffer awareness — mirrors useAudioEngine.ts's activeMidiData().
-// Gated on NES.dirty, not just NES.editMidi being non-null — the edit buffer
-// exists the instant edit mode opens, before any real edit happens, and
-// routing through it unconditionally broke audio the moment the toolbar
-// opened (see useAudioEngine.ts for the full explanation). Only reroute once
-// there's an actual edit worth protecting. ─────────────────────────────────
-function activeMidiData(): any {
-  return (NES.dirty && NES.editMidi) ? NES.editMidi : useStore.getState().midi
-}
 
 // ── GeneralUser GS outputs at a lower reference level than jzz-synth-tiny.
 // This constant normalises perceived loudness at equal masterVolume settings.
@@ -310,44 +298,23 @@ function schedulePlayback(callback: () => void, delay: number) {
   _schedule.add(timer)
 }
 
-// ── Rolling lookahead scheduling ──────────────────────────────────────────
-// How far ahead (real seconds) buildSamplesPlayer keeps scheduled at any
-// moment, and how often it tops that back up. Previously the whole REST OF
-// THE SONG was scheduled in one synchronous burst at playback start — for a
-// real file that's tens of thousands of individual timers (one each for
-// every note-on, note-off, and key light) all in flight at once. Harmless
-// while they're spread out over the song, but whenever the music itself
-// puts a lot of them due at nearly the same instant — a full section
-// landing together, a rich chord — the browser has to fire that whole
-// cluster one at a time on its one JS thread, which is exactly the
-// "stutters every bar or so" bug this fixes (confirmed live: 20,000+ timers
-// armed at once on a real file, 141 clusters of 8-11 simultaneous fires in
-// under a minute of playback). Keeping only a couple of seconds scheduled
-// at a time bounds how large that cluster can ever get, independent of how
-// the song is written or how long it is — the standard "don't schedule the
-// whole timeline up front" pattern for real-time audio/MIDI playback.
+// Only instrument changes and controllers use a rolling lookahead.
 const LOOKAHEAD_SEC = 1.5
 const REFILL_MS = 400
 
 let _refillTimer: ReturnType<typeof setInterval> | null = null
 // ── Frozen at the start of each scheduling run (playback start/resume/seek,
-// or a live rebuild on bpm/transpose/mute/solo/visibility change) and reused
+// or a live rebuild on bpm/transpose/mute/solo change) and reused
 // by every refill tick until the next one — matches the original one-shot
 // scheduler's behaviour exactly: a live per-track setting doesn't retroactively
 // change notes already scheduled, only the next rebuild does. ────────────────
 const _epochTracks = new Map<number, ReturnType<typeof useStore.getState>['tracks'][number]>()
 let _epochMidiData: any = null
 let _epochRatio = 1
-let _epochTranspose = 0
-let _epochHitEffectScope: ReturnType<typeof useStore.getState>['hitEffectScope'] = 'keyboard'
 let _epochHasSolo = false
 let _epochStartPerf = 0     // performance.now() when this scheduling run began
 let _epochStartFileSec = 0  // file-native seconds at that same moment
-// trackIndex -> next index into that track's notes/sustainEvents to consider.
-// Both arrays are already time-ordered (parsed straight off the MIDI file),
-// so a forward-only cursor per track is enough — no re-scanning already-
-// scheduled notes on every refill.
-const _noteCursor = new Map<number, number>()
+// Per-track controller cursors.
 const _sustainCursor = new Map<number, number>()
 // the song's own volume (CC7) and expression (CC11) moves still to come, per track
 const _volumeCursor = new Map<number, number>()
@@ -357,10 +324,18 @@ const _volumeTrackByCh = new Map<number, any>()
 // Instrument switches still to come this run, per channel (see programTimeline)
 let _programSwitches: { ch: number; time: number; program: number }[] = []
 let _programCursor = 0
-// trackIndex -> isHomogeneousHandTrack(track.notes), computed once per rebuild
-// rather than on every refill tick — the result can't change mid-run since
-// _epochMidiData itself is frozen for the run.
-const _homogeneousCache = new Map<number, boolean>()
+let song: ReturnType<typeof scheduleSong> | undefined
+
+function attackSample(channel: number, key: number, velocity: number, duration: number) {
+  const synth = _synth
+  if (!synth) return
+  try {
+    synth.noteOn(channel, key, velocity)
+    schedulePlayback(() => { try { synth.noteOff(channel, key) } catch {} }, duration)
+  } catch (error) {
+    console.error('[Praxiano Samples] noteOn error:', error)
+  }
+}
 
 // ── Current playback position in file-native seconds, computed the same way
 // usePlayback.ts's own fallback clock does (elapsed real time × tempo ratio)
@@ -382,6 +357,9 @@ function resetSustainPedals() {
 
 // ── Cancel all pending note timeouts and silence the synth ───────────────────
 function clearSchedule() {
+  previews.clear()
+  song?.stop()
+  song = undefined
   _schedule.forEach(t => clearTimeout(t))
   _schedule.clear()
   if (_refillTimer) { clearInterval(_refillTimer); _refillTimer = null }
@@ -616,15 +594,6 @@ export async function loadSelectedSoundfont(id: string): Promise<void> {
   await _loadExtraBank?.(id)
 }
 
-// ── Start a rolling scheduling run for playback beginning at startSec ────────
-// usePlayback.ts handles currentTime tracking and end-of-song detection —
-// this only handles note-on/off scheduling and key lighting. Does the cheap,
-// track-count-proportional setup (program changes, pedal-already-down replay,
-// per-track cursors) up front, schedules the first LOOKAHEAD_SEC window
-// immediately, then leaves refillSchedule() running on a timer to keep
-// topping that window up for as long as this playback run lasts — see the
-// rolling-lookahead comment above _refillTimer for why, instead of scheduling
-// every note in the file in one go here.
 // ── When Praxiano's Native engine (or any other app) takes the sound card for
 // itself, the browser suspends this context and never resumes it on its own:
 // switching back to Samples played nothing until a restart. Woken whenever
@@ -633,23 +602,23 @@ function wakeContext() {
   if (_ctx && _ctx.state === 'suspended') _ctx.resume().catch(() => {})
 }
 
+// Song attacks and lights share the playback timeline. Only program changes
+// and controllers need the rolling lookahead prepared by refillSchedule.
 function buildSamplesPlayer(startSec: number) {
   if (!_synthReady || !_synth) return
   wakeContext()
   clearSchedule(); clearAllKeys()
   applyChannelVolumes()
 
-  const { tracks, bpm, originalBpm, detectedKey, hitEffectScope } = useStore.getState()
+  const { tracks, bpm, originalBpm } = useStore.getState()
   const midiData = activeMidiData()
   if (!midiData) return
 
   _epochTracks.clear()
   for (const track of tracks) _epochTracks.set(track.index, track)
   _epochMidiData = midiData
-  _epochTranspose = detectedKey?.transpose ?? 0
-  _epochRatio = bpm / originalBpm
+  _epochRatio = tempoRatio(bpm, originalBpm)
   _epochHasSolo = tracks.some(t => t.solo)
-  _epochHitEffectScope = hitEffectScope
   _epochStartPerf = performance.now()
   ;(window as any).__praxianoEngineStartedAt = _epochStartPerf
   _epochStartFileSec = startSec
@@ -658,11 +627,9 @@ function buildSamplesPlayer(startSec: number) {
   // proportional to track count rather than note count, so still fine to do
   // for the whole file up front (this was never the source of the freeze).
   _samplesChanInit.clear()
-  _noteCursor.clear()
   _sustainCursor.clear()
   _volumeCursor.clear()
   _expressionCursor.clear()
-  _homogeneousCache.clear()
   applyTrackMix(midiData, startSec)
   // Each channel's instrument where playback starts, then its switches to come
   // (a file track that changes instrument is split into one track per instrument)
@@ -682,13 +649,6 @@ function buildSamplesPlayer(startSec: number) {
   for (const track of midiData.tracks) {
     const ts = _epochTracks.get(track.index)
     if (!ts || (ts.muted && !ts.practicePart) || (_epochHasSolo && !ts.solo)) continue
-    _homogeneousCache.set(track.index, isHomogeneousHandTrack(track.notes))
-
-    // ── note.time and startSec are both in the file's OWN timeline (real
-    // seconds at the file's original tempo) — find the first note at or
-    // after startSec directly on that shared timeline, same fix as before
-    // (see git history for the tempo/scrub desync this line once caused). ──
-    _noteCursor.set(track.index, eventCursor(track.notes, startSec))
     // Mixer state at the cut has already been applied.
     if (track.volumeEvents?.length) _volumeCursor.set(track.index, eventCursor(track.volumeEvents, startSec, false))
     if (track.expressionEvents?.length) _expressionCursor.set(track.index, eventCursor(track.expressionEvents, startSec, false))
@@ -709,16 +669,14 @@ function buildSamplesPlayer(startSec: number) {
   }
 
   refillSchedule()
+  song = scheduleSong(midiData.tracks, startSec, _epochStartPerf, getOutputLatencySec, attackSample)
   _refillTimer = setInterval(refillSchedule, REFILL_MS)
 }
 
-// ── Top up the note/pedal schedule out to LOOKAHEAD_SEC ahead of "now" ───────
+// ── Top up the controller schedule out to LOOKAHEAD_SEC ahead of "now" ───────
 // Called once immediately when a scheduling run starts, then on its own
 // timer for as long as that run lasts. Each call only schedules whatever
-// newly falls inside the window — the per-track cursors mean already-
-// scheduled notes are never revisited, so steady-state cost is proportional
-// to how much of the song plays in one REFILL_MS tick, not to the song's
-// total length or note count.
+// newly falls inside the window — the per-track cursors skip previously scheduled events.
 function refillSchedule() {
   if (!_synth || !_epochMidiData) return
   const targetFileSec = nowFileSec() + LOOKAHEAD_SEC * _epochRatio
@@ -732,51 +690,8 @@ function refillSchedule() {
 
   for (const track of _epochMidiData.tracks) {
     const ts = _epochTracks.get(track.index)
-    // a track you hear; whether it lights the keyboard is what the roll shows
-    // (trackShown.ts, below) — a hidden track plays along without lighting.
-    // Practice mode: your part is silent but still lights the keys.
     if (!ts || (ts.muted && !ts.practicePart) || (_epochHasSolo && !ts.solo)) continue
-    const audible = !ts.muted
-    const showVisuals = (ts.showOnKeyboard || _epochHitEffectScope === 'all') && isShown(ts, _epochHasSolo)
-    const defaultColor = ts.color ?? amberHex()
-    const homogeneousTrack = _homogeneousCache.get(track.index) ?? false
     const ch = track.channel
-
-    let cursor = _noteCursor.get(track.index) ?? track.notes.length
-    while (cursor < track.notes.length && track.notes[cursor].time < targetFileSec) {
-      const note = track.notes[cursor]
-      cursor++
-      const delay = Math.max(0, (note.time - nowFileSec()) / _epochRatio * 1000)
-      const durMs = Math.max(note.duration / _epochRatio * 1000, 40)
-      const midiNum = note.midi + _epochTranspose
-
-      if (audible) schedulePlayback(() => {
-        if (!_synth) return
-        try {
-          _synth.noteOn(ch, midiNum, Math.round(note.velocity * 127))
-          schedulePlayback(() => { try { _synth?.noteOff(ch, midiNum) } catch {} }, durMs)
-        } catch (e) {
-          console.error('[Praxiano Samples] noteOn error:', e)
-        }
-      }, delay)
-
-      // ── Visual feedback (key light / hit effect) fires separately from the
-      // note-on above, delayed by the audio device's own output latency —
-      // the gap between "told the sound card to play this" and the sound
-      // actually reaching the speakers (AudioContext.outputLatency, real and
-      // measured). Without this, the keyboard lights and the chord name (see
-      // getAudioOutputLatencySec() in Keyboard.tsx) visibly lead what you
-      // actually hear by however much the output device buffers. "Lit on
-      // keyboard" only actually lights the keyboard while the track is also
-      // visible on the piano roll; "all tracks" hit-effect scope likewise
-      // still requires visibility. ─────────────────────────────────────────
-      if (showVisuals) schedulePlayback(() => {
-        const color = liveHandColor(note, defaultColor, homogeneousTrack)
-        if (ts.showOnKeyboard) lightKey(midiNum, color, Math.min(durMs + 30, 2500), true, note.velocity * 127)
-        else pushHitEffect(midiNum, color, false, undefined, note.velocity * 127)
-      }, delay + getOutputLatencySec() * 1000)
-    }
-    _noteCursor.set(track.index, cursor)
 
     const sustain = track.sustainEvents
     if (sustain && sustain.length > 0) {
@@ -968,44 +883,24 @@ export function setChannelVolume(ch: number, value: number): void {
   try { ;(_synth as any).controllerChange(ch, 7, val) } catch {}
 }
 
-// ── Pending note-offs for timed click-to-play notes, keyed ch*128+note ──────
-const _clickNoteOffs = new Map<number, ReturnType<typeof setTimeout>>()
+const previews = new PreviewNotes()
 
-// ── Hook: self-gates on audioEngine !== 'samples' ────────────────────────────
+export function playSamplePreview(pitch: number, velocity: number, duration: number, channel = 15) {
+  const synth = _synth
+  if (!synth || !_synthReady) return false
+  if (channel === 15) ensureHwChannel()
+  else if (!_samplesChanInit.has(channel)) {
+    const track = useStore.getState().midi?.tracks.find(t => t.channel === channel && !t.isDrum)
+    try { synth.programChange(channel, track?.program ?? 0) } catch {}
+    _samplesChanInit.add(channel)
+  }
+  previews.play(channel, pitch, duration,
+    () => synth.noteOn(channel, pitch, velocity),
+    () => { try { synth.noteOff(channel, pitch) } catch {} })
+  return true
+}
+
 export function useSamplesEngine() {
-  // ── Register global click-to-play and hardware note-on/off handlers ─────────
-  useEffect(() => {
-    // channel: MIDI channel 0-based. Undefined = dedicated preview channel (15).
-    // visual = false skips the timed key-light — glissando drives the keyboard
-    // light itself (instant swap, no fade timer) instead of this note-duration ring.
-    ;(window as any).__praxianoPlayNoteSamples = (midiNum: number, vel: number, durMs: number, channel?: number, visual = true, color?: string, effect = true) => {
-      if (!_synth || !_synthReady) return
-      const ch = channel ?? 15
-      if (ch === 15) {
-        ensureHwChannel()
-      } else if (!_samplesChanInit.has(ch)) {
-        // SpessaSynth defaults all channels to program 0 (piano).
-        // Send programChange now — buildSamplesPlayer hasn't run yet (pre-first-play).
-        const midi = useStore.getState().midi as any
-        const track = (midi?.tracks as any[] | undefined)?.find((t: any) => t.channel === ch && !t.isDrum)
-        try { _synth.programChange(ch, track?.program ?? 0) } catch {}
-        _samplesChanInit.add(ch)
-      }
-      // ── Re-striking a note that's still ringing: release it first and drop
-      // its pending note-off, or the older strike's timer cuts the new one
-      // short (repeat clicks on a chord tile sounded clipped). ──────────────
-      const key = ch * 128 + midiNum
-      const pending = _clickNoteOffs.get(key)
-      if (pending) { clearTimeout(pending); _synth.noteOff(ch, midiNum) }
-      _synth.noteOn(ch, midiNum, Math.round(vel * 127))
-      _clickNoteOffs.set(key, setTimeout(() => { _clickNoteOffs.delete(key); _synth?.noteOff(ch, midiNum) }, durMs))
-      if (visual) lightKey(midiNum, color ?? amberHex(), durMs + 100, effect)
-    }
-    return () => {
-      delete (window as any).__praxianoPlayNoteSamples
-    }
-  }, [])
-
   // ── Live path routing follows the setting and the loaded song ─────────────
   useEffect(() => {
     let prevMidi = useStore.getState().midi
@@ -1067,8 +962,11 @@ export function useSamplesEngine() {
         clearSchedule(); clearAllKeys()
       } else if (ps === 'stopped' && pp !== 'stopped') {
         clearSchedule(); clearAllKeys()
-      } else if (ps === 'playing' && (bpmChanged || transposeChanged || tracksChanged)) {
+      } else if (ps === 'playing' && (bpmChanged || transposeChanged || tracksChanged || state.midi !== previous.midi)) {
         buildSamplesPlayer(state.currentTime)
+      } else if (ps === 'playing' && (state.hitEffectScope !== previous.hitEffectScope ||
+          studioLightsChanged(previous.tracks, state.tracks))) {
+        song?.refreshLights()
       }
     })
     return () => { unsub(); clearSchedule(); clearAllKeys() }

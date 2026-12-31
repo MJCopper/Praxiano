@@ -3,9 +3,9 @@ import { currentCheckpoint, validCheckpoint } from '../../practice/checkpoints'
 import { allTakes, loadHistory } from '../../practice/history'
 import { initialSpeed, markStep, stepMark, type LessonProgress } from '../../practice/lessonProgress'
 import { useEffect, useState } from 'react'
-import { usePlayback } from '../../hooks/usePlayback'
+import { PianoEngine } from '../../piano/PianoEngine'
 import { lessonSteps, prepareLessonStep, type LessonStep } from '../../practice/guidedPractice'
-import { applySongDefaults, usePractice } from '../../practice/practiceMode'
+import { usePractice } from '../../practice/practiceMode'
 import { useStore } from '../../store'
 import { t } from '../../utils/i18n'
 import { TempoOptions } from './TempoOptions'
@@ -25,7 +25,6 @@ export default function GuidedPractice({ close }: { close: () => void }) {
   const [saved, setSaved] = useState<LessonProgress>()
   const only = usePractice((p) => p.onlyHand)
   const steps = lessonSteps(only)
-  const { play, pause } = usePlayback()
   const pref = key ? 'guidedStep.' + key : null
   const [last, setLast] = useState<string>()
   useEffect(() => {
@@ -112,7 +111,7 @@ export default function GuidedPractice({ close }: { close: () => void }) {
     if (!prepareLessonStep(step, resume, previous ?? null)) return
     if (pref) void window.electronAPI.setPrefs({ [pref]: step }).catch(console.error)
     close()
-    play()
+    PianoEngine.startPlayback()
   }
   return (
     <div className="lesson-guide">
@@ -170,8 +169,7 @@ export default function GuidedPractice({ close }: { close: () => void }) {
       {active && (
         <button
           onClick={() => {
-            pause()
-            applySongDefaults()
+            PianoEngine.toggleGuided()
             close()
           }}
         >{t`Return to manual practice`}</button>

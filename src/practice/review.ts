@@ -1,3 +1,4 @@
+import { ReviewWindow } from './reviewWindow'
 import { useStore } from '../store'
 import { playBackNote } from '../hooks/useMidiInput'
 import { usePractice, applySound } from './practiceMode'
@@ -45,7 +46,7 @@ export function marksFor(take: TakeRecord): Mark[] {
   })
 }
 
-export function countMarks(marks: Mark[], from: number, to: number): Record<MarkKind, number> {
+export function countMarks(marks: readonly Mark[], from: number, to: number): Record<MarkKind, number> {
   const c: Record<MarkKind, number> = { fine: 0, early: 0, late: 0, missed: 0, extra: 0 }
   for (const m of marks) if (m.exp >= from - 1e-6 && m.exp < to - 1e-6) c[m.kind]++
   return c
@@ -80,8 +81,10 @@ const songBars = (): Bars => { const s = useStore.getState(); return { starts: s
 const take = () => { const r = useReview.getState(); return r.takes[r.idx] ?? null }
 
 let saved: { loopEnabled: boolean; loopActive: boolean; loopStart: number | null; loopEnd: number | null; bpm: number; time: number } | null = null
-let marks: Mark[] = []
-export const reviewMarks = () => marks
+let windowed = new ReviewWindow([])
+export const reviewMarks = () => windowed.marks
+export const visitReviewMarks = (from: number, to: number, apply: (mark: Mark) => void) =>
+  windowed.visit(from, to, apply)
 
 /** The takes that kept your notes, for the song in practice, oldest first */
 export function reviewableTakes(): TakeRecord[] {
@@ -114,7 +117,7 @@ export function closeReview(): void {
   if (!r.open) return
   stopPassage()
   useReview.setState({ open: false, playing: false })
-  marks = []
+  windowed = new ReviewWindow([])
   const b = saved
   saved = null
   if (b) {
@@ -132,7 +135,7 @@ export function showTake(i: number, startBar?: number): void {
   const k = r.takes[i]
   if (!k) return
   if (r.playing) stopPassage()
-  marks = marksFor(k)
+  windowed = new ReviewWindow(marksFor(k))
   useReview.setState({ idx: i })
   const s = useStore.getState()
   if (s.originalBpm > 0) s.setBpm(s.originalBpm * k.speed / 100)
@@ -146,7 +149,13 @@ function goTo(p: { from: number; to: number }) {
   const start = barStart(bars, p.from)
   if (useReview.getState().playing) {
     useStore.setState({ loopStart: start, loopEnd: barEnd(bars, p.to), loopRegionActive: true, loopRegionEnabled: true, currentTime: start, playbackState: 'paused' })
-    Promise.resolve().then(() => useStore.setState({ playbackState: 'playing' }))
+    // A stop or mode change can cancel the passage before playback resumes.
+    const song = useStore.getState().midi
+    queueMicrotask(() => {
+      const review = useReview.getState()
+      if (review.open && review.playing && usePractice.getState().active && useStore.getState().midi === song)
+        useStore.setState({ playbackState: 'playing' })
+    })
   } else useStore.setState({ currentTime: start })
   fired.clear()
 }
@@ -191,7 +200,6 @@ export function stopPassage(): void {
   const bars = songBars()
   useStore.setState({ currentTime: barStart(bars, useReview.getState().from) })
 }
-export const togglePassage = () => (useReview.getState().playing ? stopPassage() : playPassage())
 
 // ── Your notes, played back as you played them ───────────────────────────────
 const fired = new Set<number>()
@@ -205,7 +213,7 @@ useStore.subscribe((s, prev) => {
   if (r.hear === 'written' || s.playbackState !== 'playing') return
   const ratio = s.originalBpm > 0 ? s.bpm / s.originalBpm : 1
   const ahead = s.currentTime + 0.12 * ratio
-  marks.forEach((m, i) => {
+  windowed.visit(s.currentTime - 0.02, ahead, (m, i) => {
     if (m.kind === 'missed' || fired.has(i) || m.t < s.currentTime - 0.02 || m.t > ahead) return
     if (s.loopEnd !== null && m.t >= s.loopEnd) return
     fired.add(i)

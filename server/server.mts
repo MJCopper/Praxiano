@@ -4,6 +4,12 @@ import { DatabaseSync, backup } from 'node:sqlite'
 import { readFileSync, existsSync, renameSync, rmSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
+const serverVersion = '1.1.1'
+const routes = new Set(['/health', '/info', '/diagnostics', '/snapshot', '/changes', '/operations', '/ack',
+  '/blobs/missing', '/blobs/verify'])
+function log(event: string, fields: Record<string, unknown> = {}) {
+  console.log(JSON.stringify({ time: new Date().toISOString(), event, ...fields }))
+}
 const apiPrefix = '/api/v1'
 const maxMidi = 16 * 1024 ** 2,
   maxJson = 1024 ** 2
@@ -84,6 +90,8 @@ function database(file: string) {
   db.exec(`BEGIN IMMEDIATE;
     CREATE TABLE IF NOT EXISTS state(instance TEXT PRIMARY KEY, generation TEXT);
     CREATE TABLE IF NOT EXISTS devices(id TEXT PRIMARY KEY,label TEXT,cursor INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS device_details(id TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
+      platform TEXT,version TEXT,synced INTEGER,review INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS midi_blobs(digest TEXT PRIMARY KEY,content BLOB NOT NULL,created INTEGER);
     CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT,id TEXT,version INTEGER,deleted INTEGER,data TEXT,device TEXT,at INTEGER,UNIQUE(kind,id,version));
     CREATE TABLE IF NOT EXISTS heads(kind TEXT,id TEXT,seq INTEGER REFERENCES events(seq),path TEXT UNIQUE,PRIMARY KEY(kind,id));
@@ -94,7 +102,7 @@ function database(file: string) {
   db.prepare('INSERT INTO state SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM state)').run(randomUUID(), randomUUID())
   return db
 }
-export function service(file: string, token: string) {
+export function service(file: string, token: string, report?: typeof log) {
   check(/^[!-~]{32,512}$/.test(token), 'Set a random API token of at least 32 characters')
   const db = database(file)
   // Reclaim uploads abandoned before a song mutation. Never purge referenced revisions.
@@ -180,6 +188,14 @@ export function service(file: string, token: string) {
     failures = 0,
     reset = 0
   const server = createServer({ requestTimeout: 60000, headersTimeout: 10000 }, async (req, res) => {
+    const started = performance.now()
+    let route = 'unknown'
+    const details: Record<string, number | boolean> = {}
+    if (report) res.once('close', () => {
+      const status = res.writableFinished ? res.statusCode : 'aborted'
+      if (status === 200 && (route === '/health' || req.method === 'OPTIONS')) return
+      report('request', { method: req.method, route, status, ms: Math.round(performance.now() - started), ...details })
+    })
     const send = (data: unknown, status = 200) => {
       res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
       res.end(JSON.stringify(data))
@@ -189,6 +205,9 @@ export function service(file: string, token: string) {
         m = req.method
       if (!url.pathname.startsWith(apiPrefix + '/')) throw new Fault(404, 'Unknown endpoint')
       const p = url.pathname.slice(apiPrefix.length)
+      // Only log fixed route templates. Never include raw URLs, headers or payloads.
+      route = routes.has(p) ? p : p.startsWith('/devices/') ? '/devices/:id'
+        : p.startsWith('/blobs/') ? '/blobs/:hash' : 'unknown'
       const origin = req.headers.origin
       if (origin && ['https://localhost', 'capacitor://localhost', 'null'].includes(origin)) {
         res.setHeader('Access-Control-Allow-Origin', origin)
@@ -208,14 +227,44 @@ export function service(file: string, token: string) {
         }
         throw new Fault(++failures > 30 ? 429 : 401, 'Authentication required')
       }
-      if (p === '/info' && m === 'GET') return send({ ...state, protocol: 1, maxMidi, maxJson, limit: 100 })
+      if (p === '/info' && m === 'GET') return send({ ...state, protocol: 1, maxMidi, maxJson, limit: 100,
+        version: serverVersion, diagnostics: true })
+      if (p === '/diagnostics' && m === 'GET') {
+        const devices = db.prepare(`SELECT d.id,d.label,d.cursor,x.platform,x.version,x.synced,x.review
+          FROM devices d LEFT JOIN device_details x USING(id) ORDER BY x.synced DESC,d.label`).all()
+        const bytes = db.prepare(`SELECT coalesce(sum(length(b.content)),0) AS bytes FROM heads h
+          JOIN events e USING(seq) JOIN midi_blobs b ON b.digest=json_extract(e.data,'$.digest')
+          WHERE h.kind='song' AND e.deleted=0`).get()!.bytes
+        const database = db.prepare('SELECT page_count*page_size AS bytes FROM pragma_page_count,pragma_page_size').get()!.bytes
+        return send({ ...state, through: last(), devices, bytes, database })
+      }
+      if (p === '/blobs/verify' && m === 'POST') {
+        const { hashes } = await json(req)
+        check(Array.isArray(hashes) && hashes.length <= 32 &&
+          hashes.every((key) => typeof key === 'string' && digest.test(key)))
+        const read = db.prepare('SELECT content FROM midi_blobs WHERE digest=?')
+        const invalid: string[] = []
+        for (const key of new Set<string>(hashes)) {
+          const bytes = read.get(key)?.content
+          if (!(bytes instanceof Uint8Array) || sha(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length)) !== key)
+            invalid.push(key)
+          if (req.destroyed && !req.complete || res.destroyed) return
+          await new Promise<void>(resolve => setImmediate(resolve))
+        }
+        details.checked = hashes.length
+        details.invalid = invalid.length
+        return send({ invalid })
+      }
       if (p.startsWith('/devices/') && m === 'PUT') {
         const device = p.slice('/devices/'.length),
-          { label } = await json(req)
+          { label, platform = '', version = '' } = await json(req)
         check(validId(device) && typeof label === 'string' && label.length <= 100)
+        check(typeof platform === 'string' && platform.length <= 64 && typeof version === 'string' && version.length <= 64)
         db.prepare(
           'INSERT INTO devices(id,label) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET label=excluded.label',
         ).run(device, label)
+        db.prepare(`INSERT INTO device_details(id,platform,version) VALUES(?,?,?)
+          ON CONFLICT(id) DO UPDATE SET platform=excluded.platform,version=excluded.version`).run(device,platform,version)
         return send({ device })
       }
       if (m === 'GET' && (p === '/snapshot' || p === '/changes')) {
@@ -238,6 +287,7 @@ export function service(file: string, token: string) {
           if (events.length && size > maxJson) break
           events.push({ ...row, data: JSON.parse(String(row.data)) })
         }
+        details.events = events.length
         return send({
           generation: state.generation,
           through,
@@ -252,7 +302,10 @@ export function service(file: string, token: string) {
             hashes.length <= 100 &&
             hashes.every((h) => typeof h === 'string' && digest.test(h)),
         )
-        return send({ missing: hashes.filter((h) => !blob.get(h)) })
+        const missing = hashes.filter((h) => !blob.get(h))
+        details.checked = hashes.length
+        details.missing = missing.length
+        return send({ missing })
       }
       if (p.startsWith('/blobs/')) {
         const key = p.slice('/blobs/'.length)
@@ -265,6 +318,8 @@ export function service(file: string, token: string) {
             check(sha(bytes) === key, 'Digest mismatch')
             validateMidi(bytes)
             const result = db.prepare('INSERT OR IGNORE INTO midi_blobs VALUES(?,?,?)').run(key, bytes, Date.now())
+            details.bytes = bytes.length
+            details.stored = !!result.changes
             return send({ stored: !!result.changes })
           } finally {
             uploads--
@@ -278,6 +333,7 @@ export function service(file: string, token: string) {
           const start = Number(match?.[1] || 0),
             end = Math.min(Number(match?.[2] || size - 1), size - 1)
           check(!range || (match && start <= end), 'Invalid range', 416)
+          details.bytes = end - start + 1
           if (range) res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`)
           res.writeHead(range ? 206 : 200, {
             'Content-Type': 'audio/midi',
@@ -303,12 +359,15 @@ export function service(file: string, token: string) {
         }
       }
       if (m === 'POST' && (p === '/operations' || p === '/ack')) {
-        const { device, generation, operations, cursor } = await json(req)
+        const { device, generation, operations, cursor, review } = await json(req)
         check(generation === state.generation, 'Resnapshot required', 410)
         check(validId(device) && db.prepare('SELECT 1 FROM devices WHERE id=?').get(device), 'Unknown device')
         if (p.endsWith('/ack')) {
           check(number(cursor) && cursor <= last())
           db.prepare('UPDATE devices SET cursor=max(cursor,?) WHERE id=?').run(cursor, device)
+          db.prepare('UPDATE device_details SET synced=?,review=? WHERE id=?').run(Date.now(), Number(!!review), device)
+          details.cursor = cursor
+          details.review = !!review
           return send({ cursor })
         }
         check(Array.isArray(operations) && operations.length <= 100)
@@ -324,6 +383,7 @@ export function service(file: string, token: string) {
             }
           })
           db.exec('COMMIT')
+          for (const { status } of results) details[status] = Number(details[status] ?? 0) + 1
           return send({ results })
         } catch (e) {
           if(db.isTransaction) db.exec('ROLLBACK')
@@ -357,12 +417,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const [cmd = 'start', target] = process.argv.slice(2)
   const file = process.env.PRAXIANO_DB || '/data/praxiano.sqlite'
   if (cmd === 'start') {
+    log('starting', { service: 'praxiano-server', version: serverVersion, protocol: 1 })
     const secret = process.env.PRAXIANO_API_TOKEN_FILE
     const token = secret ? readFileSync(secret, 'utf8').trim() : process.env.PRAXIANO_API_TOKEN || ''
-    const server = service(file, token)
+    const server = service(file, token, log)
+    server.once('close', () => log('stopped'))
     process.once('SIGTERM', () => server.close())
     process.once('SIGINT', () => server.close())
-    server.listen(8725, '0.0.0.0', () => console.log('Praxiano sync listening on 8725'))
+    server.listen(8725, '0.0.0.0', () => log('ready', { version: serverVersion, port: 8725 }))
   } else if (cmd === 'backup' || cmd === 'restore') {
     const src = cmd === 'backup' ? file : target,
       dest = cmd === 'backup' ? target : file

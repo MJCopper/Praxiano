@@ -63,9 +63,28 @@ export function localSync(query: Query, batch: Batch): SyncCall {
           statement('DELETE FROM sync_remote'),
           statement('DELETE FROM sync_base'),
         ])
+      case 'details': {
+        const stats = (await query(statement(`SELECT
+          (SELECT coalesce(sum(size),0) FROM midi_files WHERE lower(path) GLOB '*.mid'
+            OR lower(path) GLOB '*.midi' OR lower(path) GLOB '*.kar') AS bytes,
+          (SELECT count(DISTINCT song_id) FROM takes) AS practised`)))[0]
+        // SQLite extensions vary across mobile OS versions. An unavailable
+        // optional statistic must not hide the other counts.
+        try {
+          stats.database = (await query(statement('SELECT page_count*page_size AS bytes FROM pragma_page_count,pragma_page_size')))[0].bytes
+        } catch {}
+        try {
+          stats.seconds = (await query(statement("SELECT coalesce(sum(json_extract(data,'$.realSec')),0) AS seconds FROM takes")))[0].seconds
+        } catch {
+          const rows = await query(statement('SELECT data FROM takes'))
+          stats.seconds = rows.reduce((total, row) => total + (Number(JSON.parse(String(row.data))?.realSec) || 0), 0)
+        }
+        return stats
+      }
       case 'counts':
         return (await query(statement(`SELECT
-          (SELECT count(*) FROM midi_files) AS song,
+          (SELECT count(*) FROM midi_files WHERE lower(path) GLOB '*.mid'
+            OR lower(path) GLOB '*.midi' OR lower(path) GLOB '*.kar') AS song,
           (SELECT count(*) FROM takes) AS take,
           (SELECT count(*) FROM lesson_checkpoints) AS checkpoint,
           (SELECT count(*) FROM training_attempts) AS attempt`)))[0]

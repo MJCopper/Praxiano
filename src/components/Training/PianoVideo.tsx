@@ -4,8 +4,7 @@ import { drawCat, palettes } from './VideoScene'
 import { seekFrame } from './VideoKeys'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../../store'
-import { buildKeyLayoutRatios } from '../../utils/keyLayout'
-import { isBlackKey } from '../../utils/midiParser'
+import { buildKeyLayoutRatios, isBlackKey } from '../../utils/keyLayout'
 import { t } from '../../utils/i18n'
 
 export function PianoVideo() {
@@ -76,6 +75,11 @@ export function PianoVideo() {
     const tilt = camera === 3 ? 0.58 : angle / 100
     const front = height * 0.78
     const visible = new Set<(typeof notes)[number]>()
+    const active = new Set<number>()
+    const keyOrder = keys.map(key => ({ ...key, black: isBlackKey(key.pitch) }))
+      .sort((a, b) => Number(a.black) - Number(b.black))
+    const scaleSteps = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6]
+    let displayedSecond = -1
     const chunks: Blob[] = []
     let context: AudioContext | undefined
     let source: AudioBufferSourceNode | undefined
@@ -271,7 +275,11 @@ export function PianoVideo() {
     }
     function draw(now: number) {
       const time = encode ? now : context ? context.currentTime - audioStart : (now - startTime) / 1000
-      setPosition(Math.floor(time))
+      const second = Math.floor(time)
+      if (second !== displayedSecond) {
+        displayedSecond = second
+        setPosition(second)
+      }
       ctx!.fillStyle = sky
       ctx!.fillRect(0, 0, width, height)
       while (index < notes.length && notes[index].time <= time + 4) visible.add(notes[index++])
@@ -303,7 +311,7 @@ export function PianoVideo() {
             (Math.max(-0.15, Math.min(0.15, sum / count - 0.5)) - pan) * (1 - Math.exp(-4 * (time - lastTime)))
         lastTime = time
       }
-      const active = new Set<number>()
+      active.clear()
       if (venue && !scene) {
         ctx!.save()
         ctx!.strokeStyle = leftColor
@@ -342,21 +350,19 @@ export function PianoVideo() {
       }
       if (scene) scene.draw(ctx!, time, pan, zoom, active)
       else
-        for (const black of [false, true])
-          keys.forEach((key) => {
-            const n = key.pitch
-            if (black !== isBlackKey(n)) return
-            const bottom = height * (black ? 0.91 : 1)
-            const depth = height * (active.has(n) ? 0.006 : 0.019)
-            face(key.x + 0.0004, key.x + key.width - 0.0004, bottom - depth, bottom, black ? '#090a11' : '#898da0')
-            face(
-              key.x + 0.0004,
-              key.x + key.width - 0.0004,
-              front,
-              bottom - depth,
-              active.has(n) ? '#ff8f30' : black ? '#14161e' : '#eeeef0',
-            )
-          })
+        for (const key of keyOrder) {
+          const { pitch: n, black } = key
+          const bottom = height * (black ? 0.91 : 1)
+          const depth = height * (active.has(n) ? 0.006 : 0.019)
+          face(key.x + 0.0004, key.x + key.width - 0.0004, bottom - depth, bottom, black ? '#090a11' : '#898da0')
+          face(
+            key.x + 0.0004,
+            key.x + key.width - 0.0004,
+            front,
+            bottom - depth,
+            active.has(n) ? '#ff8f30' : black ? '#14161e' : '#eeeef0',
+          )
+        }
       if (bolt)
         for (const pitch of active) {
           const k = keys[pitch - keys[0].pitch],
@@ -384,7 +390,7 @@ export function PianoVideo() {
           }
         for (const n of visible) {
           const low = n.hand === 'L' || (!n.hand && n.midi < 60)
-          const d = Math.floor(n.midi / 12) * 7 + [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6][n.midi % 12]
+          const d = Math.floor(n.midi / 12) * 7 + scaleSteps[n.midi % 12]
           const y = height * (low ? 0.3 : 0.18) - ((d - (low ? 25 : 37)) * gap) / 2
           const u = width * (0.16 + Math.max(0, n.time - time) * 0.2)
           ctx!.fillStyle = low ? leftColor : rightColor

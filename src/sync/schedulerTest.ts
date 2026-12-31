@@ -3,6 +3,7 @@ import { syncScheduler } from './scheduler'
 
 export function runSyncSchedulerTest() {
   let now = 0, available = true, pending = false
+  let next: number | undefined
   const runs: boolean[] = []
   let job: { at: number; fn: () => void } | undefined
   function advance(ms: number) {
@@ -17,11 +18,13 @@ export function runSyncSchedulerTest() {
     enabled: () => true, available: () => available,
     run(poll) { runs.push(poll); scheduler.start() },
     pending(value) { pending = value },
+    next(value) { next = value },
   }, {
     now: () => now,
     set(fn, ms) { job = { at: now + ms, fn }; return () => { job = undefined } },
   })
   scheduler.schedule(true)
+  assert.equal(next, 3000)
   advance(2500)
   scheduler.schedule(true)
   advance(2999)

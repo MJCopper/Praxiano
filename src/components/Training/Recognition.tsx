@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { playPracticeAccompaniment } from '../../hooks/useAudioEngine'
-import { onPlayedKey } from '../../hooks/useMidiInput'
+import { onPlayedKey } from '../../piano/noteLifecycle'
 import { triads, useTraining, type Quiz } from '../../practice/training'
 import { useStore } from '../../store'
 import { getNoteName } from '../../utils/noteNames'

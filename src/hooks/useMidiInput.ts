@@ -1,10 +1,9 @@
 import { isBlackKey } from '../utils/midiParser'
-import { useLiveKeys } from '../store/liveKeys'
+import { holdKey, releaseKeys, playerKey } from '../piano/noteLifecycle'
 import { livePedal } from './livePedal'
 import { inputForFrame, releaseForFrame } from '../utils/frameDiagnostics'
 import { useComputerPiano } from '../store/computerPiano'
 import { useTraining } from '../practice/training'
-import { pushHitEffect } from '../utils/hitEffectQueue'
 import { isPraxianoMidiOut } from '../utils/praxianoMidiOut'
 import { isAndroidApp } from '../platform/android/runtime'
 import { isPortableSize } from '../utils/keyLayout'
@@ -42,7 +41,6 @@ import { isLightEcho } from '../utils/keyLightEcho'
 import { t } from '../utils/i18n'
 import { MidiInputNotes } from '../utils/midiInputNotes'
 
-const HARDWARE_COLOR = 'var(--text-amber)'
 
 // ── Module state — one MIDI connection for the app's lifetime ────────────────
 let _access: MIDIAccess | null = null
@@ -125,29 +123,6 @@ function markActivity(key: string, t: number) {
 function soundOn(note: number, vel: number) { pedal.flush(); if (isNative()) { nativeLivePiano(); nativeLive(0x90, note, vel) } else if (isSamples()) samplesNoteOn(note, vel); else gmNoteOn(note, vel) }
 function soundOff(note: number) { if (isNative()) nativeLive(0x80, note); else if (isSamples()) samplesNoteOff(note); else gmSend([0x8F, note, 0]) }
 
-// Live key ownership is separate from the engine's timed playback lights.
-function lightOn(note: number) {
-  const { midiHeldKeys } = useLiveKeys.getState()
-  if (!midiHeldKeys.has(note)) useLiveKeys.setState({ midiHeldKeys: new Set(midiHeldKeys).add(note) })
-}
-
-function lightOff(notes: Iterable<number> | number) {
-  const { midiHeldKeys, midiHeldColors } = useLiveKeys.getState()
-  let held = midiHeldKeys, colors = midiHeldColors
-  function remove(note: number) {
-    if (!held.has(note)) return
-    if (held === midiHeldKeys) held = new Set(midiHeldKeys)
-    held.delete(note)
-    if (colors.has(note)) {
-      if (colors === midiHeldColors) colors = new Map(midiHeldColors)
-      colors.delete(note)
-    }
-  }
-  if (typeof notes === 'number') remove(notes)
-  else for (const note of notes) remove(note)
-  if (held !== midiHeldKeys) useLiveKeys.setState({ midiHeldKeys: held, midiHeldColors: colors })
-}
-
 const previewDevice = 'Recorded note preview'
 const previewTimers = new Map<number, ReturnType<typeof setTimeout>>()
 
@@ -157,12 +132,12 @@ export function playBackNote(note: number, vel: number, ms: number): void {
   if (pending !== undefined) clearTimeout(pending)
   soundOn(note, vel)
   _notes.hold(previewDevice, note)
-  lightOn(note)
+  holdKey(note)
   previewTimers.set(note, setTimeout(() => {
     previewTimers.delete(note)
     if (_notes.release(previewDevice, note)) {
       soundOff(note)
-      lightOff(note)
+      releaseKeys(note)
     }
   }, ms))
 }
@@ -170,16 +145,6 @@ export function playBackNote(note: number, vel: number, ms: number): void {
 export function holdNotesForTest(notes: number[], ms: number, vel = 90): void {
   for (const note of notes) playBackNote(note, vel, ms)
 }
-
-// ── Every key you play, for practice mode to listen to (practice/listen.ts):
-// after the soft-touch and double-key filters, with the moment it arrived ──
-export interface PlayedKey { note: number; vel: number; on: boolean; at: number; device: string }
-const _playedListeners = new Set<(k: PlayedKey) => void>()
-export function onPlayedKey(fn: (k: PlayedKey) => void): () => void {
-  _playedListeners.add(fn)
-  return () => { _playedListeners.delete(fn) }
-}
-function emitPlayed(k: PlayedKey) { for (const fn of _playedListeners) { try { fn(k) } catch (e) { console.error(e) } } }
 
 // ── Release everything one keyboard (or every keyboard) is holding ───────────
 function releaseHeld(key?: string) {
@@ -190,7 +155,7 @@ function releaseHeld(key?: string) {
   const released = _notes.clear(key)
   if (!released.length) return
   for (const note of released) soundOff(note)
-  lightOff(released)
+  releaseKeys(released)
   countEvent('stuckReleases')
 }
 
@@ -222,13 +187,11 @@ function noteOn(key: string, note: number, raw: number, stamp: number, t0: numbe
   const soundSent = measuring ? performance.now() : 0
   if (measuring) recordNote(stamp, t0, soundSent, note, vel, key)
   _notes.hold(key, note, hardware ? t0 : undefined)
-  lightOn(note)
-  pushHitEffect(note, HARDWARE_COLOR, false, undefined, vel)
   if (hardware) {
     _played.add(key)
     setActive(key)
   }
-  emitPlayed({ note, vel, on: true, at: t0, device: key })
+  playerKey({ note, vel, on: true, at: t0, device: key })
   if (measuring) inputForFrame(t0, soundSent, stamp, useStore.getState().showFrameStats)
 }
 
@@ -236,22 +199,19 @@ function noteOff(key: string, note: number, at = performance.now(), stamp?: numb
   if (_notes.consumeIgnored(key, note) || !_notes.isHeld(key, note)) return
   const ends = _notes.release(key, note)
   if (ends) soundOff(note)
-  emitPlayed({ note, vel: 0, on: false, at, device: key })
-  if (ends) {
-    lightOff(note)
-    if (measuringInput()) releaseForFrame(at, isBlackKey(note), useStore.getState().showFrameStats, stamp)
-  }
+  playerKey({ note, vel: 0, on: false, at, device: key }, ends)
+  if (ends && measuringInput()) releaseForFrame(at, isBlackKey(note), useStore.getState().showFrameStats, stamp)
 }
 
 const touchDevice = 'On-screen keyboard'
 const computerDevice = 'Computer keyboard'
 const focusedKeyDevice = 'Keyboard key focus'
 
-/** Pointer and focused-key activation take the same route when a feature
- * needs actual player input. Ordinary desktop previews can remain timed. */
-export function usesLiveScreenKeys(practicing: boolean): boolean {
-  const { chordExplorerOpen, scaleExplorerOpen } = useStore.getState()
-  return !useStore.getState().midi || practicing || useTraining.getState().open || chordExplorerOpen || scaleExplorerOpen || isTapCapturing()
+/** Shift gestures can lock chords during song playback. All other
+ * gestures play through the same live note path as a MIDI controller. */
+export function canLockChord(practicing: boolean): boolean {
+  const { midi, chordExplorerOpen, scaleExplorerOpen } = useStore.getState()
+  return !!midi && !practicing && !useTraining.getState().open && !chordExplorerOpen && !scaleExplorerOpen && !isTapCapturing()
 }
 
 export function playTouchNote(note: number, pressed: boolean, computer = false, velocity?:number, stamp?: number): void {

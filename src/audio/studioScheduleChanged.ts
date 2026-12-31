@@ -1,3 +1,4 @@
+import { keyDisplayChanged } from '../utils/trackShown'
 import type { TrackState } from '../types'
 
 type ScheduledFields = Pick<TrackState, 'index' | 'muted' | 'solo' | 'visible' | 'showOnKeyboard' | 'program' | 'practicePart'>
@@ -10,7 +11,15 @@ export function studioScheduleChanged(previous: readonly ScheduledFields[], next
   return next.some((track, i) => {
     const old = previous[i]
     return old.index !== track.index || old.muted !== track.muted || old.solo !== track.solo
-      || old.visible !== track.visible || old.showOnKeyboard !== track.showOnKeyboard
       || old.program !== track.program || old.practicePart !== track.practicePart
   })
+}
+
+type Display = Pick<TrackState, 'color' | 'visible' | 'showOnKeyboard' | 'practicePart'>
+
+export function studioLightsChanged(previous: readonly Display[], next: readonly Display[]): boolean {
+  return previous !== next && (previous.length !== next.length || next.some((track, i) => {
+    const old = previous[i]
+    return keyDisplayChanged(old, track)
+  }))
 }

@@ -1,3 +1,4 @@
+import { hslToHex } from '../../piano/noteVisuals'
 import { Container, Graphics, BlurFilter, Sprite, Texture } from 'pixi.js'
 import { AdvancedBloomFilter } from 'pixi-filters'
 import { curves, EffectClock } from './effectClock'
@@ -25,19 +26,6 @@ export function hexToHsl(hex: number): { h: number; s: number; l: number } {
     h *= 60
   }
   return { h, s, l }
-}
-
-export function hslToHex(h: number, s: number, l: number): number {
-  h = ((h % 360) + 360) % 360
-  const c = (1 - Math.abs(2 * l - 1)) * s
-  const x = c * (1 - Math.abs(((h / 60) % 2) - 1))
-  const m = l - c / 2
-  let r = 0, g = 0, b = 0
-  if (h < 60) { r = c; g = x } else if (h < 120) { r = x; g = c }
-  else if (h < 180) { g = c; b = x } else if (h < 240) { g = x; b = c }
-  else if (h < 300) { r = x; b = c } else { r = c; b = x }
-  const R = Math.round((r + m) * 255), G = Math.round((g + m) * 255), B = Math.round((b + m) * 255)
-  return (R << 16) | (G << 8) | B
 }
 
 export interface BloomParams {

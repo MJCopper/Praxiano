@@ -1,3 +1,4 @@
+import { usePracticing } from '../../piano/usePianoTransport'
 import { usePlayerNavBottom } from '../Workspace/playerNavBottom'
 import './sessionLayout.css'
 import { RoundFacts } from './PracticeFeedback'
@@ -9,7 +10,6 @@ import Tooltip from '../Tooltip'
 import { DragGrip } from '../DragGrip'
 import { useStore } from '../../store'
 import { t } from '../../utils/i18n'
-import { usePractice } from '../../practice/practiceMode'
 import { useSession, currentSession, toggleCard, type SessionTab } from '../../practice/session'
 import { cachedHistory, allTakes } from '../../practice/history'
 import { takesCsv } from '../../practice/words'
@@ -31,7 +31,7 @@ function useSessionTab(): Tab | null {
   const review = useReview((s) => s.open)
   const progress = useProgress((s) => s.open)
   const card = useSession((s) => s.cardOpen && !!s.card)
-  const active = usePractice((s) => s.active)
+  const active = usePracticing()
   const playing = useStore((s) => s.playbackState === 'playing')
   if (!active) return null
   if (review) return 'review' // plays its own passages: it stays

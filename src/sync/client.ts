@@ -1,3 +1,4 @@
+import { newReport, record, remoteMetrics, verifyFiles, type Metrics, type Report } from './diagnostics'
 import { base64ToBytes, bytesToBase64 } from '../utils/base64'
 import type { Change, LocalSong, SyncCall } from './local'
 import type { SongHistory, SessionRecord } from '../practice/history'
@@ -7,21 +8,27 @@ export interface Options {
   token: string
   folder: string
   progressOnly: boolean
+  label?: string
 }
 export class SyncAuthError extends Error {}
 export type SyncCounts = Record<'song' | 'take' | 'checkpoint' | 'attempt', number>
-export interface Snapshot { counts: SyncCounts; at: number }
+export interface Snapshot { counts: SyncCounts; at: number; metrics?: Metrics }
 
-function serverSnapshot(rows: Iterable<Change>): Snapshot {
+function serverSnapshot(remote: Map<string, Change>): Snapshot {
   const counts: SyncCounts = { song: 0, take: 0, checkpoint: 0, attempt: 0 }
-  for (const { kind, deleted } of rows) {
+  for (const { kind, deleted } of remote.values()) {
     if (!deleted && (kind === 'song' || kind === 'take' || kind === 'checkpoint' || kind === 'attempt'))
       counts[kind]++
   }
-  return { counts, at: Date.now() }
+  return { counts, at: Date.now(), metrics: remoteMetrics(remote.values()) }
 }
 
 export interface Hooks {
+  report?: Report
+  verify?: boolean
+  wifiDeferred?: boolean
+  platform?: string
+  version?: string
   libraryChanged?: () => void
   previewCounts?: (value: Snapshot) => void
   poll?: boolean
@@ -76,6 +83,12 @@ export function serverUrl(input: string) {
 }
 export async function synchronize(options: Options, h: Hooks, preview = false, signal?: AbortSignal) {
   const { local } = h
+  const report = h.report ?? newReport()
+  const verify = preview && h.verify
+  const skipMidi = options.progressOnly || h.wifiDeferred
+  const deferred = options.progressOnly ? 'excluded' : h.wifiDeferred ? 'wifi' : undefined
+  report.folder = options.folder
+  report.progressOnly = options.progressOnly
   const url = serverUrl(options.url)
   const folder = options.folder.trim().replace(/^\/+|\/+$/g, '')
   const selected = (path: string) => validPath(path) && (!folder || path.startsWith(folder + '/'))
@@ -108,15 +121,31 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     }
     return response.json()
   }
+  const start = performance.now()
   const info = await api('info')
+  report.latency = Math.round(performance.now() - start)
+  report.version = info.version || ''
+  report.protocol = info.protocol
   if (info.protocol !== 1 || !info.instance || !info.generation) throw Error('Unsupported sync server.')
   const device = (await meta('device')) || crypto.randomUUID()
   const generation = info.generation
   const cursor = JSON.parse((await meta('cursor')) || '{}')
   if (cursor.instance && cursor.instance !== info.instance)
     throw Error('Different server. Disconnect before switching.')
-  await h.authenticated?.()
-  const fresh = cursor.generation !== generation
+  if (!preview) await h.authenticated?.()
+  report.device = device
+  const fresh = verify || cursor.generation !== generation
+  async function diagnostics() {
+    if (!info.diagnostics || !h.report) return
+    try {
+      const data = await api('diagnostics')
+      if (data.instance === info.instance && data.generation === generation && Array.isArray(data.devices))
+        report.info = data
+    } catch (error) {
+      if (signal?.aborted) throw error
+      // Optional telemetry must never make an acknowledged transfer fail.
+    }
+  }
   // Idle polls need no library scan, device write or transfer of cached history.
   if (h.poll && !fresh && !preview) {
     const page = await api('changes?after=' + cursor.after + '&limit=1')
@@ -127,7 +156,8 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
   if (!fresh) for (const row of await local('remote')) remember(row)
   if (!preview) {
     await set('device', device)
-    await api('devices/' + device, { label: 'Praxiano' }, 'PUT')
+    await api('devices/' + device, { label: options.label?.trim() || h.platform || 'Praxiano',
+      platform: h.platform, version: h.version }, 'PUT')
   }
   let finishing = false
   let after = fresh ? 0 : cursor.after
@@ -156,7 +186,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
             instance: info.instance, generation, after: page.next,
             // Publish counts only for a complete snapshot, never a partial page.
             snapshot: finishing && page.next === through
-              ? serverSnapshot(remote.values())
+              ? serverSnapshot(remote)
               : fresh ? undefined : cursor.snapshot,
           },
         })
@@ -173,7 +203,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     }
   }
   async function flush() {
-    if (!writes.size) return
+    if (preview || !writes.size) return
     await local(
       'base',
       [...writes].map(([key, data]) => ({ key, data })),
@@ -205,12 +235,14 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
       !paths.has(r.data.path.toLowerCase()),
   )
   const conflicts: string[] = []
-  let uploaded = 0,
-    downloaded = 0,
-    applied = 0
+  const conflict = (message: string) => {
+    conflicts.push(message)
+    record(report, 'conflict', message)
+  }
+  let uploaded = 0, downloaded = 0, applied = 0
+  let matched = 0, bytes = 0, collisions = 0
   if (preview) {
-    h.previewCounts?.(serverSnapshot(remote.values()))
-    let matched = 0, bytes = 0, collisions = 0
+    h.previewCounts?.(serverSnapshot(remote))
     for (const song of songs) {
       const other = byPath.get(song.path.toLowerCase())
       if (other?.data.digest === song.digest) matched++
@@ -219,29 +251,47 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
         if (other) collisions++
       }
     }
-    return (
-      songs.length +
-      ' local songs, ' +
-      matched +
-      ' matches, ' +
-      collisions +
-      ' name conflicts. ' +
-      (options.progressOnly
-        ? 'Progress only.'
-        : (bytes / 1048576).toFixed(1) + ' MiB maximum upload, ' + incoming.length + ' downloads.')
-    )
+    const selectedRemote = remoteSongs.filter(r => selected(r.data.path))
+    for (const row of selectedRemote)
+      if (unpinned.has(row.id)) record(report, 'excluded', row.data.path + ' · removed locally')
+    if (verify) {
+      await verifyFiles(report, songs, selectedRemote,
+        async s => hash(base64ToBytes(await local('read', { path: s.absolute }))),
+        async hashes => {
+          if (info.diagnostics) return (await api('blobs/verify', { hashes })).invalid
+          if (h.wifiDeferred) throw Error('Connect to Wi-Fi to verify this older server.')
+          const invalid = []
+          for (const key of hashes) {
+            if (!/^[a-f0-9]{64}$/.test(key)) throw Error('Invalid server checksum.')
+            if (await hash(await api('blobs/' + key)) !== key) invalid.push(key)
+          }
+          return invalid
+        }, signal, h.status)
+      for (const r of remote.values()) {
+        if (r.deleted || !['take','marks','checkpoint'].includes(r.kind)) continue
+        const song = remote.get('song:' + r.data.song)
+        if (!song || song.deleted) record(report, 'integrity', r.kind + ' · missing song ' + r.data.song)
+        else if (selected(song.data.path) && r.data.digest !== song.data.digest)
+          record(report, 'conflict', song.data.path + ' · ' + r.kind + ' belongs to an older revision')
+      }
+    }
   }
   const pending: any[] = []
   async function send() {
     while (pending.length) {
       const batch = pending.splice(0, 100)
+      report.checking = batch[0].label + (batch.length > 1 ? ' and ' + (batch.length - 1) + ' more' : '') + ' · sending updates'
       const { results } = await api('operations', { generation, device, operations: batch.map((p) => p.op) })
+      report.checking = ''
       for (const [i, p] of batch.entries()) {
         const result = results[i]
         if (!['accepted', 'duplicate'].includes(result.status)) {
-          conflicts.push(p.label + ' · ' + (result.error || result.status))
+          const message = p.label + ' · ' + (result.error || result.status)
+          if (result.status === 'rejected') record(report, 'failed', message)
+          conflict(message)
           continue
         }
+        if (p.op.kind !== 'song') report.sent++
         remember({ ...p.op, ...result })
         p.done?.(result.version)
       }
@@ -257,11 +307,15 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     label: string,
     done?: (v: number) => void,
   ) {
-    const record = { kind, id, base, data }
-    const text = JSON.stringify(record)
+    if (preview) {
+      record(report, 'send', label + ' · ' + kind)
+      return
+    }
+    const operation = { kind, id, base, data }
+    const text = JSON.stringify(operation)
     const length = utf8.encode(text).length + 100
     if (length > 950000) {
-      conflicts.push(label + ' · record too large')
+      conflict(label + ' · record too large')
       return
     }
     if (pending.length === 100 || size + length > 950000) {
@@ -269,11 +323,11 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
       size = 0
     }
     size += length
-    pending.push({ op: { ...record, op: await hash(device + text) }, label, done })
+    pending.push({ op: { ...operation, op: await hash(device + text) }, label, done })
   }
   const linked = new Map<string, LocalSong>()
   const available = new Set(remoteSongs.map((s) => s.data.digest))
-  if (!options.progressOnly) {
+  if (!skipMidi && !preview) {
     const check = [...new Set(songs.map((s) => s.digest).filter((key) => !available.has(key)))]
     for (let i = 0; i < check.length; i += 100) {
       const hashes = check.slice(i, i + 100)
@@ -288,12 +342,20 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     const other = prior ? remote.get('song:' + prior.id) : byPath.get(song.path.toLowerCase())
     const data = { path: song.path, digest: song.digest }
     if (other?.deleted) {
-      conflicts.push(song.path + ' · deleted on server')
+      conflict(song.path + ' · deleted on server')
       continue
     }
     if (other && same(data, other.data)) {
       linked.set(other.id, song)
       base(key, { id: other.id, version: other.version, ...data })
+      continue
+    }
+    if (preview && other && (!prior || prior.version !== other.version)) {
+      if (prior && prior.path === song.path && prior.digest === song.digest &&
+          other.data.digest === song.digest && selected(other.data.path) && !paths.has(other.data.path.toLowerCase())) {
+        record(report, deferred ?? 'rename', song.path + ' → ' + other.data.path)
+        if (!skipMidi) linked.set(other.id, song)
+      } else conflict(song.path + ' · different name or revision')
       continue
     }
     if (other && (!prior || prior.version !== other.version)) {
@@ -303,7 +365,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
         prior.digest === song.digest &&
         other.data.digest === song.digest &&
         selected(other.data.path) &&
-        !options.progressOnly &&
+        !skipMidi &&
         !h.busy(song.absolute) &&
         !paths.has(other.data.path.toLowerCase())
       ) {
@@ -318,7 +380,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
         linked.set(other.id, song)
         base(key, { id: other.id, version: other.version, ...other.data })
       } else if (
-        !options.progressOnly &&
+        !skipMidi &&
         !h.busy(song.absolute) &&
         other.data.digest !== song.digest &&
         selected(other.data.path)
@@ -327,7 +389,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
         // revision under a new ID before importing the server copy.
         const conflictName = song.path.replace(/(\.[^.]+)$/, ' (local ' + song.digest.slice(0, 8) + ')$1')
         if (paths.has(conflictName.toLowerCase()) || byPath.has(conflictName.toLowerCase())) {
-          conflicts.push(song.path + ' · rename the local copy to resolve')
+          conflict(song.path + ' · rename the local copy to resolve')
           continue
         }
         await local('rename', { path: song.absolute, digest: song.digest, to: conflictName })
@@ -341,32 +403,46 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
         base(key, { id: crypto.randomUUID(), version: 0, path: conflictName, digest: song.digest })
         await flush()
         incoming.push(other)
-        conflicts.push(conflictName + ' · both revisions kept')
-      } else conflicts.push(song.path + ' · different name or revision')
+        conflict(conflictName + ' · both revisions kept')
+      } else conflict(song.path + ' · different name or revision')
       continue
     }
-    if (options.progressOnly) continue
+    if (skipMidi) {
+      record(report, deferred!, song.path + ' · upload')
+      continue
+    }
     if (!other && prior?.version) {
-      conflicts.push(song.path + ' · missing after restore')
+      conflict(song.path + ' · missing after restore')
       continue
     }
     const id = prior?.id || crypto.randomUUID()
+    if (preview) {
+      if (song.size > info.maxMidi) conflict(song.path + ' · MIDI too large')
+      else {
+        record(report, other?.data.digest === song.digest ? 'rename' : 'upload', song.path)
+        linked.set(id, song)
+      }
+      continue
+    }
     if (!prior) base(key, { id, version: 0, ...data })
     if (!available.has(song.digest)) {
       if (song.size > info.maxMidi) {
-        conflicts.push(song.path + ' · MIDI too large')
+        conflict(song.path + ' · MIDI too large')
         continue
       }
       {
+        report.checking = song.path + ' · upload'
         const raw = await local('read', { path: song.absolute })
         const bytes = base64ToBytes(raw)
         if ((await hash(bytes)) !== song.digest) throw Error('Song changed. Retry sync.')
         const result = await api('blobs/' + song.digest, bytes, 'PUT')
+        report.checking = ''
         if (result.invalid) {
-          conflicts.push(song.path + ' · invalid MIDI')
+          record(report, 'failed', song.path + ' · invalid MIDI')
+          conflict(song.path + ' · invalid MIDI')
           continue
         }
-        uploaded++
+        report.uploaded = ++uploaded
         h.status?.('Uploaded ' + uploaded + ' songs')
       }
       available.add(song.digest)
@@ -378,15 +454,24 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
   }
   await flush()
   await send()
-  if (!options.progressOnly)
+  if (preview || skipMidi) {
+    const incomingIds = new Set(incoming.map(r => r.id))
+    for (const r of incoming) record(report, deferred ?? 'download', r.data.path)
+    if (preview && !skipMidi) for (const r of remote.values()) {
+      if (incomingIds.has(r.data.song) && ['take','marks','checkpoint'].includes(r.kind))
+        record(report, 'receive', remote.get('song:' + r.data.song)!.data.path + ' · ' + r.kind)
+    }
+  } else
     for (const r of incoming) {
       const { path, digest } = r.data
+      report.checking = path + ' · download'
       if (!/^[a-f0-9]{64}$/.test(digest)) throw Error('Invalid digest.')
       const bytes = await api('blobs/' + digest)
       if ((await hash(bytes)) !== digest) throw Error('Download verification failed.')
       await local('import', { path, bytes: bytesToBase64(bytes) })
       h.libraryChanged?.()
-      downloaded++
+      report.downloaded = ++downloaded
+      report.checking = ''
       h.status?.('Downloaded ' + downloaded + ' songs')
     }
   if (downloaded) {
@@ -408,12 +493,16 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     // deterministic wire ID so a downloaded copy is never counted twice.
     const key = /^[a-zA-Z0-9_-]{1,128}$/.test(attempt.id)
       ? attempt.id : 'exercise-' + await hash(attempt.id)
+    if (verify && attempts.has(key)) record(report, 'duplicate', 'Exercise · ' + attempt.exercise + ' · repeated ID')
     attempts.set(key, { ...attempt, id: key })
   }
   let received: unknown[] = []
   async function saveAttempts() {
     signal?.throwIfAborted()
+    report.checking = 'Exercise results · receiving updates'
     await local('saveAttempts', received)
+    report.checking = ''
+    report.received += received.length
     applied += received.length
     received = []
   }
@@ -424,16 +513,20 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
       takes.set(r.data.song, list)
     }
     if (r.kind === 'attempt' && !attempts.has(r.id)) {
+      if (preview) { record(report, 'receive', 'Exercise · ' + r.data.exercise); continue }
       received.push(r.data)
       if (received.length === 100) await saveAttempts()
     }
   }
   if (received.length) await saveAttempts()
-  for (const [id, attempt] of attempts)
-    if (!remote.has('attempt:' + id)) {
-      const { source, played, ...data } = attempt
-      await push('attempt', id, 0, data, 'Exercise')
-    }
+  for (const [id, attempt] of attempts) {
+    const other = remote.get('attempt:' + id)
+    if (other && !verify) continue
+    const { source, played, ...data } = attempt
+    const label = 'Exercise · ' + data.exercise
+    if (!other) await push('attempt', id, 0, data, label)
+    else if (!same(data, other.data)) conflict(label + ' · different results for the same ID')
+  }
   // The UI library is refreshed only after sync. Include newly downloaded
   // lesson partners immediately, and build the index only if a link needs it.
   let absolutePaths: Set<string> | undefined
@@ -448,13 +541,14 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     const existing = new Set<string>()
     const reset = remote.get('reset:' + id)
     if (reset) {
-      conflicts.push(s.path + ' · history reset requires review')
+      conflict(s.path + ' · history reset requires review')
       continue
     }
     if (s.history) {
       const history: SongHistory = await local('history', { path: s.absolute, digest: s.digest })
       for (const session of history.sessions ?? [])
         for (const [index, t] of (session.takes ?? []).entries()) {
+          signal?.throwIfAborted()
           if (t.trial) continue
           const { played, syncId, ...take } = t
           const data = { ...ref, session: session.id, notes: session.notes, take }
@@ -462,12 +556,16 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
             syncId && (!remote.has('take:' + syncId) || remote.get('take:' + syncId)?.data.song === id)
               ? syncId
               : await hash(JSON.stringify([data, index]))
+          if (verify && existing.has(key)) record(report, 'duplicate', s.path + ' · repeated take ID')
           existing.add(key)
-          if (!remote.has('take:' + key)) await push('take', key, 0, data, s.path)
+          const other = remote.get('take:' + key)
+          if (!other) await push('take', key, 0, data, s.path)
+          else if (verify && !same(other.data.take, take)) conflict(s.path + ' · different take for the same ID')
         }
     }
     for (const r of takes.get(id) ?? []) {
       if (existing.has(r.id) || r.data.digest !== s.digest) continue
+      if (preview) { record(report, 'receive', s.path + ' · take'); continue }
       const { session, notes, take } = r.data
       const group: SessionRecord = added.get(session) ?? { id: session, notes, takes: [] }
       group.takes.push({ ...take, syncId: r.id })
@@ -484,8 +582,12 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
             ? { ...ref, at: s.saved, progress: JSON.parse(s.progress) }
             : null
           : { ...ref, ...(await h.marks(s)) }
+      if (verify && prev && !other && same(prev, current)) {
+        record(report, 'integrity', s.path + ' · missing server ' + kind)
+        continue
+      }
       if (other && other.data.digest !== s.digest) {
-        conflicts.push(s.path + ' · old ' + kind)
+        conflict(s.path + ' · old ' + kind)
         continue
       }
       if (other && same(current, other.data)) {
@@ -501,37 +603,54 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
           !current.pair &&
           current.grade == null)
       if (other && !same(prev, other.data)) {
-        if (h.busy(s.absolute)) continue
+        if (!preview && h.busy(s.absolute)) {
+          conflict(s.path + ' · close the song to receive ' + kind)
+          continue
+        }
         const choice =
           (!prev && blank) || same(prev, current)
             ? 'remote'
-            : await h.choose?.(s.path + ' · ' + kind, current, other.data)
+            : preview ? undefined : await h.choose?.(s.path + ' · ' + kind, current, other.data)
         if (choice === 'remote') {
+          if (preview) { record(report, 'receive', s.path + ' · ' + kind); continue }
           if (kind === 'checkpoint') patch.checkpoint = { ...other.data, at: Math.max(other.data.at, s.saved || 0) }
-          else await h.marks(s, other.data, hasPath)
+          else { await h.marks(s, other.data, hasPath); report.received++ }
           base(key, other.data)
         } else if (choice === 'local' && current) {
           await push(kind, id, other.version, current, s.path, () => base(key, current))
-        } else conflicts.push(s.path + ' · ' + kind + ' changed on both devices')
+        } else conflict(s.path + ' · ' + kind + ' changed on both devices')
       } else if (current && (!blank || prev) && !same(prev, current)) {
         await push(kind, id, other?.version ?? 0, current, s.path, () => base(key, current))
       }
     }
     if ((added.size || patch.checkpoint) && h.busy(s.absolute)) {
-      conflicts.push(s.path + ' · close the song to receive progress')
+      conflict(s.path + ' · close the song to receive progress')
       if (patch.checkpoint) writes.delete('checkpoint:' + id)
     } else if (added.size || patch.checkpoint) {
+      report.checking = s.path + ' · receiving progress'
       await local('apply', patch)
+      report.checking = ''
+      report.received += patch.sessions.reduce((sum: number, session: SessionRecord) => sum + session.takes.length, 0) + Number(!!patch.checkpoint)
       h.invalidate(s.absolute)
       applied++
     }
   }
   await send()
   await flush()
+  if (preview) {
+    await diagnostics()
+    if (verify && info.diagnostics && !report.info) throw Error('Could not confirm the server snapshot. Verify again.')
+    if (verify && report.info && report.info.through !== after)
+      throw Error('The server changed during verification. Verify again.')
+    report.verified = !!verify
+    return songs.length + ' local songs, ' + matched + ' matches, ' + collisions + ' name conflicts. ' +
+      (skipMidi ? 'Progress only.' : (bytes / 1048576).toFixed(1) + ' MiB maximum upload, ' + incoming.length + ' downloads.')
+  }
   finishing = true
   await pull(false)
   if (conflicts.length) h.review?.()
-  await api('ack', { generation, device, cursor: after })
+  await api('ack', { generation, device, cursor: after, review: !!conflicts.length || !!report.items.wifi })
+  await diagnostics()
   return (
     uploaded +
     ' uploaded, ' +

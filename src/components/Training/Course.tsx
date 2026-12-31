@@ -1,3 +1,4 @@
+import { PianoEngine } from '../../piano/PianoEngine'
 import {
   ChevronLeft,
   ChevronRight,
@@ -19,14 +20,9 @@ import { useControllerRange } from '../../hooks/useControllerRange'
 import { LessonFilterFields } from '../Practice/LessonFilter'
 import { useLessonIndex } from '../../store/lessonIndex'
 import { openSongByPath } from '../../utils/queueControl'
-import { play } from '../../hooks/usePlayback'
 import {
   usePractice,
-  enterPractice,
   setSpeedPercent,
-  practiceGate,
-  trialHands,
-  tryInPractice,
 } from '../../practice/practiceMode'
 import { lessonSteps, prepareLessonStep } from '../../practice/guidedPractice'
 import { validCheckpoint } from '../../practice/checkpoints'
@@ -373,7 +369,7 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
       set({ selected: i.path, activeBar: from })
       if (action === 'listen') {
         closeTraining()
-        play()
+        PianoEngine.startPlayback()
         return
       }
       if (action === 'arrange') {
@@ -392,18 +388,12 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
         useTraining.setState({ open: true })
         return
       }
-      const gate = practiceGate()
-      if (
-        !gate.ok &&
-        trialHands() &&
-        ['prepare', 'check', 'too-many', 'messy', 'no-piano'].includes(gate.reason)
-      ) {
-        if (tryInPractice()) {
-          closeTraining()
-          return
-        }
+      const entry = PianoEngine.lessonEntry(true)
+      if (entry === 'trial') {
+        closeTraining()
+        return
       }
-      if (!usePractice.getState().active && !enterPractice()) {
+      if (entry === 'unavailable') {
         useTraining.setState({ open: true })
         set({ selected: i.path, page: 'practice', error: true })
         return
@@ -415,14 +405,14 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
         startBlock(block.minutes, i.title, block)
       if (action === 'guided' && block && i.progress.passes >= rules.passes && i.progress.due <= Date.now()) {
         if (s.loopRegionActive) s.setLoopRegionActive(false)
-        if (prepareLessonStep('perform', undefined, null)) play()
+        if (prepareLessonStep('perform', undefined, null)) PianoEngine.startPlayback()
       } else if (action === 'guided') {
         const saved = validCheckpoint(checkpoint, s.midi.duration, s.songKey) ? checkpoint : undefined
         const steps = lessonSteps(p.onlyHand)
         const next = saved?.ready && rules.auto ? steps[steps.indexOf(saved.step) + 1] : undefined
         if (prepareLessonStep(next ?? saved?.step ?? 'listen', next ? undefined : saved, saved)) {
           usePractice.setState({ autoAdvance: rules.auto })
-          play()
+          PianoEngine.startPlayback()
         }
       } else if (action === 'loop') {
         const issue = i.progress.weak
@@ -433,7 +423,7 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
         if (at !== null) {
           setSpeedPercent(issue?.speed || 70)
           useStore.setState({ currentTime: at })
-          play()
+          PianoEngine.startPlayback()
         }
       }
     } catch {

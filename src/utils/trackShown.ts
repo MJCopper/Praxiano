@@ -24,3 +24,11 @@ export function syncMutedOnRoll(v: boolean): void { mutedOnRoll = v }
 export function isOnRoll(t: { visible: boolean; muted: boolean; solo: boolean; practicePart?: boolean }, hasSolo: boolean): boolean {
   return mutedOnRoll ? t.visible && (!hasSolo || t.solo) : isShown(t, hasSolo)
 }
+
+type KeyDisplay = { visible: boolean; showOnKeyboard: boolean; practicePart?: boolean; color: string }
+
+// Keep the visual invalidation rules identical across audio outputs.
+export function keyDisplayChanged(a: KeyDisplay, b: KeyDisplay) {
+  return a.visible !== b.visible || a.showOnKeyboard !== b.showOnKeyboard ||
+    a.practicePart !== b.practicePart || a.color !== b.color
+}

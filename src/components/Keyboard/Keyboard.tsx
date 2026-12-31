@@ -1,3 +1,4 @@
+import { usePianoMode } from '../../piano/usePianoTransport'
 import { blackKeyHeight, registerKeys } from './keyboardGeometry'
 import { create } from 'zustand'
 import { useLayoutEffect, useSyncExternalStore } from 'react'
@@ -6,9 +7,7 @@ import { useLiveKeys } from '../../store/liveKeys'
 import { KeyLights, type KeyLight } from './KeyLights'
 import { createPortal } from 'react-dom'
 import {useMentor} from '../../practice/mentor'
-import { isAndroidApp } from '../../platform/android/runtime'
-import { playFocusedKey, usesLiveScreenKeys } from '../../hooks/useMidiInput'
-import { pushHitEffect } from '../../utils/hitEffectQueue'
+import { playFocusedKey, canLockChord } from '../../hooks/useMidiInput'
 import { useTrackKeyboardTop } from '../../hooks/useKeyboardHitLine'
 import { computerPianoLabel, useComputerPiano } from '../../hooks/useComputerPiano'
 import React, { useMemo, useCallback, useState, useEffect, useRef } from 'react'
@@ -19,7 +18,8 @@ import { detectChord, detectChordWithInversion, inversionForKnownChord, formatIn
 import { buildKeyLayoutView, keyLightBounds } from '../../utils/keyLayout'
 import { InfoStrip } from '../Workspace/MusicalInfo'
 import { useLayoutChoice, usePianoLayout } from '../Workspace/pianoLayout'
-import { BLACK_KEY_HUE, ORANGE_BLACK_KEY_HUE, freePlayColor, freePlayHue } from '../../utils/freePlayColor'
+import { livePalette, keyLight } from '../../piano/noteVisuals'
+import { HAND_LH_CSS as HAND_LH, HAND_RH_CSS as HAND_RH } from '../../utils/handColors'
 import { startKeyView, targetRange, foldRange, foldIntoRange, keyHeightFor, labelScaleFor } from '../../utils/keyView'
 import { notesSoundingAt } from '../../utils/midiParser'
 import type { SoundingNote } from '../../utils/midiParser'
@@ -27,7 +27,6 @@ import type { Hand } from '../../types'
 import { isHomogeneousHandTrack } from '../../utils/handColors'
 import { liveHandColor } from '../../audio/liveHandColor'
 import Tooltip, { useTooltip } from '../Tooltip'
-import { usePractice } from '../../practice/practiceMode'
 import { ContextMenu, ContextMenuItem } from '../ContextMenu'
 import { outputLatencySec } from '../../audio/engine'
 import { isShown } from '../../utils/trackShown'
@@ -35,21 +34,8 @@ import { mergeKeyLights } from '../../utils/keyboardLights'
 import { lockChord } from '../../utils/lockChord'
 import { t } from '../../utils/i18n'
 import { useKeyFingers } from '../../practice/keyFingers'
-import { DEFAULT_HAND_RH } from '../../utils/handPalette'
-import { WHITE_KEY_BLUE } from '../PianoRoll/waterfallColor'
+import { DEFAULT_HAND_LH, DEFAULT_HAND_RH } from '../../utils/handPalette'
 import { useWaitPulse } from '../../practice/practiceLights'
-import { devClickKey } from '../../practice/devPlay'
-
-const whiteKeyBlue = '#' + WHITE_KEY_BLUE.toString(16)
-const HAND_LH = 'var(--hand-lh)'
-const HAND_RH = 'var(--hand-rh)'
-
-function blackKeyLight(colour: string) {
-  if (colour === HAND_LH) return `hsl(${ORANGE_BLACK_KEY_HUE} 95% 62%)`
-  if (colour === HAND_RH) return `hsl(${BLACK_KEY_HUE} 95% 62%)`
-  return colour
-}
-const GLISSANDO_COLOR = 'var(--text-amber)'
 
 const CHORD_MIN_NOTES = 3
 const CHORD_DEBOUNCE_MS = 320
@@ -248,12 +234,16 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
   const keyViewHi = useStore((s) => s.keyViewHi)
   useEffect(() => { startKeyView() }, [])
   const defaultBlue = useStore(s => s.handColorRH.toUpperCase() === DEFAULT_HAND_RH)
-  const whiteKeyLight = useCallback((colour: string) => defaultBlue && colour === HAND_RH ? whiteKeyBlue : colour, [defaultBlue])
+  const defaultOrange = useStore(s => s.handColorLH.toUpperCase() === DEFAULT_HAND_LH)
+  const light = useCallback((colour: string, black: boolean) =>
+    keyLight(colour, black, defaultOrange, defaultBlue), [defaultOrange, defaultBlue])
   const keyEffects = useStore(s => s.hitEffectsEnabled)
   const { info } = useLayoutChoice()
   const focused = usePianoLayout(s => s.focus)
   const presentationMode = useStore(s => s.presentationMode)
-  const practicing = usePractice(s => s.active)
+  const midi = useStore(s => s.midi)
+  const mode = usePianoMode()
+  const practicing = mode.feedback === 'matched'
   const showChords = !presentationMode && !focused && info === 'chords' && !practicing
   const hideNames=useMentor(s=>s.memory&&s.stage>=2)
   const savedNaming=useStore(s=>s.noteNaming)
@@ -279,7 +269,6 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
   // ── Explorer chord display — computed name + count from ChordExplorer/ScaleExplorer
   const explorerChordDisplay    = useStore((s) => s.explorerChordDisplay)
   // ── Chord sequence + prompter state ──────────────────────────────────────────
-  const midi = useStore((s) => s.midi)
   const chordSequence = useStore((s) => s.chordSequence)
   const chordPrompterEnabled = useStore((s) => s.chordPrompterEnabled)
   const chordPrompterOpen = useStore((s) => s.chordPrompterOpen)
@@ -359,34 +348,6 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
   const showHandLetters = useStore((s) => s.showHandLetters)
   const computerPiano = useComputerPiano()
   const playbarVisible = useStore(playbarOn)   // practice mode may decide it for itself
-  const shiftHeldRef = useRef(false)
-  // ── Tracks whether the primary mouse button is held, enabling glissando drag ──
-  const isMouseDown = useRef(false)
-  // ── Glissando keyboard light — instant swap, no fade timer. A timer-based
-  // ring (even a short one) still overlaps neighboring keys during a fast
-  // sweep since keys cross faster than any ring duration; only the currently-
-  // entered key should ever be lit, extinguished the instant the next one is. ──
-  const glissandoKeyRef = useRef<number | null>(null)
-  const lightGlissandoKey = useCallback((midi: number) => {
-    const prev = glissandoKeyRef.current
-    const { activeKeys, activeKeyColors } = useStore.getState()
-    const nk = new Set(activeKeys)
-    const nc = new Map(activeKeyColors)
-    if (prev !== null && prev !== midi) { nk.delete(prev); nc.delete(prev) }
-    nk.add(midi)
-    nc.set(midi, GLISSANDO_COLOR)
-    useStore.setState({ activeKeys: nk, activeKeyColors: nc })
-    glissandoKeyRef.current = midi
-  }, [])
-  const clearGlissandoKey = useCallback(() => {
-    const prev = glissandoKeyRef.current
-    if (prev === null) return
-    const { activeKeys, activeKeyColors } = useStore.getState()
-    const nk = new Set(activeKeys); nk.delete(prev)
-    const nc = new Map(activeKeyColors); nc.delete(prev)
-    useStore.setState({ activeKeys: nk, activeKeyColors: nc })
-    glissandoKeyRef.current = null
-  }, [])
   // ── Compute structured inversion display for explorer chord ───────────────
   const explorerDisplay = useMemo(() => {
     if (!explorerChordDisplay || explorerKeys.size === 0) return null
@@ -619,22 +580,6 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
     }
   }, [scaleExplorerOpen])
 
-  // ── Tracks Shift key state for chord-lock mode ────────────────────────────
-  useEffect(() => {
-    const down = (e: KeyboardEvent) => { if (e.key === 'Shift') shiftHeldRef.current = true }
-    const up = (e: KeyboardEvent) => { if (e.key === 'Shift') shiftHeldRef.current = false }
-    window.addEventListener('keydown', down)
-    window.addEventListener('keyup', up)
-    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up) }
-  }, [])
-
-  // ── Clears drag state when mouse is released anywhere on the page ─────────
-  useEffect(() => {
-    const up = () => { isMouseDown.current = false; clearGlissandoKey() }
-    window.addEventListener('mouseup', up)
-    return () => window.removeEventListener('mouseup', up)
-  }, [])
-
   // ── The keys drawn: keyViewLo..keyViewHi (during a size glide, both the old
   // and the new keyboard's keys, sliding in and out at the edges) ──────────
   const min = keyViewLo, max = keyViewHi
@@ -686,13 +631,16 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
     return m
   }, [reflectSounding, trackStates, reflectedHand, noteEditorActiveForColours])
 
-  const freePlay = !midi && !practicing
+  const freePlay = mode.direction === 'rising'
   const foldMin = fold?.min, foldMax = fold?.max
   // All keys share one sparse snapshot per attack. Preserve unchanged tint
   // references so only the pressed key and affected neighbours render.
   const selectLighting = useMemo<LightingSelector>(() => {
     // Scratch never escapes the selector. Published tint maps stay immutable.
     const scratch = { keys: new Set<number>(), colors: new Map<number, string>() }
+    // Geometry is stable for the lifetime of this selector. Cache one glow
+    // per pitch so adding a finger does not rebuild the rest of a chord.
+    const glowByPitch: { color: string; light: KeyLight }[] = []
     let previous: ReturnType<typeof keyboardSnapshot> | undefined
     let snapshot: Lighting = { tints: new Map(), lights: [] }
     return state => {
@@ -710,19 +658,26 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
       const lights: KeyLight[] = []
       function add(pitch: number, source: number) {
         const black = isBlackKey(pitch)
-        const matched = heldColors.has(pitch)
-        const glowing = keyEffects && (practicing ? heldColors.has(source) : held.has(source) || activeKeys.has(source))
+        const matched = heldColors.has(source)
+        const glowing = keyEffects && (practicing ? matched : held.has(source) || activeKeys.has(source))
         let color = colors.get(source) ?? 'var(--text-amber)'
-        if (freePlay && held.has(source)) color = freePlayColor(freePlayHue(pitch, keyView))
+        if (freePlay && held.has(source)) color = livePalette(pitch, keyView).css
         else if (source !== pitch)
           color = `color-mix(in srgb, ${color} 50%, ${black ? 'var(--border-row)' : 'var(--key-white-bg)'})`
         const old = snapshot.tints.get(pitch)
         tints.set(pitch, old && old.color === color && old.glowing === glowing && old.matched === matched
           ? old : { color, glowing, matched })
         const ratio = keyRatios[pitch - min]
-        if (glowing && (matched || !waitPulse.has(pitch)) && ratio && ratio.x < 1 && ratio.x + ratio.width > 0)
-          lights.push({ ...lightBounds[pitch - min], x: ratio.x + ratio.width / 2, width: ratio.width, black,
-            color: black ? blackKeyLight(color) : whiteKeyLight(color) })
+        if (glowing && (matched || !waitPulse.has(pitch)) && ratio && ratio.x < 1 && ratio.x + ratio.width > 0) {
+          let cached = glowByPitch[pitch]
+          if (!cached || cached.color !== color) {
+            cached = glowByPitch[pitch] = { color, light: {
+              ...lightBounds[pitch - min], x: ratio.x + ratio.width / 2,
+              width: ratio.width, black, color: light(color, black),
+            } }
+          }
+          lights.push(cached.light)
+        }
       }
       for (const pitch of lit) {
         add(pitch, pitch)
@@ -731,15 +686,12 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
         if (!lit.has(folded) && !tints.has(folded)) add(folded, pitch)
       }
       previous = state
-      const unchanged = lights.length === snapshot.lights.length && lights.every((light, i) => {
-        const prev = snapshot.lights[i]
-        return prev.x === light.x && prev.width === light.width && prev.black === light.black && prev.left === light.left && prev.right === light.right && prev.color === light.color
-      })
+      const unchanged = lights.length === snapshot.lights.length && lights.every((light, i) => light === snapshot.lights[i])
       snapshot = { tints, lights: unchanged ? snapshot.lights : lights }
       return snapshot
     }
   }, [reflectKeys, reflectColors, explorerKeys, explorerKeyColors, lockedKeys,
-    lockedColors, keyEffects, practicing, freePlay, keyView, keyRatios, lightBounds, min, whiteKeyLight, foldMin, foldMax])
+    lockedColors, keyEffects, practicing, freePlay, keyView, keyRatios, lightBounds, min, light, foldMin, foldMax])
 
   // ── Keyboard activation for the CHORDS/SCALES/prompter triggers below —
   // they were span/div onClick with no keyboard path at all (a keyboard-only
@@ -805,49 +757,28 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
   }, [showChords, lockedKeys.size, chordExplorerOpen, scaleExplorerOpen, noteNaming, accidentals, chordNamingStyle, playbackState])
 
 
-  // isGlissando: true when triggered by a drag-continuation (mouse held down,
-  // entering a new key) rather than the initial mousedown. The visual light
-  // for these is driven directly here (lightGlissandoKey — instant swap, no
-  // fade timer) instead of the normal timed ring, since any timer duration
-  // still overlaps neighboring keys during a fast sweep.
-  const handleKeyClick = useCallback((midi: number, isGlissando = false) => {
-    // Dev Tools › Play without a keyboard: in practice mode a click is playing
-    if (devClickKey(midi, isGlissando)) return
-    // Shift+Click locks a chord — not while an Explorer has the keyboard
-    if (shiftHeldRef.current && !chordExplorerOpen && !scaleExplorerOpen) {
-      const next = new Set(lockedKeys)
-      const nextColors = new Map(lockedColors)
-      if (next.has(midi)) {
-        next.delete(midi)
-        nextColors.delete(midi)
-      } else {
-        next.add(midi)
-        nextColors.set(midi, 'var(--lock-chord-color)')
-        const playNote = (window as any).__praxianoPlayNote
-        if (playNote) playNote(midi, 0.7, 600, undefined, false)
-      }
-      setLockedKeysStore(next, nextColors)
-      // ── Detect chord once on the new note set; seed inversion count from detection ─
-      // Must start at the detected inversion number, not 0 — locking C-F-A on an F
-      // chord is 2nd inversion; starting at 0 would miscount all subsequent cycling.
-      const info = next.size >= 2 ? detectChordWithInversion(next) : null
-      const localized = info ? localizeChord(info.name, noteNaming, accidentals, chordNamingStyle) : null
-      useStore.getState().setOriginalLockedChordName(localized)
-      useStore.getState().setLockedInversionCount(info?.ordinal ? Number(info.ordinal) : 0)
-      useStore.getState().setLockedChordNoteCount(next.size)
+  const toggleChordKey = useCallback((midi: number) => {
+    const next = new Set(lockedKeys)
+    const nextColors = new Map(lockedColors)
+    if (next.has(midi)) {
+      next.delete(midi)
+      nextColors.delete(midi)
     } else {
-      if (lockedKeys.size > 0) clearLockedKeys()
+      next.add(midi)
+      nextColors.set(midi, 'var(--lock-chord-color)')
       const playNote = (window as any).__praxianoPlayNote
-      if (isGlissando) {
-        lightGlissandoKey(midi)
-        pushHitEffect(midi, 'var(--text-amber)')
-        if (playNote) playNote(midi, 0.7, 60, undefined, false)
-      } else {
-        if (playNote) playNote(midi, 0.7, 500, undefined, true, undefined, false)
-        pushHitEffect(midi, 'var(--text-amber)')
-      }
+      if (playNote) playNote(midi, 0.7, 600, undefined, false)
     }
-  }, [lockedKeys, lockedColors, noteNaming, accidentals, chordNamingStyle, setLockedKeysStore, clearLockedKeys, lightGlissandoKey, chordExplorerOpen, scaleExplorerOpen])
+    setLockedKeysStore(next, nextColors)
+    // ── Detect chord once on the new note set; seed inversion count from detection ─
+    // Must start at the detected inversion number, not 0 — locking C-F-A on an F
+    // chord is 2nd inversion; starting at 0 would miscount all subsequent cycling.
+    const info = next.size >= 2 ? detectChordWithInversion(next) : null
+    const localized = info ? localizeChord(info.name, noteNaming, accidentals, chordNamingStyle) : null
+    useStore.getState().setOriginalLockedChordName(localized)
+    useStore.getState().setLockedInversionCount(info?.ordinal ? Number(info.ordinal) : 0)
+    useStore.getState().setLockedChordNoteCount(next.size)
+  }, [lockedKeys, lockedColors, noteNaming, accidentals, chordNamingStyle, setLockedKeysStore])
 
   const keyContainerRef = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -959,6 +890,7 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
     pitch, black, ratio, pulse, color, glowing, locked, finger, suggested, leftActive, rightActive,
   }: KeyAppearance) => {
     const keyWidth = keyboardWidth * ratio.width
+    const pressed = color ? light(color, black) : freePlay ? livePalette(pitch, keyView).css : undefined
     const colorHand = showHandLetters && finger === undefined && keyWidth >= 12 ? getColorHand(color) : null
     const { accessible, shortcut, idle, played } = captions[pitch - min]
     const label = color ? played : idle
@@ -968,8 +900,14 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
         data-black-lit={black && color ? '' : undefined}
         data-android-note={pitch}
         data-key-glow={glowing || undefined}
-        onMouseDown={e => { if (isAndroidApp || !e.shiftKey || usesLiveScreenKeys(practicing)) return; e.preventDefault(); isMouseDown.current = true; handleKeyClick(pitch) }}
-        onMouseEnter={() => { if (isMouseDown.current && !usesLiveScreenKeys(practicing)) handleKeyClick(pitch, true) }}
+        onMouseDown={e => {
+          if (e.button !== 0 || !e.shiftKey || !canLockChord(practicing)) return
+          e.preventDefault()
+          toggleChordKey(pitch)
+        }}
+        onMouseEnter={e => {
+          if (e.buttons === 1 && e.shiftKey && canLockChord(practicing)) toggleChordKey(pitch)
+        }}
         tabIndex={0}
         role="button"
         aria-label={accessible}
@@ -978,8 +916,11 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
           e.preventDefault()
           e.stopPropagation()
           if (e.repeat) return
-          if (!isAndroidApp && !usesLiveScreenKeys(practicing)) handleKeyClick(pitch)
-          else playFocusedKey(pitch, true)
+          if (canLockChord(practicing)) {
+            if (e.shiftKey) return toggleChordKey(pitch)
+            if (lockedKeys.size) clearLockedKeys()
+          }
+          playFocusedKey(pitch, true)
         }}
         onKeyUp={e => {
           if (e.key !== 'Enter' && e.key !== ' ') return
@@ -991,8 +932,8 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
         style={black ? {
           position: 'absolute', top: 0, cursor: 'pointer', pointerEvents: 'auto', touchAction: 'none',
           left: `${ratio.x * 100}%`, width: `${ratio.width * 100}%`, height: `${blackKeyHeight * 100}%`,
-          ['--glow-color' as string]: glowing && color ? blackKeyLight(color) : undefined,
-          ['--pressed-key' as string]: color ?? (freePlay ? freePlayColor(freePlayHue(pitch, keyView)) : undefined),
+          ['--glow-color' as string]: glowing ? pressed : undefined,
+          ['--pressed-key' as string]: pressed,
           // Keep the raised face and its shadow stable across attacks.
           // Only the non-interactive colour overlay changes on release.
           background: 'linear-gradient(180deg, #080b10 0%, #252a34 8%, #0c1017 75%, #343b47 90%, #596271 91%, #11151c 95%, #030506 100%)',
@@ -1009,7 +950,7 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
           position: 'absolute', top: 0, bottom: 0, zIndex: pulse ? 1 : undefined, left: `${ratio.x * 100}%`, width: `${ratio.width * 100}%`,
           touchAction: 'none', boxSizing: 'border-box', display: 'flex', flexDirection: 'column',
           justifyContent: 'flex-end', alignItems: 'center', paddingBottom: 4, cursor: 'pointer',
-          ['--pressed-key' as string]: color ? whiteKeyLight(color) : (freePlay ? freePlayColor(freePlayHue(pitch, keyView)) : undefined),
+          ['--pressed-key' as string]: pressed,
           background: color ? 'var(--key-finish) var(--pressed-key)' : 'linear-gradient(180deg, #abb3bf 0%, #e4e9f0 10%, #fafbff 72%, #fff 94%, #b0bac9 96%, #798292 100%)',
           borderRadius: '0 0 3px 3px',
           borderRight: !color ? '1px solid var(--key-white-border)' : rightActive ? '1px solid var(--key-active-border)' : '1px solid transparent',
@@ -1021,7 +962,7 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
           minWidth: 0,
         }}
       >
-        {pulse && <WaitPulse colour={black ? blackKeyLight(pulse) : whiteKeyLight(pulse)} />}
+        {pulse && <WaitPulse colour={light(pulse, black)} />}
         {black ? <>
           {/* ── Hand letter badge — inverted from the white-key version (light
               square + dark letter, black keys are already dark) so it reads
@@ -1095,8 +1036,8 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
       </div>
     )
   }, [keyboardWidth, showHandLetters, captions, min, showNoteNamesOnKeyboard,
-    noteNaming, practicing, handleKeyClick, freePlay,
-    keyView, keyEffects, labelScale, chordExplorerOpen, scaleExplorerOpen, whiteKeyLight])
+    noteNaming, practicing, toggleChordKey, lockedKeys, clearLockedKeys, freePlay,
+    keyView, keyEffects, labelScale, chordExplorerOpen, scaleExplorerOpen, light])
 
   function drawKey(k: typeof keys[number], index: number) {
     const { midi: pitch, isBlack: black } = k

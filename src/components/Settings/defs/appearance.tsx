@@ -1,3 +1,4 @@
+import { usePracticing } from '../../../piano/usePianoTransport'
 import { useEffect, useState } from 'react'
 import { Palette, ZoomIn, RotateCcw, Sparkles, MessageSquare, Hand, Signpost, Shrink } from 'lucide-react'
 import { useStore } from '../../../store'
@@ -9,7 +10,6 @@ import { simAvailable } from '../../../utils/midiSimulator'
 import { previewNewVersion } from '../../../hooks/useUpdateCheck'
 import type { SettingDef } from '../types'
 import type { TourId } from '../../../utils/tours'
-import { usePractice } from '../../../practice/practiceMode'
 
 function ThemeControl() {
   const appTheme = useStore(s => s.appTheme)
@@ -24,7 +24,7 @@ function ThemeControl() {
 // Show a tour again: the Settings window closes first, so the tour can point at the app
 function ToursControl() {
   const songOpen = useStore(s => !!s.midi)
-  const practising = usePractice(s => s.active)
+  const practising = usePracticing()
   const start = (id: TourId) => {
     const s = useStore.getState()
     s.closeSettingsWindow()

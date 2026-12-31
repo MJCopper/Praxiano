@@ -1,3 +1,4 @@
+import { newReport } from '../../src/sync/diagnostics.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { service } from '../server.mts'
@@ -66,6 +67,18 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
       path: join(root, 'Study.mid'),
       marks: (value) => hooks.marks(null, value),
       sync: (preview = false) => synchronize(options, hooks, preview),
+      inspect: async (verify = false, wifiDeferred = false) => {
+        const report = newReport()
+        const readOnly = new Set(['meta','inventory','history','attempts','read','bases','remote','unpinned'])
+        await synchronize(options, { ...hooks, report, verify, wifiDeferred,
+          local: (action,input) => {
+            assert.ok(readOnly.has(action), 'Preview attempted to write ' + action)
+            return hooks.local(action,input)
+          },
+          marks: (song,value) => { assert.equal(value,undefined); return hooks.marks(song) },
+        }, true)
+        return report
+      },
       poll: () => synchronize(options, {...hooks, poll: true}),
       inventories: () => inventories,
       refreshes: () => refreshes,
@@ -81,10 +94,19 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
   assert.deepEqual(a.previewCounts(), { song: 0, take: 0, checkpoint: 0, attempt: 0 })
   assert.equal((await a.db.sync('counts')).song, 1)
   assert.equal(await a.db.sync('meta', {key:'cursor'}), undefined)
+  const initial = await a.inspect()
+  assert.deepEqual(initial.items.upload,['Study.mid'])
+  assert.equal(initial.info.devices.length,0)
+  assert.deepEqual((await a.inspect(false,true)).items.wifi,['Study.mid · upload'])
   await b.sync()
   assert.equal(b.lib.files().length, 0)
   a.marks({ favourite: true, tags: [] })
   await a.sync()
+  const pending = await b.inspect()
+  assert.deepEqual(pending.items.download,['Study.mid'])
+  assert.deepEqual(pending.items.receive,['Study.mid · marks'])
+  assert.equal(pending.info.bytes, bytes.length)
+  assert.equal(b.lib.files().length,0)
   await b.poll()
   assert.deepEqual(b.marks(), a.marks())
   assert.deepEqual(b.lib.read(b.path), bytes)
@@ -97,7 +119,7 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
   ]) {
     app.db.save(app.path, {
       v: 1,
-      sessions: [{ id: 1, notes: 1, takes: [{ at: 3, hand, wait: true, played: [[0, 60]] }] }],
+      sessions: [{ id: 1, notes: 1, takes: [{ at: 3, hand, realSec: 75, wait: true, played: [[0, 60]] }] }],
     })
   }
   const history = await a.db.sync('history', { path: a.path, digest: (await a.db.sync('inventory'))[0].digest })
@@ -105,7 +127,9 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
   a.db.checkpoint(a.path, { cue: 4 })
   a.marks({ favourite: true, tags: ['Test'] })
   a.db.training({ id: '100/12345', at: 100, exercise: 'scale' })
+  assert.equal((await a.inspect()).items.send.length,4)
   await a.sync()
+  assert.equal((await b.inspect()).items.receive.length,4)
   await b.sync()
   await a.sync()
   await b.sync()
@@ -117,6 +141,12 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
   assert.equal(b.db.checkpoints(b.path)[0].progress.cue, 4)
   for (const app of [a, b]) {
     const expected = { song: 1, take: 2, checkpoint: 1, attempt: 1 }
+    const details = await app.db.sync('details')
+    assert.equal(details.seconds,150)
+    assert.equal(details.practised,1)
+    assert.equal(details.bytes,bytes.length)
+    const { metrics } = JSON.parse(await app.db.sync('meta', {key:'cursor'})).snapshot
+    assert.deepEqual(metrics, {folders:0,practised:1,seconds:150,favourite:1})
     assert.deepEqual({ ...await app.db.sync('counts') }, expected)
     assert.deepEqual(JSON.parse(await app.db.sync('meta', {key:'cursor'})).snapshot.counts, expected)
     const takes = app.db.load(app.path).sessions.flatMap((s) => s.takes)
@@ -133,11 +163,39 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
   await b.sync()
   assert.equal(b.db.load(b.path + '2.mid').sessions[0].takes.length, 2)
   assert.equal(sent, 1)
+  const checked = await b.inspect(true)
+  assert.ok(checked.verified)
+  assert.deepEqual(checked.items,{})
+  assert.equal(checked.localVerified,1)
+  assert.equal(checked.serverVerified,1)
+  assert.equal(checked.info.devices.length,2)
+  // Older servers do not advertise in-place checksums or device details.
+  const originalFetch = globalThis.fetch
+  let downloadedForVerification = 0
+  try {
+    globalThis.fetch = async (url,init) => {
+      if (url.endsWith('/info')) {
+        const {diagnostics,version,...legacy} = await (await originalFetch(url,init)).json()
+        return Response.json(legacy)
+      }
+      assert.ok(!url.endsWith('/blobs/verify') && !url.endsWith('/diagnostics'))
+      if (url.includes('/blobs/')) downloadedForVerification++
+      return originalFetch(url,init)
+    }
+    const legacy = await b.inspect(true)
+    assert.equal(legacy.info,undefined)
+    assert.equal(legacy.verified,true)
+    assert.deepEqual(legacy.items,{})
+    assert.equal(downloadedForVerification,1)
+    await assert.rejects(b.inspect(true,true),/Wi-Fi/)
+    assert.equal(downloadedForVerification,1)
+  } finally { globalThis.fetch = originalFetch }
   assert.equal(b.refreshes(), 2, 'remote rename refreshes the library')
   const c = create('Second')
   const other = Buffer.from(bytes)
   other[13] = 128
   c.lib.write(c.path + '2.mid', other)
+  assert.ok((await c.inspect(true)).items.conflict.length)
   await c.sync()
   assert.equal(c.lib.files().length, 2, 'keep different MIDI under the same name')
   assert.deepEqual(c.lib.read(c.path + '2.mid'), bytes)

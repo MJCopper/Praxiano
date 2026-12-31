@@ -18,6 +18,7 @@ export function syncScheduler(hooks: {
   available: () => boolean
   run: (poll: boolean) => void
   pending: (dirty: boolean) => void
+  next?: (time?: number) => void
 }, clock = realClock) {
   let cancel: (() => void) | undefined
   let running = false, disposed = false, blocked = false
@@ -26,7 +27,11 @@ export function syncScheduler(hooks: {
   function arm() {
     cancel?.()
     cancel = undefined
-    if (disposed || running || blocked || !hooks.enabled() || !hooks.available()) return
+    if (disposed || running || blocked || !hooks.enabled() || !hooks.available()) {
+      hooks.next?.()
+      return
+    }
+    hooks.next?.(Math.max(due, retryAt, clock.now()))
     cancel = clock.set(() => {
       cancel = undefined
       if (!disposed && !running && !blocked && hooks.enabled() && hooks.available()) hooks.run(poll && !dirty)
@@ -47,6 +52,7 @@ export function syncScheduler(hooks: {
     schedule,
     start() {
       cancel?.()
+      hooks.next?.()
       running = true
       inFlight = dirty
       dirty = false
@@ -77,8 +83,9 @@ export function syncScheduler(hooks: {
       cancel?.()
       blocked = dirty = inFlight = poll = false
       failures = retryAt = 0
+      hooks.next?.()
       hooks.pending(false)
     },
-    dispose() { disposed = true; cancel?.() },
+    dispose() { disposed = true; cancel?.(); hooks.next?.() },
   }
 }

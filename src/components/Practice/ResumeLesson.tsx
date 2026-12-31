@@ -1,13 +1,13 @@
+import { PianoEngine } from '../../piano/PianoEngine'
 import './lessonLibrary.css'
 import { showPlayer } from '../Workspace/navigation'
 import type { LessonStep } from '../../practice/lessonProgress'
 import { useEffect, useState } from 'react'
 import { useStore } from '../../store'
-import { enterPractice, usePractice } from '../../practice/practiceMode'
+import { usePractice } from '../../practice/practiceMode'
 import { lessonSteps, prepareLessonStep } from '../../practice/guidedPractice'
 import { currentCheckpoint, validCheckpoint } from '../../practice/checkpoints'
 import { openSongByPath } from '../../utils/queueControl'
-import { play } from '../../hooks/usePlayback'
 import { t } from '../../utils/i18n'
 
 type Entry = Awaited<ReturnType<Window['electronAPI']['lessonCheckpoints']>>[number]
@@ -63,7 +63,7 @@ export default function ResumeLesson({ recommendations }: { recommendations?: Re
       if (
         state.midi?._filePath !== path ||
         !validCheckpoint(progress, state.midi.duration, state.songKey) ||
-        (!usePractice.getState().active && !enterPractice())
+        PianoEngine.lessonEntry() === 'unavailable'
       ) {
         setError(true)
         return
@@ -79,7 +79,7 @@ export default function ResumeLesson({ recommendations }: { recommendations?: Re
       }
       showPlayer(false)
       state.setSettingsPanelOpen(false)
-      play()
+      PianoEngine.startPlayback()
     } catch {
       setError(true)
     } finally {

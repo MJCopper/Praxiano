@@ -1,5 +1,6 @@
 import { useStore } from '../store'
-import { usePractice } from './practiceMode'
+import { currentMode } from '../piano/configuration'
+import { usePracticing } from '../piano/usePianoTransport'
 import { useHandPrescan, prescanKind } from './handPrescan'
 import { viewIndexes, type QueueView, type SongKind } from '../utils/queueView'
 
@@ -9,7 +10,7 @@ import { viewIndexes, type QueueView, type SongKind } from '../utils/queueView'
 /** The view the playlist shows now */
 export function currentQueueView(): QueueView {
   const v = useStore.getState().queueViews
-  return usePractice.getState().active ? v.practice : v.playback
+  return currentMode().name === 'practice' ? v.practice : v.playback
 }
 
 /** What a playlist song is, as the background reading found (undefined: not read yet) */
@@ -39,7 +40,7 @@ export function shownQueueIndexes(view: QueueView = currentQueueView()): readonl
 
 /** The current view, following the mode and the filter */
 export function useQueueView(): QueueView {
-  const active = usePractice(s => s.active)
+  const active = usePracticing()
   const views = useStore(s => s.queueViews)
   return active ? views.practice : views.playback
 }
@@ -54,6 +55,6 @@ export function useShownQueue(view: QueueView): readonly number[] {
 /** Sets the filter of the mode you're in */
 export function setCurrentQueueView(view: QueueView): void {
   const s = useStore.getState()
-  if (usePractice.getState().active) { if (view === 'lessons' || view === 'prepare') s.setQueueView('practice', view) }
+  if (currentMode().name === 'practice') { if (view === 'lessons' || view === 'prepare') s.setQueueView('practice', view) }
   else if (view === 'songs' || view === 'lessons') s.setQueueView('playback', view)
 }

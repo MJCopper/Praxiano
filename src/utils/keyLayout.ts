@@ -1,6 +1,9 @@
 // No imports on purpose: the store builds its first key view from this file
 // at startup, so it must not pull the store back in (midiParser does).
-const isBlackKey = (m: number) => [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12)
+export function isBlackKey(midi: number): boolean {
+  const note = ((midi % 12) + 12) % 12
+  return note === 1 || note === 3 || note === 6 || note === 8 || note === 10
+}
 
 export interface KeyLayout { x: number; width: number }
 
@@ -138,15 +141,15 @@ export function buildKeyLayout(W: number, midiMin: number, midiMax: number): Key
   return buildKeyLayoutRatios(midiMin, midiMax).map(k => ({ x: k.x * W, width: k.width * W }))
 }
 
-export function buildKeyLayoutViewPx(W: number, view: KeyView, lo: number, hi: number): KeyLayout[] {
-  return buildKeyLayoutView(view, lo, hi).map(k => ({ x: k.x * W, width: k.width * W }))
+export function buildKeyLayoutViewPx(W: number, view: KeyView, lo: number, hi: number, offset = 0): KeyLayout[] {
+  return buildKeyLayoutView(view, lo, hi).map(k => ({ x: offset + k.x * W, width: k.width * W }))
 }
 
 // ── Portable sizes: always floating, keys of a normal size ───────────────────
 // A 25, 37 or 49-key keyboard always floats (the docked or floating choice is
 // kept for 61 / 73 / 88 and comes back with them). Its keys are as wide as a
 // 61-key keyboard's in the floating window dragged to its widest, so the window
-// is just shorter; the piano roll shows at least 61 keys' worth of lanes, so
+// is just shorter; the note editor keeps at least 61 keys worth of lanes, so
 // the falling notes are as narrow as on a 61-key keyboard (user, 2. 12. 2026).
 export const FLOAT_MAX_W = 1200
 const FLOAT_BORDER = 2

@@ -577,3 +577,32 @@
 .sync-storage tbody tr {
   border-top: 1px solid var(--border2);
 }
+
+.sync-dashboard, .sync-fields, .sync-fields label:has(input:not([type=checkbox])) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+  font: 13px/1.45 var(--font-ui);
+  overflow-wrap: anywhere;
+}
+.sync-fields { padding: 10px 0; }
+.sync-dashboard > details {
+  border: 1px solid var(--border2);
+  border-radius: 8px;
+  padding: 0 12px;
+}
+.sync-dashboard summary { cursor: pointer; padding: 10px 0; font-weight: 600; }
+.sync-dashboard summary::marker { color: var(--text-amber); }
+.sync-dashboard p, .sync-device span, .sync-facts span { color: var(--text-muted); }
+.sync-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.sync-dashboard button { cursor: pointer; }
+.sync-dashboard button:disabled { opacity: .55; cursor: default; }
+.sync-dashboard button:not(:disabled):hover { border-color: var(--text-amber) !important; }
+.sync-facts { display: grid; grid-template-columns: 1fr minmax(0, 1fr); gap: 6px; }
+.sync-facts strong { text-align: right; font-variant-numeric: tabular-nums; }
+.sync-storage .sync-difference td { color: #ffb35a; }
+.sync-device, .sync-items { border-top: 1px solid var(--border2); }
+.sync-device { display: grid; padding: 8px 0; gap: 3px; }
+.sync-items ul { padding-left: 18px; margin: 4px 0; }
+.sync-items button { color: var(--text-amber); background: transparent; border: 0; padding: 8px; }

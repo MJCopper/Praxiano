@@ -54,7 +54,7 @@ await libraryRestored
 window.store=useStore
 window.computer=await import('/src/store/computerPiano.ts')
 const {parseMidiBuffer}=await import('/src/utils/midiParser')
-const {enterPractice,leavePractice,usePractice}=await import('/src/practice/practiceMode')
+const {usePractice}=await import('/src/practice/practiceMode')
 window.testPractice=usePractice
 const {useSoundfontState}=await import('/src/hooks/useSoundfonts')
 window.testStudio=()=>useSoundfontState.setState({samplesStatus:'ready',extra:[
@@ -69,10 +69,14 @@ window.showTestSong=()=>{
  useStore.setState({practiceModeEnabled:true,practiceWaitOnEntry:true,practiceAutoStartWait:false})
  useStore.getState().setMidi(song)
 }
-window.startTestPractice=()=>enterPractice(true)
-window.endTestPractice=leavePractice
+const {PianoEngine}=await import('/src/piano/PianoEngine')
+window.startTestPractice=PianoEngine.practice
+window.endTestPractice=PianoEngine.playMode
+window.testLayout=(await import('/src/components/Workspace/pianoLayout')).usePianoLayout
+window.engine=PianoEngine
 const {startWaiting}=await import('/src/practice/waiting')
 const {currentMatcher,useWaiting}=await import('/src/practice/listen')
+window.testWait=useWaiting
 const {playTouchNote}=await import('/src/hooks/useMidiInput')
 window.surface = (await import('/src/components/PianoRoll/sharedSurface')).useSurface
 window.testMeter = (await import('/src/utils/frameDiagnostics')).meterStats
@@ -192,11 +196,18 @@ window.mockInstrument=(active,connected=active,loading=false)=>{
 }
 const {default:App}=await import('/src/App')
 const {HitEffectsRenderer}=await import('/src/components/PianoRoll/HitEffects')
-const {Container}=await import('pixi.js')
+const {Container,Application,Graphics}=await import('pixi.js')
+window.reviewFixture={
+ Graphics,
+ state:(await import('/src/practice/reviewState')).useReview,
+ api:await import('/src/practice/review')
+}
 const {StrikeLight}=await import('/src/components/PianoRoll/StrikeLight')
 const {GpuWaterfall}=await import('/src/components/PianoRoll/GpuWaterfall')
 const {BarSprites}=await import('/src/components/PianoRoll/BarSprites')
-window.effectsFixture={HitEffectsRenderer,Container,StrikeLight,BarSprites,GpuWaterfall}
+if(window.forceCachedRoll) GpuWaterfall.create=()=>null
+const {WaterfallBars}=await import('/src/components/PianoRoll/WaterfallBars')
+window.effectsFixture={WaterfallBars,Application,HitEffectsRenderer,Container,StrikeLight,BarSprites,GpuWaterfall}
 const {useTraining}=await import('/src/practice/training')
 useStore.setState({settingsPanelOpen:!android,libraryFolder:android?null:'Pop',libraryFiles:['Simple','Easy'].map(name=>({path:'Pop/Exercise - '+name+'.mid',name}))})
 useTraining.setState({open:true})
@@ -204,8 +215,6 @@ let mobile
 if(android){
 const {installTouchShim}=await import('/src/platform/android/touchShim')
 installTouchShim()
-const {installTouchKeyboard}=await import('/src/platform/android/touchKeyboard')
-installTouchKeyboard()
 const {default:Transport,AndroidControls:Controls,AndroidOctaveControls:OctaveControls}=await import('/src/platform/android/AndroidTransport')
 const {default:Library}=await import('/src/platform/android/AndroidLibrary')
 const {default:Tracks}=await import('/src/platform/android/AndroidTracks')
@@ -312,6 +321,7 @@ try {
         return read.call(this, data)
       }
     })
+    if (process.env.PRAXIANO_CACHED_ONLY) await page.addInitScript(() => { window.forceCachedRoll = true })
     await page.goto('http://127.0.0.1:' + server.address().port + (android ? '#android' : ''))
     page.setDefaultTimeout(10000)
     const click = async (name) =>
@@ -321,6 +331,108 @@ try {
         .first()
         .click()
     await page.locator('.ws-hero').waitFor()
+    if (process.env.PRAXIANO_REVIEW_ONLY) {
+      await click('Play')
+      await page.locator('[data-waterfall]').waitFor()
+      await page.evaluate(() => window.showTestSong())
+      await page.evaluate(async () => {
+        const {state,api,Graphics}=window.reviewFixture
+        const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve))
+        for(let i=0;i<5;i++) await frame()
+        const circle=Graphics.prototype.circle
+        let marks
+        Graphics.prototype.circle=function(x,y,r){
+          if (r>=3 && r<=6) marks=this
+          return circle.call(this,x,y,r)
+        }
+        try {
+          const take={hand:'B',fromBar:1,toBar:3,speed:100,played:[[1,60,90,0,0,.5],[1.5,61,90,0,80,.3]]}
+          state.setState({open:true,idx:0,takes:[take],hear:'written'})
+          api.showTake(0)
+          for(let i=0;i<5;i++) await frame()
+          if(!marks) throw Error('Missing review markers')
+          window.store.setState({playbackState:'playing'})
+          let shifted=false
+          for(let i=0;i<20;i++){
+            await frame()
+            if(marks.y>0){shifted=true;break}
+          }
+          if(!shifted) throw Error('Review did not scroll retained markers')
+          window.store.setState({playbackState:'paused',currentTime:0})
+          await frame()
+          await frame()
+          if(marks.y!==0) throw Error('Review retained stale scroll after seek')
+        } finally {
+          Graphics.prototype.circle=circle
+          api.closeReview()
+        }
+      })
+      if (errors.length) throw Error(errors.join(' '))
+      console.log('Review overlay passed',android?'Android':'desktop')
+      await page.close()
+      continue
+    }
+    if (process.env.PRAXIANO_CACHED_ONLY) {
+      await click('Play')
+      await page.locator('[data-waterfall="cached"]').waitFor()
+      await page.locator('[data-trail-renderer="cached"]').waitFor()
+      await page.evaluate(async () => {
+        const canvas = document.querySelector('[data-waterfall="cached"]')
+        const gl = canvas.getContext('webgl2') || canvas.getContext('webgl')
+        const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+        window.store.setState({hitEffectsEnabled:false})
+        for (const pitch of [60,61]) {
+          window.playTestNote(pitch,true)
+          await new Promise(resolve => setTimeout(resolve,450))
+          await frame()
+          const key = document.querySelector('[data-android-note="'+pitch+'"]').getBoundingClientRect()
+          const rect = canvas.getBoundingClientRect()
+          const pixel = new Uint8Array(4)
+          gl.readPixels(Math.floor((key.left+key.width/2-rect.left)*canvas.width/rect.width),
+            Math.floor(12*canvas.height/rect.height),1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel)
+          if (pixel[3]<240) throw Error('Missing cached bar '+pitch+' '+pixel)
+          window.playTestNote(pitch,false)
+        }
+        window.showTestSong()
+        await frame()
+        await frame()
+        if (canvas !== document.querySelector('[data-waterfall]')) throw Error('Song replaced cached renderer')
+      })
+      if (!android) {
+        await page.evaluate(async () => {
+          window.endTestPractice()
+          window.testLayout.setState({advanced:true})
+          window.store.setState({loopRegionEnabled:true})
+        })
+        await page.locator('canvas[aria-label="Loop region"]').evaluate(async canvas => {
+          const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+          await frame()
+          await frame()
+          const ctx = canvas.getContext('2d')
+          const original = ctx.fill
+          const paths = []
+          ctx.fill = function(...args) {
+            if (args[0] instanceof Path2D) paths.push(args[0])
+            return original.apply(this,args)
+          }
+          try {
+            for (const currentTime of [.1,.2]) {
+              window.store.setState({currentTime})
+              await frame()
+            }
+            if (paths.length !== 2 || paths[0] !== paths[1]) throw Error('Loop density was not reused')
+            window.store.setState({activeKeys:new Set()})
+            await frame()
+            await frame()
+            if (paths.length !== 2) throw Error('Loop strip redrew on unrelated input')
+          } finally { ctx.fill = original }
+        })
+      }
+      if (errors.length) throw Error(errors.join(' '))
+      console.log('Cached roll passed',android?'Android':'desktop')
+      await page.close()
+      continue
+    }
     if (process.env.PRAXIANO_PROGRESS_ONLY) {
       await page.evaluate(() => {
         window.electronAPI.practiceDashboard = async () => ({
@@ -456,6 +568,55 @@ try {
     if (midiCounts.join(',') !== '12,15') throw Error('Device and server counts out of order')
     if (await storage.evaluate(el => el.scrollWidth > el.parentElement.clientWidth + 1))
       throw Error('Sync counts overflow')
+    if (process.env.PRAXIANO_SYNC_ONLY) {
+      await page.evaluate(() => {
+        window.store.setState({libraryFolder:'Pop'})
+        const original = window.electronAPI.syncLocal
+        window.electronAPI.syncLocal = async (action,input) => {
+          if (action==='set' && input.key==='history') window.recordedRuns=JSON.parse(input.value)
+          if (action==='wifi') return true
+          if (action==='credential') return 'fixture'
+          if (['inventory','unpinned','bases','remote','attempts'].includes(action)) return []
+          if (action==='details') return {seconds:3600,bytes:123,database:2048,practised:2}
+          return original(action,input)
+        }
+        const fetch=window.fetch
+        window.fetch=async (url,options)=>{
+          if (!String(url).startsWith('https://sync.invalid/api/v1/')) return fetch(url,options)
+          const info={instance:'demo',generation:'one',protocol:1,version:'1.1.0',diagnostics:true}
+          if (url.endsWith('/info')) return Response.json(info)
+          if (url.includes('/devices/') || url.endsWith('/ack')) return Response.json({})
+          if (window.completeSync && (url.includes('/snapshot?') || url.includes('/changes?')))
+            return Response.json({generation:'one',next:0,through:0,events:[]})
+          if (url.includes('/snapshot?')) return Response.json({generation:'one',next:1,through:1,
+            events:[{kind:'song',id:'one',data:{path:'Study.mid',digest:'1'.repeat(64)}}]})
+          if (url.endsWith('/blobs/verify')) return Response.json({invalid:[]})
+          if (url.endsWith('/diagnostics')) return Response.json({...info,through:1,bytes:456,database:4096,
+            devices:[{id:'phone',label:'Test phone',platform:'Android',version:'2.0',cursor:0,synced:1}]})
+          throw Error('Unexpected sync request '+url)
+        }
+      })
+      await syncSettings.getByRole('button',{name:'Verify Sync'}).click()
+      await syncSettings.getByText(/Checksums checked/).waitFor()
+      await syncSettings.getByText(/MIDI downloads/).click()
+      await syncSettings.getByText('Study.mid',{exact:true}).waitFor()
+      await syncSettings.getByText(/Connected devices/).click()
+      await syncSettings.getByText('Test phone',{exact:true}).waitFor()
+      await syncSettings.getByText(/Updates available/).waitFor()
+      if (await syncSettings.locator('.sync-dashboard').evaluate(el=>el.scrollWidth>el.clientWidth+1))
+        throw Error('Sync dashboard overflow')
+      await page.evaluate(()=>{window.completeSync=true})
+      await syncSettings.getByRole('button',{name:'Resume sync'}).click()
+      await syncSettings.getByText('Sync history · 1',{exact:true}).click()
+      await syncSettings.getByText(/Successful/,{exact:false}).first().waitFor()
+      const history = await page.evaluate(()=>window.recordedRuns)
+      if(history?.length!==1 || history[0].result!=='Successful' || JSON.stringify(history).includes('fixture'))
+        throw Error('Sync activity not saved safely')
+      if (errors.length) throw Error(errors.join(' '))
+      console.log('Sync dashboard passed',android?'Android':'desktop')
+      await page.close()
+      continue
+    }
     await syncSettings.getByRole('button', { name: 'Close', exact: true }).click()
     await syncSettings.waitFor({ state: 'hidden' })
     await page.evaluate(async () => {
@@ -516,8 +677,13 @@ try {
           await new Promise(resolve => setTimeout(resolve, 20))
         const cached = asyncLight.frames[30]
         check(cached?.some(a => a > 0), 'Missing worker-generated mist')
+        check(asyncLight.consumePaint() && !asyncLight.consumePaint(), 'Worker frame must be presented once')
+        asyncLight.update(1001)
+        check(!asyncLight.consumePaint(), 'Duplicate mist frame')
         asyncLight.update(0)
+        check(asyncLight.consumePaint(), 'Missing frozen mist frame')
         asyncLight.update(16000)
+        check(asyncLight.consumePaint(), 'Missing cached mist frame')
         check(!asyncLight.pending && asyncLight.frames[30] === cached, 'Mist loop regenerated')
         asyncLight.destroy()
         const bars = new window.effectsFixture.BarSprites()
@@ -688,7 +854,7 @@ try {
       if (await page.evaluate(() => window.store.getState().hitEffectPattern !== 'neonMist'))
         throw Error('Missing default Neon Mist')
       await page.waitForTimeout(200)
-      const canvas = page.locator('canvas.free-play-trails')
+      const canvas = page.locator('.free-play-trails')
       await canvas.waitFor()
       await checkBlackRow('Free Play')
       const key = page.locator('[data-android-note="60"]').first()
@@ -749,7 +915,7 @@ try {
           return { frames: summary(frames), heldToNextFrame: summary(paints) }
         })
         console.log('Simulated frame sample', JSON.stringify(timing))
-        await page.locator('canvas.free-play-trails[data-playing]').waitFor({ state: 'detached' })
+        await page.locator('.free-play-trails[data-playing]').waitFor({ state: 'detached' })
       }
       // Playback colour changes and live input share the same key.
       await page.evaluate(async () => {
@@ -839,7 +1005,7 @@ try {
             !document.querySelector('[data-shared-keys]')) throw Error('Missing shared GPU surface')
         const rect = canvas.getBoundingClientRect()
         const keys = key.getBoundingClientRect()
-        const roll = document.querySelector('canvas.free-play-trails').getBoundingClientRect()
+        const roll = document.querySelector('.free-play-trails').getBoundingClientRect()
         if (rect.bottom < keys.bottom-2) throw Error('Shared surface ends above keys')
         const gl = canvas.getContext('webgl2')
         const pixel = new Uint8Array(4)
@@ -861,10 +1027,53 @@ try {
         window.playTestNote(60,false)
         if (bar < 240 || glow < 5 || clear > 1)
           throw Error('Shared bar/keyboard glow or clipping failed ' + JSON.stringify({bar,glow,clear,rect,keys,roll}))
-        window.savedSurface = window.surface.getState().current
-        window.surface.setState({current:null})
+        // Isolate the cached bar layers for alpha checks without the mist,
+        // particles or keyboard underneath. Drive them with the real roll clock.
+        const { Application, BarSprites } = window.effectsFixture
+        const app = new Application()
+        await app.init({width:Math.round(roll.width),height:Math.round(roll.height),
+          backgroundAlpha:0,autoStart:false,preserveDrawingBuffer:true})
+        const bars = new BarSprites()
+        app.stage.addChild(bars.whiteGlow,bars.blackGlow,bars.white,bars.black)
+        const waterfall = new window.effectsFixture.WaterfallBars(bars)
+        window.cachedBars = {app,bars}
+        window.savedSurface = window.surface.getState()
+        // Mirror complete reverse batches to the cached renderer. The roll
+        // now owns live input directly, so no second key listener is needed.
+        const proto = window.effectsFixture.WaterfallBars.prototype
+        const incremental = Object.getOwnPropertyDescriptor(proto, 'incremental')
+        const { begin, draw, end } = proto
+        let source
+        Object.defineProperty(proto, 'incremental', { configurable: true, get: () => false })
+        proto.begin = function(w, height, scale, clock, speed, line, neon, glow, reverse) {
+          begin.apply(this, arguments)
+          if (!reverse || this === waterfall) return
+          source = this
+          if (app.screen.width !== w || app.screen.height !== line) app.renderer.resize(w, line)
+          begin.call(waterfall, w, height, 1, clock, speed, line, neon, glow, true)
+        }
+        proto.draw = function(...args) {
+          if (this === source) draw.apply(waterfall, args)
+          return draw.apply(this, args)
+        }
+        proto.end = function() {
+          end.call(this)
+          if (this === source) {
+            end.call(waterfall)
+            app.render()
+            source = undefined
+          }
+        }
+        window.cachedBars.restore = () => {
+          Object.assign(proto, { begin, draw, end })
+          Object.defineProperty(proto, 'incremental', incremental)
+        }
+        window.surface.setState({ current: null })
       })
-      await page.locator('[data-trail-renderer="canvas"]').waitFor()
+      await page.locator('[data-trail-renderer="cached"]').waitFor()
+      // The shared timeline keeps the previous GPU test's released trail.
+      // Wait for that 5px halo to leave before measuring the held halo.
+      await page.locator('.free-play-trails[data-playing]').waitFor({ state: 'detached' })
       const box = await key.boundingBox()
       if (!box) throw Error('Missing free play keyboard')
       const x = box.x + box.width / 2,
@@ -884,9 +1093,14 @@ try {
       await page.waitForFunction(() => window.liveKeys.getState().midiHeldKeys.has(60))
       await page.waitForTimeout(500)
       const pixels = () =>
-        canvas.evaluate((el) => {
+        canvas.evaluate((marker) => {
+          const el = document.createElement('canvas')
+          const source = window.cachedBars.app.canvas
+          el.width = source.width
+          el.height = source.height
           const ctx = el.getContext('2d')
-          const rect = el.getBoundingClientRect()
+          ctx.drawImage(source,0,0)
+          const rect = marker.getBoundingClientRect()
           const key = document.querySelector('[data-android-note="60"]').getBoundingClientRect()
           const x = Math.floor(((key.x + key.width / 2 - rect.x) * el.width) / rect.width)
           const column = ctx.getImageData(x, 0, 1, el.height).data
@@ -924,7 +1138,8 @@ try {
       if (await key.evaluate(el => el.hasAttribute('data-key-glow'))) throw Error('Glow remained with effects off')
       if (glow === 'none' || glow === (await key.evaluate((el) => getComputedStyle(el).boxShadow)))
         throw Error('Free Play key glow did not respond to the effects switch')
-      if ((await pixels()).last < held.height - 3) throw Error('Disabling glow hid free play notes')
+      const unlit = await pixels()
+      if (unlit.last < unlit.height - 3) throw Error('Disabling glow hid free play notes '+JSON.stringify(unlit))
       await page.evaluate(() => window.store.setState({ hitEffectsEnabled: true }))
       if (process.env.PRAXIANO_PREVIEW) {
         for (const notes of [
@@ -952,9 +1167,9 @@ try {
       // Track the solid bar even when its fading light still touches the keyboard.
       if (released.bodyEnd >= held.bodyEnd || (held.bodyStart > 0 && released.bodyStart >= held.bodyStart))
         throw Error('Note did not rise after release')
-      await page.locator('canvas.free-play-trails[data-playing]').waitFor({ state: 'detached' })
+      await page.locator('.free-play-trails[data-playing]').waitFor({ state: 'detached' })
       await page.evaluate(() => window.liveKeys.setState({ midiHeldKeys: new Set([60]) }))
-      await page.locator('canvas.free-play-trails[data-playing]').waitFor()
+      await page.locator('.free-play-trails[data-playing]').waitFor()
       await page.evaluate(() => window.liveKeys.setState({ midiHeldKeys: new Set() }))
       await page.waitForTimeout(300)
       const tap = await pixels()
@@ -972,7 +1187,13 @@ try {
       })
       if (android) await checkBlackKeyChord()
       else await checkTypingChords()
-      await page.evaluate(() => window.surface.setState({current:window.savedSurface}))
+      await page.evaluate(() => { window.cachedBars.restore(); window.surface.setState(window.savedSurface) })
+      await page.locator('[data-trail-renderer="webgl2"]').waitFor()
+      await page.evaluate(() => {
+        window.cachedBars.bars.destroy()
+        window.cachedBars.app.destroy()
+        delete window.cachedBars
+      })
       await page.locator('[data-shared-keys]').waitFor()
       if (profile) await profile(page,'Free Play')
       console.log('Free play passed', android ? 'Android' : 'desktop')
@@ -1224,9 +1445,9 @@ try {
       const bar = page.locator('.pf-bar')
       const dock = setting('musicalInfo')
       await page.waitForFunction(
-        () => document.querySelector('canvas.free-play-trails')?.getBoundingClientRect().height >= 519,
+        () => document.querySelector('.free-play-trails')?.getBoundingClientRect().height >= 519,
       )
-      if ((await page.locator('canvas.free-play-trails').boundingBox()).height < 519)
+      if ((await page.locator('.free-play-trails').boundingBox()).height < 519)
         throw Error('Waterfall height regression')
       await openGroup('piano-roll')
       await dock.getByRole('combobox', { name: 'Keyboard information' }).selectOption('input')
@@ -1404,6 +1625,31 @@ try {
     }
     await page.evaluate(() => window.showTestSong())
     await page.waitForTimeout(350)
+    await page.evaluate(() => {
+      if (window.engine.current().name !== 'play') throw Error('Song mode missing')
+      window.songCanvas = document.querySelector('[data-waterfall]')
+      window.songKeyboard = document.querySelector('[data-keyboard-keys]')
+    })
+    if (android) {
+      await openGroup('controls')
+      await setting('playerControls').locator('[data-advanced-toolbar="play"] [data-tour="tempo"]').waitFor()
+      await checkSettings('Mobile playback controls')
+      const loop = setting('playerControls').locator('[data-tour="loop"] button')
+      for (const enabled of [true, false]) {
+        await loop.click()
+        if (await page.evaluate(() => window.store.getState().loopRegionActive) !== enabled)
+          throw Error('Mobile loop did not update the playback clock')
+      }
+      await closeSettings()
+    }
+    // Focused input must follow release even in normal song playback.
+    const focusedKey = page.locator('[data-android-note="61"]').first()
+    await focusedKey.focus()
+    await page.keyboard.down('Enter')
+    await page.waitForFunction(() => window.liveKeys.getState().midiHeldKeys.has(61))
+    await page.keyboard.up('Enter')
+    await page.waitForFunction(() => !window.liveKeys.getState().midiHeldKeys.has(61))
+    await focusedKey.evaluate(key => key.blur())
     if (!android) {
       const key = await page.locator('[data-android-note="60"]').first().boundingBox()
       await page.mouse.move(key.x + key.width / 2, key.y + key.height * 0.85)
@@ -1484,7 +1730,66 @@ try {
       return [p.active, p.songReady, p.waitOn, p.notReady]
     })
     if (!state[0] || !state[1] || !state[2]) throw Error('Wait entry ' + state)
+    const originalHands = await page.evaluate(() => ({
+      hand: window.testPractice.getState().hand,
+      auto: window.store.getState().practiceAutoLeftHand,
+    }))
+    for (const enabled of [true, false]) {
+      await page.evaluate(auto => {
+        window.testPractice.setState({hand:'B'})
+        window.store.setState({practiceAutoLeftHand:auto})
+      }, enabled)
+      await page.waitForFunction(({ android, enabled }) => android
+        ? document.querySelector('.android-transport-actions [aria-label="Auto left hand"]')?.getAttribute('aria-pressed') === String(enabled)
+        : document.querySelector('.pf-bar [aria-label="Practice hand"]')?.value === (enabled ? 'R' : 'B'),
+        { android, enabled }, { timeout: 5000 })
+    }
+    await page.evaluate(({hand, auto}) => {
+      window.testPractice.setState({hand})
+      window.store.setState({practiceAutoLeftHand:auto})
+    }, originalHands)
     await checkToolbarAlignment()
+    await page.evaluate(() => {
+      if (!window.songCanvas || document.querySelector('[data-waterfall]') !== window.songCanvas)
+        throw Error('Practice replaced the renderer')
+      if (!window.songKeyboard || document.querySelector('[data-keyboard-keys]') !== window.songKeyboard)
+        throw Error('Mode switch replaced the keyboard')
+      if (window.engine.current().clock !== 'player') throw Error('Wait clock not selected')
+      document.activeElement?.blur()
+    })
+    await page.keyboard.press('Space')
+    await page.waitForFunction(() => window.testWait.getState().holding)
+    const slider = page.locator(android ? '.android-song-position input' : '.pf-time input').first()
+    const bounds = await slider.boundingBox()
+    if (!bounds) throw Error('Missing song slider')
+    const cue = await page.evaluate(() => window.store.getState().currentTime)
+    const y = bounds.y + bounds.height / 2
+    await page.mouse.move(bounds.x + 2, y)
+    await page.mouse.down()
+    await page.mouse.move(bounds.x + bounds.width * .6, y, { steps: 3 })
+    if (Math.abs(Number(await slider.inputValue()) - cue) < .01) throw Error('Scrub preview did not move')
+    if (await page.evaluate(() => window.store.getState().currentTime) !== cue)
+      throw Error('Dragging committed an intermediate practice cue')
+    await page.mouse.move(bounds.x + 2, y)
+    await page.mouse.up()
+    await page.waitForFunction(() => window.testWait.getState().holding)
+    await slider.blur()
+    await page.keyboard.press('Space')
+    await page.waitForFunction(() => !window.testWait.getState().holding)
+    if (await page.evaluate(() => window.store.getState().playbackState === 'playing'))
+      throw Error('Space resumed song audio instead of pausing Wait')
+    await page.keyboard.press('Space')
+    await page.waitForFunction(() => window.testWait.getState().holding)
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => !window.testWait.getState().holding)
+    await page.evaluate(() => {
+      const s = window.store.getState()
+      if (s.playbackState !== 'paused' || s.currentTime !== (s.loopRegionActive ? s.loopStart ?? 0 : 0))
+        throw Error('Escape did not stop practice at the passage start')
+      if (document.querySelector('[data-waterfall]') !== window.songCanvas ||
+          document.querySelector('[data-keyboard-keys]') !== window.songKeyboard)
+        throw Error('Practice stop replaced the instrument')
+    })
     await capture('wait')
     await checkVisibleKeys('Practice')
     const dimArea = page.locator('[data-playbar-dim]')
@@ -1588,6 +1893,12 @@ try {
       await openGroup('controls')
       await setting('playerControls').locator('[data-mobile-practice-controls]').first().waitFor()
       await checkSettings('Mobile practice controls')
+      const tabs = setting('playerControls').locator('.pf-tabs')
+      await tabs.getByRole('button', { name: 'Playback', exact: true }).click()
+      await setting('playerControls').locator('.pf-dock .pf-time').waitFor()
+      await checkSettings('Playback controls during practice')
+      await tabs.getByRole('button', { name: 'Practice', exact: true }).click()
+      await setting('playerControls').locator('[data-advanced-toolbar="practice"]').waitFor()
       await closeSettings()
       if (!(await page.evaluate(() => window.testPractice.getState().waitOn)))
         throw Error('Controls changed Wait')
@@ -1610,11 +1921,67 @@ try {
     console.log('Wait waterfall positions', await page.evaluate(() => window.checkWaitScroll()))
     const freePlay = page.getByRole('button', { name: 'Free Play', exact: true })
     if (await freePlay.count()) throw Error('Free Play visible during Practice')
+    if (!android) {
+      await openGroup('controls')
+      await page.locator('.pf-dock').getByRole('button', { name: 'Full toolbar' }).click()
+      await page.locator('[data-advanced-toolbar="practice"] [data-tour="practice-tempo"]').waitFor()
+      await page.evaluate(() => { window.advancedBar = document.querySelector('[data-advanced-toolbar]') })
+    }
     await page.evaluate(() => { window.endTestPractice(); window.store.getState().resetBpm() })
+    if (!android) {
+      await page.locator('[data-advanced-toolbar="play"] [data-tour="tempo"]').waitFor()
+      await page.evaluate(() => {
+        if (window.advancedBar !== document.querySelector('[data-advanced-toolbar]'))
+          throw Error('Advanced toolbar remounted on leaving Practice')
+        if (document.querySelector('[data-tour="practice-session"]')) throw Error('Stale practice action')
+      })
+    }
     await freePlay.click({ timeout: 5000 })
-    await page.locator('canvas.free-play-trails').waitFor({ timeout: 5000 })
+    await page.locator('.free-play-trails').waitFor({ timeout: 5000 })
+    if (!android) {
+      await page.locator('[data-advanced-toolbar="free"] .pf-compact').click()
+      await page.locator('.pf-bar[data-free]').waitFor()
+    }
     if (await freePlay.count() || await page.evaluate(() => !!window.store.getState().midi))
       throw Error('Free Play did not close the current song')
+    await page.evaluate(() => {
+      if (window.engine.current().name !== 'free' || document.querySelector('[data-waterfall]') !== window.songCanvas)
+        throw Error('Free Play did not reuse the song renderer')
+      if (!window.songKeyboard || document.querySelector('[data-keyboard-keys]') !== window.songKeyboard)
+        throw Error('Mode switch replaced the keyboard')
+    })
+    // Re-enter Free Play with fresh input. A song's GPU slots must never be
+    // mistaken for the previous set of rising trails.
+    await page.evaluate(() => window.liveKeys.setState({ midiHeldKeys: new Set([60, 61]) }))
+    await page.locator('.free-play-trails[data-playing]').waitFor({timeout:5000})
+    await page.evaluate(() => window.liveKeys.setState({ midiHeldKeys: new Set() }))
+    if (!android) {
+      await page.evaluate(() => {
+        window.showTestSong()
+        window.store.getState().setKeyboardMode('floating')
+      })
+      const floatingKeys = page.locator('[data-floating-keyboard] [data-keyboard-keys]')
+      await floatingKeys.waitFor({ timeout: 5000 })
+      await page.evaluate(() => {
+        if (document.querySelector('[data-floating-keyboard] [data-keyboard-keys]') !== window.songKeyboard)
+          throw Error('Undocking replaced the keyboard')
+        if (!window.startTestPractice()) throw Error('Practice from floating failed')
+      })
+      await page.locator('[data-training-dock] [data-keyboard-keys]').waitFor({timeout:5000})
+      await page.evaluate(() => {
+        if (document.querySelector('[data-keyboard-keys]') !== window.songKeyboard)
+          throw Error('Entering practice from floating replaced the keyboard')
+        window.endTestPractice()
+      })
+      await floatingKeys.waitFor({timeout:5000})
+      await page.evaluate(() => {
+        if (document.querySelectorAll('[data-keyboard-keys]').length !== 1 ||
+            document.querySelector('[data-keyboard-keys]') !== window.songKeyboard ||
+            document.querySelector('[data-waterfall]') !== window.songCanvas)
+          throw Error('Leaving practice did not restore the same floating instrument')
+      })
+      console.log('Floating keyboard round trip passed')
+    }
     if (errors.length) throw Error(errors.join('\n'))
     console.log(android ? 'Android shell passed' : 'Desktop shell passed')
     await page.close()

@@ -7,6 +7,7 @@ export function useKeyboardHitLine(): number | null {
 }
 
 export function useTrackKeyboardTop(keysRef: RefObject<HTMLDivElement | null>, playbarVisible: boolean): void {
+  const placement = useStore(s => s.keyboardMode)
   useEffect(() => {
     const keys = keysRef.current
     if (playbarVisible || !keys) return
@@ -52,5 +53,5 @@ export function useTrackKeyboardTop(keysRef: RefObject<HTMLDivElement | null>, p
       viewport?.removeEventListener('scroll', schedule)
       publish(null)
     }
-  }, [keysRef, playbarVisible])
+  }, [keysRef, playbarVisible, placement])
 }

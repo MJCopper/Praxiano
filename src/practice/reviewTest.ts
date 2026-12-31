@@ -1,3 +1,4 @@
+import { ReviewWindow } from './reviewWindow'
 import { marksFor, countMarks, passageFrom, passageBefore, FINE_MS } from './review'
 import type { TakeRecord } from './take'
 
@@ -22,6 +23,23 @@ export function runReviewTest(): number {
   check(FINE_MS === 50, 'fine within 50 ms')
   const c = countMarks(m, 0, 3.5)
   check(c.fine === 1 && c.late === 1 && c.early === 1 && c.extra === 0 && c.missed === 0, 'counted by the bars they belong to')
+
+  // Out-of-order misses, long sustains and exact boundaries must match the
+  // original full scan, even when seeking backwards through a large take.
+  const marks = Array.from({ length: 4097 }, (_, i) => {
+    const origin = m[i % m.length]
+    const time = i % 7 === 0 ? i / 20 - 6 : i / 20
+    return { ...origin, t: time, exp: time + origin.exp - origin.t, dur: i % 131 === 0 ? 45 : origin.dur }
+  })
+  const windowed = new ReviewWindow(marks)
+  for (const from of [3, 201, 100, 0, 12.75, -10, 300]) {
+    const found: number[] = []
+    windowed.visit(from, from + 4, (_, i) => found.push(i))
+    const expected = marks.flatMap((n, i) =>
+      Math.max(n.t, n.exp + n.dur) < from || Math.min(n.t, n.exp) > from + 4 ? [] : [i])
+    check(found.join() === expected.join(), 'same visible marks and order at ' + from)
+  }
+  new ReviewWindow([]).visit(0, 1, () => check(false, 'empty window'))
 
   // ── passages ──
   const bars = { starts: [0, 2, 4, 6, 8, 10, 12, 14], duration: 16 }   // eight bars of 2 s

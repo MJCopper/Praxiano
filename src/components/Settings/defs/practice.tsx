@@ -1,3 +1,4 @@
+import { usePracticing } from '../../../piano/usePianoTransport'
 import { openSongByPath } from '../../../utils/queueControl'
 import {LearningPreferences} from '../../Workspace/LearningPreferences'
 import { isAndroidApp } from '../../../platform/android/runtime'
@@ -193,7 +194,7 @@ function setFingers(on: boolean) {
 }
 
 export function ScoreTestPanel() {
-  const active = usePractice(s => s.active)
+  const active = usePracticing()
   const view = usePractice(s => s.view)
   const { score, tight, simple, options } = useSongScore()
   const bars = score?.bars ?? []

@@ -42,7 +42,7 @@ import { syncMutedOnRoll } from '../utils/trackShown'
 let _focusSnapshot: Map<number, { muted: boolean; visible: boolean }> | null = null
 // ── Practice mode: every track's mute, eye and solo from just before it
 // started, put back exactly when it ends (practice/practiceMode.ts) ──
-let _practiceSnapshot: Map<number, { muted: boolean; visible: boolean; solo: boolean }> | null = null
+type PracticeMix = ReadonlyMap<number, Pick<TrackState, 'muted' | 'visible' | 'solo'>>
 
 // Only these groups light up the piano keyboard
 const KEYBOARD_DISPLAY_GROUPS = new Set(['piano', 'chromatic', 'organ'])
@@ -61,7 +61,6 @@ interface PraxianoStore {
   currentTime: number
   bpm: number
   originalBpm: number
-  loopEnabled: boolean
   loopStart: number | null
   loopEnd: number | null
   loopRegionEnabled: boolean
@@ -71,7 +70,6 @@ interface PraxianoStore {
   setCurrentTime: (time: number) => void
   setBpm: (bpm: number) => void
   resetBpm: () => void
-  setLoop: (enabled: boolean, start?: number, end?: number) => void
   setLoopRegionEnabled: (v: boolean) => void
   setLoopRegionActive: (v: boolean) => void
   setLoopRegion: (start: number, end: number) => void
@@ -525,7 +523,7 @@ interface PraxianoStore {
   focusActive: boolean
   // ── Practice mode's tracks: the piano alone, your part silent but shown,
   // the band muted and hidden; off puts every track back (practice/practiceMode.ts)
-  practiceActive: boolean
+  practiceMix: PracticeMix | null
   setPracticeTracks: (on: boolean, hands?: Record<number, 'L' | 'R'>) => void
   // practice mode: show a band keyboard's notes on the piano roll (TrackState.practiceOnRoll)
   setPracticeOnRoll: (index: number, on: boolean) => void
@@ -730,7 +728,7 @@ function makeTrackState(track: ParsedTrack): TrackState {
 export function playerTrackFlags(t: { index: number; muted: boolean; visible: boolean }): { muted: boolean; visible: boolean } {
   const s = useStore.getState()
   // practice mode's arrangement is only for the session too
-  const practiced = s.practiceActive ? _practiceSnapshot?.get(t.index) : undefined
+  const practiced = s.practiceMix?.get(t.index)
   if (practiced) return { muted: practiced.muted, visible: practiced.visible }
   const before = s.focusActive ? _focusSnapshot?.get(t.index) : undefined
   if (before) return before
@@ -757,7 +755,7 @@ export const useStore = create<PraxianoStore>((set, get) => ({
     // metronome a preview may have forced on ─────────────────────────────
     const prevSession = get().tapSession
     const sessionReset = prevSession ? { tapSession: null, metronomeEnabled: prevSession.prevMetronome } : {}
-    if (!midi) { set({ midi: null, tracks: [], mixerBaseline: {}, currentTime: 0, playbackState: 'stopped', trackPanelOpen: false, barStarts: [], chordSequence: [], chordPrompterOpen: false, loopStart: null, loopEnd: null, loopRegionActive: false, songKey: null, currentTrust: null, countIn: null, ...sessionReset }); return }
+    if (!midi) { set({ midi: null, practiceMix: null, tracks: [], mixerBaseline: {}, currentTime: 0, playbackState: 'stopped', trackPanelOpen: false, barStarts: [], chordSequence: [], chordPrompterOpen: false, loopStart: null, loopEnd: null, loopRegionActive: false, songKey: null, currentTrust: null, countIn: null, ...sessionReset }); return }
     // ── …and applies this song's stored beat-grid correction, if any. The
     // song is known by the file's own bytes, whether or not its empty bars
     // are skipped (prepareSong.ts); corrections are kept in the file's own
@@ -793,11 +791,10 @@ export const useStore = create<PraxianoStore>((set, get) => ({
       }
     }
     _focusSnapshot = null
-    _practiceSnapshot = null
     set({
       ...sessionReset,
       focusActive: false,
-      practiceActive: false,
+      practiceMix: null,
       midi,
       ...(detectedKey === undefined ? {} : { detectedKey }),
       songKey: key,
@@ -833,7 +830,6 @@ export const useStore = create<PraxianoStore>((set, get) => ({
   currentTime: 0,
   bpm: 120,
   originalBpm: 120,
-  loopEnabled: false,
   loopStart: null,
   loopEnd: null,
   loopRegionEnabled: false,
@@ -843,8 +839,6 @@ export const useStore = create<PraxianoStore>((set, get) => ({
   setCurrentTime: (currentTime) => set({ currentTime }),
   setBpm: (bpm) => set({ bpm }),
   resetBpm: () => set((s) => ({ bpm: s.originalBpm })),
-  setLoop: (loopEnabled, loopStart, loopEnd) =>
-    set((s) => ({ loopEnabled, loopStart: loopStart ?? s.loopStart, loopEnd: loopEnd ?? s.loopEnd })),
   // ── Loop region setters ───────────────────────────────────────────────────
   setLoopRegionEnabled: (v) => set(v
     ? { loopRegionEnabled: true }
@@ -1037,7 +1031,7 @@ export const useStore = create<PraxianoStore>((set, get) => ({
   resetAll: () => {
     ;(window as any).__praxianoPlayer?.stop?.()
     set({
-      midi: null, tracks: [], barStarts: [], mixerBaseline: {}, songKey: null, countIn: null,
+      midi: null, practiceMix: null, tracks: [], barStarts: [], mixerBaseline: {}, songKey: null, countIn: null,
       metronomeEnabled: get().tapSession?.prevMetronome ?? get().metronomeEnabled,
       tapSession: null,
       bpm: 120, originalBpm: 120, detectedKey: null,
@@ -1330,27 +1324,35 @@ export const useStore = create<PraxianoStore>((set, get) => ({
   }),
   setTrackMuted: (index, muted) =>
     set((s) => ({ tracks: s.tracks.map((t) => (t.index === index ? { ...t, muted } : t)) })),
-  practiceActive: false,
+  practiceMix: null,
   setPracticeOnRoll: (index, on) => set((s) => ({ tracks: s.tracks.map(t => (t.index === index && !t.practicePart ? { ...t, practiceOnRoll: on } : t)) })),
   setPracticeTracks: (on, hands = {}) => set((s) => {
     if (on) {
-      if (!s.practiceActive) _practiceSnapshot = new Map(s.tracks.map(t => [t.index, { muted: t.muted, visible: t.visible, solo: t.solo }]))
-      return { practiceActive: true, tracks: s.tracks.map(t => hands[t.index]
+      const practiceMix = s.practiceMix ?? new Map(s.tracks.map(t => [t.index, { muted: t.muted, visible: t.visible, solo: t.solo }]))
+      return { practiceMix, tracks: s.tracks.map(t => hands[t.index]
         ? { ...t, practicePart: true, practiceHand: hands[t.index], muted: true, visible: true, solo: false }
         : { ...t, practicePart: undefined, practiceHand: undefined, practiceOnRoll: false, muted: true, visible: false, solo: false }) }
     }
-    const snap = _practiceSnapshot
-    _practiceSnapshot = null
-    return { practiceActive: false, tracks: s.tracks.map(t => {
+    const snap = s.practiceMix
+    if (!snap) return s
+    return { practiceMix: null, tracks: s.tracks.map(t => {
       const { practicePart: _p, practiceHand: _h, practiceOnRoll: _r, ...rest } = t
       return { ...rest, ...(snap?.get(t.index) ?? {}) }
     }) }
   }),
-  setPracticeSound: (hand, hearMine) => set((s) => s.practiceActive
-    ? { tracks: s.tracks.map(t => (t.practicePart
-        ? { ...t, muted: hand === 'B' || t.practiceHand === hand ? !hearMine : false }
-        : t)) }
-    : {}),
+  setPracticeSound: (hand, hearMine) => set((s) => {
+    if (!s.practiceMix) return s
+    // Only changed mutes should reschedule audio and invalidate the roll.
+    let tracks = s.tracks
+    s.tracks.forEach((track, index) => {
+      if (!track.practicePart) return
+      const muted = (hand === 'B' || track.practiceHand === hand) && !hearMine
+      if (track.muted === muted) return
+      if (tracks === s.tracks) tracks = s.tracks.slice()
+      tracks[index] = { ...track, muted }
+    })
+    return tracks === s.tracks ? s : { tracks }
+  }),
 
   // ── Hand labels — show LEFT/RIGHT HAND labels on the keyboard ────────────
 

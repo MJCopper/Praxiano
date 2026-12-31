@@ -10,7 +10,7 @@ import { useStore } from '../../store'
 import { t } from '../../utils/i18n'
 import { stepInView, nextInView, inView } from '../../utils/queueView'
 import { useQueueView, useShownQueue, queueSongKind } from '../../practice/queueViewState'
-import { usePractice } from '../../practice/practiceMode'
+import { usePracticing } from '../../piano/usePianoTransport'
 import { queueStep, openQueueAt } from '../../utils/queueControl'
 import { getLibraryDragPaths, setLibraryDragPaths } from '../../utils/libraryDrag'
 import { libraryDisplayName } from '../../utils/libraryNames'
@@ -141,7 +141,8 @@ const SONG_CURRENT: CSSProperties = { ...SONG, fontWeight: 700 }
 const norm = (p: string | undefined) => (p ?? '').replace(/\\/g, '/').toLowerCase()
 
 // `practice`: practice mode's header look (icon + PLAYLIST), same list
-export function QueueButton({ practice = false }: { practice?: boolean } = {}) {
+export function QueueButton() {
+  const practice = usePracticing()
   // practice mode: the songs its tab shows; in the top bar the whole playlist,
   // so a song added to the other tab still counts
   const shownCount = useShownQueue(useQueueView()).length
@@ -282,6 +283,7 @@ function QueuedSongCard({ anchor, onEnter, onLeave, onDone, practice = false }: 
 }
 
 function QueuePanel({ panelRef, x, y, onClose }: { panelRef: React.RefObject<HTMLDivElement | null>; x: number; y: number; onClose: () => void }) {
+  const practice = usePracticing()
   const queue = useStore(s => s.queue)
   const openPath = useStore(s => (s.midi as any)?._filePath as string | undefined)
   const songFirst = useStore(s => s.librarySongFirst)
@@ -325,7 +327,7 @@ function QueuePanel({ panelRef, x, y, onClose }: { panelRef: React.RefObject<HTM
     if (view === 'all' || !paths.length) return
     const away = paths.filter(p => !inView(view, queueSongKind(p)))
     if (!away.length) { setNote(null); return }
-    const where = usePractice.getState().active ? (view === 'lessons' ? t`To prepare` : t`Lessons`) : (view === 'lessons' ? t`Songs` : t`Lessons`)
+    const where = practice ? (view === 'lessons' ? t`To prepare` : t`Lessons`) : (view === 'lessons' ? t`Songs` : t`Lessons`)
     setNote(away.length === 1 ? t`1 song added; it shows under ${where}.` : t`${away.length} songs added; they show under ${where}.`)
   }
 
@@ -371,7 +373,7 @@ function QueuePanel({ panelRef, x, y, onClose }: { panelRef: React.RefObject<HTM
           <div style={{ minHeight: ROW_HEIGHT * 2, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '8px 16px', boxSizing: 'border-box', textAlign: 'center',
             fontSize: 13, lineHeight: 1.45, color: libraryOver ? 'var(--text-amber)' : 'var(--text-muted)', fontFamily: 'var(--font-ui)' }}>
             {term ? t`No matching songs in this tab.` : libraryOver ? t`Drop here to add to the queue`
-              : view === 'lessons' && !usePractice.getState().active ? t`No lessons in the playlist yet. Add the ones ready to practise below, or make a song a lesson in the Lesson arranger.`
+              : view === 'lessons' && !practice ? t`No lessons in the playlist yet. Add the ones ready to practise below, or make a song a lesson in the Lesson arranger.`
               : view === 'lessons' ? t`No lessons in the playlist yet. Add the songs ready to practise below, or pick a song in To prepare and approve its hands.`
               : view === 'prepare' ? t`Nothing to prepare: every song here is a lesson. Add songs from the Library with right-click › Add to practice queue, or drag them here.`
               : t`Right-click songs in the Library › Add to practice queue, or drag them here`}

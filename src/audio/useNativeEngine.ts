@@ -1,4 +1,6 @@
-import { lightKey, clearAllKeys } from './playbackLights'
+import { tempoRatio } from '../piano/mode'
+import { activeMidiData, scheduleSong } from './songSchedule'
+import { clearAllKeys } from '../piano/noteLifecycle'
 import {useInstrument} from './liveInstrument'
 import { isPracticeStepMove } from '../practice/stepMotion'
 // ── Native audio engine (beta) — the renderer side of song playback ──────────
@@ -11,15 +13,10 @@ import { isPracticeStepMove } from '../practice/stepMotion'
 import { useEffect } from 'react'
 import { useStore } from '../store'
 import { useMidiSettings, latencyOffsetSec } from '../store/midiSettings'
-import { NES } from '../utils/noteEditorState'
-import { pushHitEffect, amberHex } from '../utils/hitEffectQueue'
-import { isHomogeneousHandTrack } from '../utils/handColors'
-import { liveHandColor } from './liveHandColor'
 import { startNative, stopNative, nativeCall, isNativeRunning, useNativeAudio, onNativeRestart } from './nativeClient'
 import { programTimeline } from './programTimeline'
 import { volumeRatio } from './songVolume'
 import type { ControlEvent, ParsedTrack } from '../types'
-import { isShown } from '../utils/trackShown'
 import { clickBeats } from '../utils/clickBeats'
 import { nativeTrackChanges } from './nativeTrackChanges'
 
@@ -31,7 +28,6 @@ import { nativeTrackChanges } from './nativeTrackChanges'
 export const NATIVE_BOOST = 1.69
 
 type Tracks = ReturnType<typeof useStore.getState>['tracks']
-const activeMidiData = (): any => (NES.dirty && NES.editMidi) ? NES.editMidi : useStore.getState().midi
 
 // ── Mixer mirror: per MIDI channel, so a master knob can override every
 // channel's send without losing what the channel strip set ──────────────
@@ -201,93 +197,25 @@ export function nativeCancelArmedStart() { _armed = null; nativeCall('cancelPend
 
 function sendTransportSettings() {
   const s = useStore.getState()
-  nativeCall('setTempoRatio', s.bpm / s.originalBpm || 1)
+  nativeCall('setTempoRatio', tempoRatio(s.bpm, s.originalBpm))
   nativeCall('setTranspose', s.detectedKey?.transpose ?? 0)
   nativeCall('setMasterGain', s.masterVolume * NATIVE_BOOST)
   nativeCall('setCompressor', s.masterCompEnabled, s.masterCompPreset)
 }
 
-// ── Screen: key lights + hit effects, rolling 1.5 s ahead ───────────────────
-const LOOKAHEAD_SEC = 1.5
-const REFILL_MS = 400
-const _timers = new Set<ReturnType<typeof setTimeout>>()
-let _refill: ReturnType<typeof setInterval> | null = null
-interface VisualTrack {
-  notes: ParsedTrack['notes']
-  cursor: number
-  state: Tracks[number]
-  homogeneous: boolean
-}
-let _vis: { startPerf: number; startSec: number; ratio: number; transpose: number; tracks: VisualTrack[]; scope: string } | null = null
+// Keep visual timing independent of the native audio thread.
+let cancelVisuals: (() => void) | undefined
 
 function clearVisuals() {
-  _timers.forEach(clearTimeout); _timers.clear()
-  if (_refill) { clearInterval(_refill); _refill = null }
-  _vis = null
+  cancelVisuals?.()
+  cancelVisuals = undefined
   clearAllKeys()
 }
 
 function startVisuals(startSec: number) {
   clearVisuals()
-  const s = useStore.getState()
   const midi = activeMidiData()
-  if (!midi) return
-  const startPerf = performance.now()
-  const hasSolo = s.tracks.some(track => track.solo)
-  const states = new Map(s.tracks.map(track => [track.index, track]))
-  const tracks: VisualTrack[] = []
-  for (const track of midi.tracks as ParsedTrack[]) {
-    const state = states.get(track.index)
-    if (!state || !isShown(state, hasSolo) || (!state.showOnKeyboard && s.hitEffectScope !== 'all')) continue
-    const { notes } = track
-    let low = 0, high = notes.length
-    while (low < high) {
-      const mid = low + Math.floor((high - low) / 2)
-      if (notes[mid].time < startSec) low = mid + 1
-      else high = mid
-    }
-    if (low < notes.length) tracks.push({ notes, cursor: low, state, homogeneous: isHomogeneousHandTrack(notes) })
-  }
-  if (!tracks.length) return
-  _vis = {
-    startPerf, startSec, ratio: s.bpm / s.originalBpm || 1, transpose: s.detectedKey?.transpose ?? 0,
-    tracks, scope: s.hitEffectScope,
-  }
-  refillVisuals()
-  if (_vis) _refill = setInterval(refillVisuals, REFILL_MS)
-}
-
-function refillVisuals() {
-  const v = _vis
-  if (!v) return
-  const now = () => v.startSec + (performance.now() - v.startPerf) / 1000 * v.ratio
-  const target = now() + LOOKAHEAD_SEC * v.ratio
-  const latencyMs = nativeOutputLatencySec() * 1000
-  let hasMore = false
-  for (const track of v.tracks) {
-    const { notes, state, homogeneous } = track
-    if (track.cursor >= notes.length) continue
-    const base = state.color ?? amberHex()
-    while (track.cursor < notes.length && notes[track.cursor].time < target) {
-      const n = notes[track.cursor++]
-      const delay = Math.max(0, (n.time - now()) / v.ratio * 1000) + latencyMs
-      const dur = Math.max(n.duration / v.ratio * 1000, 40)
-      const key = n.midi + v.transpose
-      const timer = setTimeout(() => {
-        _timers.delete(timer)
-        const color = liveHandColor(n, base, homogeneous)
-        if (state.showOnKeyboard) lightKey(key, color, Math.min(dur + 30, 2500), true, n.velocity * 127)
-        else if (v.scope === 'all') pushHitEffect(key, color, false, undefined, n.velocity * 127)
-      }, delay)
-      _timers.add(timer)
-    }
-    if (track.cursor < notes.length) hasMore = true
-  }
-  if (!hasMore) {
-    if (_refill) clearInterval(_refill)
-    _refill = null
-    _vis = null
-  }
+  if (midi) cancelVisuals = scheduleSong(midi.tracks, startSec, performance.now(), nativeOutputLatencySec).stop
 }
 
 // ── Engine lifetime ─────────────────────────────────────────────────────────
@@ -371,7 +299,7 @@ export function useNativeEngine() {
 
       const bpmChanged = s.bpm !== p.bpm || s.originalBpm !== p.originalBpm
       const transposeChanged = (s.detectedKey?.transpose ?? 0) !== (p.detectedKey?.transpose ?? 0)
-      if (bpmChanged) nativeCall('setTempoRatio', s.bpm / s.originalBpm || 1)
+      if (bpmChanged) nativeCall('setTempoRatio', tempoRatio(s.bpm, s.originalBpm))
       if (transposeChanged) nativeCall('setTranspose', s.detectedKey?.transpose ?? 0)
 
       const ps = s.playbackState, pp = p.playbackState
@@ -388,7 +316,7 @@ export function useNativeEngine() {
       } else if (ps === 'playing' && (bpmChanged || transposeChanged || changes?.routing)) {
         // keep the engine on the UI clock's position and redraw what's lit
         nativeCall('seek', s.currentTime); startVisuals(s.currentTime)
-      } else if (ps === 'playing' && (changes?.color || s.hitEffectScope !== p.hitEffectScope || s.midi !== p.midi)) {
+      } else if (ps === 'playing' && (changes?.lights || s.hitEffectScope !== p.hitEffectScope || s.midi !== p.midi)) {
         startVisuals(s.currentTime)
       } else if (ps !== 'playing' && s.currentTime !== p.currentTime && !isPracticeStepMove()) {
         nativeCall('seek', s.currentTime)

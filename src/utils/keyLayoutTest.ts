@@ -1,6 +1,6 @@
 import { isBlackKey } from './midiParser'
 import {
-  PIANO_RANGES, keyLightBounds, keyLightSpan, buildKeyLayoutRatios, buildKeyLayoutView, viewOfRange, whitesBelow,
+  PIANO_RANGES, keyLightBounds, keyLightSpan, buildKeyLayoutRatios, buildKeyLayoutView, buildKeyLayoutViewPx, viewOfRange, whitesBelow,
   rangeOf, octaveLimits, clampOctave, foldIntoRange, isPortableSize,
   portableFloatWidth, rollView, FLOAT_MAX_W,
 } from './keyLayout'
@@ -111,6 +111,13 @@ export function runKeyLayoutTest(): number {
   for (const size of [25, 37, 49] as const) {
     const { min, max } = rangeOf(size, 1)
     const view = viewOfRange(min, max)
+    for (const [width, left] of [[375, 0], [812, 0], [613.5, 87.25]]) {
+      const keys = buildKeyLayoutView(view, min, max)
+      const lanes = buildKeyLayoutViewPx(width, view, min, max, left)
+      check(lanes.every((lane, i) => Math.abs(lane.x + lane.width / 2 -
+        (left + (keys[i].x + keys[i].width / 2) * width)) < 1e-9),
+        `${size}-key lanes align with white and black key centres at width ${width} and offset ${left}`)
+    }
     const roll = rollView(view, min, max)
     check(roll.view === view && roll.lo === min && roll.hi === max, `docked ${size}-key waterfall follows the exact keyboard view and octave`)
   }

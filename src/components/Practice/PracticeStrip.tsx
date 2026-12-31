@@ -1,3 +1,6 @@
+import { useShallow } from 'zustand/react/shallow'
+import { usePianoHands } from '../../piano/usePianoTransport'
+import { PracticeToggles } from '../Workspace/PracticeToggles'
 import { useLiveKeys } from '../../store/liveKeys'
 import { PracticeModes } from './PracticeModes'
 import { ViewPicker, usePlayerView } from '../Workspace/ViewPicker'
@@ -19,7 +22,7 @@ import { t } from '../../utils/i18n'
 import Tooltip from '../Tooltip'
 import MidiIcon from '../MidiIcon'
 import { ContextMenu, ContextMenuItem, ContextMenuDivider, useMenuDismiss } from '../ContextMenu'
-import { usePractice, automaticLeftAvailable, automaticLeftOn, practisedHand, toggleAutoLeft, setHearMine, fixHandsFromPractice, type PracticeWay, type PracticeHand } from '../../practice/practiceMode'
+import { usePractice, setHearMine, fixHandsFromPractice, type PracticeWay, type PracticeHand } from '../../practice/practiceMode'
 import { levelName } from '../../practice/levelNames'
 import { useSession } from '../../practice/session'
 import { RAMP_ROUNDS, RAMP_STEP } from '../../practice/take'
@@ -138,16 +141,15 @@ function ChordMenu({ x, y, chord, which, playing, onClose }: { x: number; y: num
 export default function PracticeStrip({ mobileControls = false, onStepStart }: { mobileControls?: boolean; onStepStart?: () => void }) {
   const playbar = useStore(playbarOn)
   const portable = useStore(s => isPortableSize(s.keyboardSize))
-  const { way, hand, waitOn, level, onlyHand, ramp, hearMine, trial, songReady, lesson } = usePractice()
-  useStore(s => s.practiceAutoLeftHand)
-  const canAutoLeft = useStore(s => automaticLeftAvailable(s.tracks))
-  const waitEnabled = way === 'wait' || (way === 'practise' && waitOn)
-  const autoLeftActive = automaticLeftOn()
-  const preference=usePractice(p=>p.tempoRule)
+  const { way, hand, waitOn, level, onlyHand, ramp, hearMine, trial, songReady, lesson, preference } =
+    usePractice(useShallow(p => ({
+      way: p.way, hand: p.hand, waitOn: p.waitOn, level: p.level, onlyHand: p.onlyHand,
+      ramp: p.ramp, hearMine: p.hearMine, trial: p.trial, songReady: p.songReady, lesson: p.lesson, preference: p.tempoRule,
+    })))
+  const { auto: autoLeftActive, hand: shownHand } = usePianoHands()
   const rule=lesson?.step==='ramp'?lesson.tempoRule:preference
   const required=rule?.rounds??(lesson?.step==='ramp'?lesson.rounds:undefined)??RAMP_ROUNDS
   const streak = useSession(s => s.ramp.streak)
-  const set = usePractice.setState
   const [open, setOpen] = useState<'' | 'guide' | 'mode' | 'hands' | 'version' | 'view' | 'midi'>('')
   const refs = { mode: useRef<HTMLButtonElement>(null), hands: useRef<HTMLButtonElement>(null), version: useRef<HTMLButtonElement>(null), view: useRef<HTMLButtonElement>(null), midi: useRef<HTMLButtonElement>(null) }
   const toggle = (n: typeof open) => setOpen(o => (o === n ? '' : n))
@@ -165,7 +167,6 @@ export default function PracticeStrip({ mobileControls = false, onStepStart }: {
   const WayIcon = ways[way].icon
   // ── Hands: in Play along only; the other two ways are both hands ──
   const handName: Record<PracticeHand, string> = { L: t`Left`, R: t`Right`, B: t`Both` }
-  const shownHand: PracticeHand = practisedHand()
   // trying a song as it is: both hands only (the hands are Praxiano's guess)
   const handsChoice = (way === 'practise' || way === 'wait') && !onlyHand && !trial
   const { beyond, octaveIn, rebuilt, movedIn } = useHandRange()
@@ -257,27 +258,7 @@ export default function PracticeStrip({ mobileControls = false, onStepStart }: {
           </Tooltip>
         )}
 
-        {!mobileControls && way === 'practise' && (
-          <Tooltip title={waitOn ? t`Wait: on` : t`Wait: off`} placement="top"
-            description={t`On, your keys play the notes and move you through the song. Off, the song plays continuously.`}>
-            <button data-tour="practice-wait" onClick={() => set({ waitOn: !waitOn, lesson: null, guidedHand: null })} className="toolbar-icon-action app-no-drag" aria-pressed={waitOn} aria-label={t`Wait`}>
-              <Hourglass size={18} strokeWidth={1.5} />
-              <ToolbarLabel>{t`Wait`}</ToolbarLabel>
-            </button>
-          </Tooltip>
-        )}
-        {waitEnabled && !mobileControls && (
-          <Tooltip title={t`Auto left hand`} placement="top" description={canAutoLeft
-            ? t`Praxiano plays the left hand with sustain while your right hand leads.`
-            : t`Available when the song has left- and right-hand practice parts.`}>
-            <button disabled={!canAutoLeft} aria-label={t`Auto left hand`} aria-pressed={autoLeftActive}
-              onClick={toggleAutoLeft}
-              className="toolbar-icon-action app-no-drag">
-              <HandMarks hand="L" />
-              <ToolbarLabel>{t`Auto left`}</ToolbarLabel>
-            </button>
-          </Tooltip>
-        )}
+        {!mobileControls && <PracticeToggles placement="strip" showWait={way === 'practise'} />}
         {/* Speed up on: its clean rounds so far */}
         {way === 'practise' && ramp && (
           <Tooltip title={t`Speed up`} placement="top"

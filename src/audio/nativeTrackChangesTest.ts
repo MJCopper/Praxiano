@@ -9,14 +9,14 @@ export function runNativeTrackChangesTest(): number {
     muted: true, solo: false, visible: true, showOnKeyboard: true,
     volume: 1, pan: 0, chorus: 0, reverb: 0,
   }
-  const unchanged = { mix: false, routing: false, color: false, programs: false }
+  const unchanged = { mix: false, routing: false, lights: false, programs: false }
   assert.deepEqual(nativeTrackChanges([track], [{ ...track, trackName: 'Lead' }]), unchanged)
   assert.deepEqual(nativeTrackChanges([track], [{ ...track, solo: true }]), { ...unchanged, mix: true, routing: true })
   for (const key of ['volume', 'pan', 'chorus', 'reverb'] as const) {
     assert.deepEqual(nativeTrackChanges([track], [{ ...track, [key]: 0.5 }]), { ...unchanged, mix: true })
   }
-  assert.deepEqual(nativeTrackChanges([track], [{ ...track, showOnKeyboard: false }]), { ...unchanged, routing: true })
-  assert.deepEqual(nativeTrackChanges([track], [{ ...track, color: '#ffffff' }]), { ...unchanged, color: true })
+  assert.deepEqual(nativeTrackChanges([track], [{ ...track, showOnKeyboard: false }]), { ...unchanged, lights: true })
+  assert.deepEqual(nativeTrackChanges([track], [{ ...track, color: '#ffffff' }]), { ...unchanged, lights: true })
   assert.deepEqual(nativeTrackChanges([track], [{ ...track, program: 3 }]), { ...unchanged, programs: true })
   return 0
 }

@@ -1,19 +1,3 @@
-// Display-only lighting. Keep saved hand and track colours unchanged.
-export const WHITE_KEY_BLUE = 0x318aff
-export const ORANGE_SOURCE = 0xf17a35
-export const ORANGE_NOTE = { body: 0xff7108, halo: 0xff6000 }
-
-export function waterfallColor(rgb: number): number {
-  if (rgb === ORANGE_SOURCE) return 0xffa120
-  if (rgb === 0x579fe4) return WHITE_KEY_BLUE
-  const r = rgb >> 16, g = (rgb >> 8) & 255, b = rgb & 255
-  const peak = Math.max(r, g, b)
-  // Lift darker tracks and deepen the low channels of already-bright colours.
-  const gain = 1 + (255 - peak) / 510
-  const channel = (value: number) => Math.max(0, Math.round((value - (peak - value) * 0.07) * gain))
-  return (channel(r) << 16) | (channel(g) << 8) | channel(b)
-}
-
 // Draw outside-in with very low opacity at the boundary. The same padding
 // expands the corner radii so short bars get the same falloff at their ends.
 export const barHalo = [

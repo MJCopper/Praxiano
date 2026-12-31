@@ -7,7 +7,7 @@ import { keyboardMoved } from './keyboardGeometry'
 import { useLayoutEffect, useEffect, useRef, useState, useCallback, type CSSProperties } from 'react'
 import { X, Pin } from 'lucide-react'
 import { useStore } from '../../store'
-import Keyboard from './Keyboard'
+import { KeyboardOutlet } from './KeyboardOutlet'
 import KeyboardControls from './KeyboardControls'
 import PraxianoMark from '../PraxianoMark'
 import { DragGrip, ResizeGrip } from '../DragGrip'
@@ -28,7 +28,7 @@ const HANDLE_PX = 8
 // reopens there after a switch to 61 / 73 / 88 and back (user, 2. 12. 2026)
 let smallPos: { x: number; y: number } | null = null
 
-export default function FloatingKeyboard() {
+export default function FloatingKeyboard({ keyboardHost }: { keyboardHost: HTMLDivElement }) {
   const setKeyboardMode = useStore((s) => s.setKeyboardMode)
   // Floating 25 / 37 / 49 keys use a fixed width with normal-sized keys.
   const keyboardSize = useStore((s) => s.keyboardSize)
@@ -220,7 +220,7 @@ export default function FloatingKeyboard() {
 
       {/* Content — height determined by children, no flex-grow */}
       <div data-no-drag="true">
-        <Keyboard />
+        <KeyboardOutlet host={keyboardHost} />
         <KeyboardControls />
       </div>
     </div>

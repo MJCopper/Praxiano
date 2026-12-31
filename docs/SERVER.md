@@ -47,7 +47,15 @@ docker compose ps
 curl -fsS http://127.0.0.1:8725/api/v1/health
 ```
 
-The expected response is `{"ready":true}`. This is an API service with no web dashboard. For startup errors, run `docker compose logs --tail 50 praxiano-server`.
+The expected response is `{"ready":true}`. This is an API service with no web dashboard. To follow activity as it happens, run
+
+```sh
+docker compose logs --tail 50 -f praxiano-server
+```
+
+The server writes one JSON line per event to stdout. Look for `starting` with the server version, then `ready` with the listening port. Each request shows the route, HTTP status and elapsed milliseconds. Sync requests include relevant counts such as events returned, MIDI bytes, accepted changes, conflicts and rejections. A batch can contain conflicts even when its HTTP status is 200.
+
+Successful health checks and browser preflight requests stay quiet. Logs omit tokens, query strings, device IDs, file hashes and song data. Compose rotates the logs automatically.
 
 All endpoints use `/api/v1`. To test authentication from the Docker host with the token exported in your shell, run
 
@@ -72,6 +80,8 @@ piano.example.org {
 If your proxy runs in Docker, put it on the same private Docker network and use `praxiano-server:8725` as the upstream. Forward the Authorization header and OPTIONS requests, and allow uploads up to 16 MiB.
 
 Open **Settings → Sync** in Praxiano. Enter the base URL, such as `https://piano.example.org` (Praxiano adds `/api/v1` automatically), and paste only the token value after `PRAXIANO_API_TOKEN=`. Choose **Preview**, then **Connect and sync**. Start with the device holding your music. Once it finishes, repeat on your other devices.
+
+Server 1.1 adds the authenticated `GET /api/v1/diagnostics` and `POST /api/v1/blobs/verify` endpoints. The dashboard shows registered devices and their last acknowledged changes. Verification reads MIDI content on the server and returns missing or damaged checksums. Existing databases gain device details automatically when the service starts. Older clients can still sync.
 
 See [Sync your devices](PERSONAL_SYNC.md) for folder selection, progress-only sync and offline practice.
 

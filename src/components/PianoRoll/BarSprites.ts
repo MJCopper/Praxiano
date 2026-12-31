@@ -2,7 +2,10 @@ import { Container, NineSliceSprite, Texture } from 'pixi.js'
 import { hexToHsl } from './HitEffects'
 import { edgeWaterfallBar, glowLayers, barRadius, shadeWaterfallBar } from './waterfallColor'
 
-type Artwork = { texture: Texture; halo?: Texture; pad: number; cap: number; used: number }
+type Artwork = {
+  texture: Texture; halo?: Texture; pad: number; cap: number; used: number
+  color: number; tint: number; w: number; neon: boolean; quality: number; sounding: boolean
+}
 
 // Stretch only the middle. The gradient, rounded ends and halo are rasterised
 // once per style at twice CSS resolution, regardless of the song's duration.
@@ -12,6 +15,7 @@ export class BarSprites {
   readonly white = new Container()
   readonly black = new Container()
   private cache = new Map<string, Artwork>()
+  private slots: Artwork[][] = [[], []]
   private frame = 0
   private counts = [0, 0, 0, 0]
   private pools: NineSliceSprite[][] = [[], [], [], []]
@@ -36,6 +40,22 @@ export class BarSprites {
     // textures per style instead of rasterising each brightness step.
     const quality = !glow ? 0 : sounding ? glow : 1
     const w = Math.ceil(width * 2)
+    // During scrolling most pooled bars keep their artwork between frames.
+    const layer = Number(black)
+    const slots = this.slots[layer]
+    const index = this.counts[layer]
+    let art = slots[index]
+    if (!art || art.color !== color || art.tint !== halo || art.w !== w ||
+        art.neon !== neon || art.quality !== quality || art.sounding !== sounding) {
+      art = slots[index] = this.artwork(color, halo, w, neon, quality, sounding, glow)
+    }
+    art.used = this.frame
+    if (art.halo) this.place(art, art.halo, black ? 3 : 2, x, y, width, height, sounding ? alpha : alpha * strength)
+    this.place(art, art.texture, Number(black), x, y, width, height, alpha)
+  }
+
+  private artwork(color: number, halo: number, w: number, neon: boolean, quality: number,
+                  sounding: boolean, glow: number): Artwork {
     const key = color + '/' + halo + '/' + w + '/' + Number(neon) + '/' + quality + '/' + Number(sounding)
     let art = this.cache.get(key)
     if (!art) {
@@ -82,12 +102,10 @@ export class BarSprites {
       ctx.fillStyle = gradient
       contour(0)
       if (pad) edgeWaterfallBar(ctx, w / 2, 16, sounding)
-      art = { texture: Texture.from(ctx.canvas, true), halo: light, pad, cap: (pad + Math.ceil(radius)) * 2, used: this.frame }
+      art = { color, tint: halo, w, neon, quality, sounding, texture: Texture.from(ctx.canvas, true), halo: light, pad, cap: (pad + Math.ceil(radius)) * 2, used: this.frame }
       this.cache.set(key, art)
     }
-    art.used = this.frame
-    if (art.halo) this.place(art, art.halo, black ? 3 : 2, x, y, width, height, sounding ? alpha : alpha * strength)
-    this.place(art, art.texture, Number(black), x, y, width, height, alpha)
+    return art
   }
 
   private place(art: Artwork, texture: Texture, layer: number, x: number, y: number, width: number, height: number, alpha: number) {
@@ -120,6 +138,7 @@ export class BarSprites {
         pool[j].texture = Texture.EMPTY
       }
     }
+    for (let i = 0; i < 2; i++) this.slots[i].length = this.counts[i]
     // Never evict a texture still on screen, even in unusually dense scores.
     if (this.cache.size > 96) {
       for (const [key, art] of this.cache) {
@@ -138,6 +157,7 @@ export class BarSprites {
     this.white.destroy({ children: true })
     this.black.destroy({ children: true })
     for (const art of this.cache.values()) { art.halo?.destroy(true); art.texture.destroy(true) }
+    this.slots.length = 0
     this.cache.clear()
   }
 }

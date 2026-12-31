@@ -44,7 +44,9 @@ test('two clients, retries, stale edits, pagination, restart and restore', async
     return res.json()
   }
   assert.equal((await fetch(url + 'info')).status, 401)
-  const { generation } = await api('info')
+  const { generation, diagnostics } = await api('info')
+  assert.equal(diagnostics, true)
+  assert.equal((await request('diagnostics','GET',undefined,{},'wrong')).status,401)
   for (const device of ['phone', 'pc']) await api('devices/' + device, 'PUT', { label: device })
   const bytes = Buffer.from('4d546864000000060000000101e04d54726b0000000400ff2f00', 'hex')
   const digest = createHash('sha256').update(bytes).digest('hex')
@@ -54,6 +56,9 @@ test('two clients, retries, stale edits, pagination, restart and restore', async
   assert.equal((await api(blob, 'PUT', bytes)).stored, false)
   assert.deepEqual((await api('blobs/missing', 'POST', { hashes: [digest] })).missing, [])
   assert.equal(await (await request(blob, 'GET', undefined, { Range: 'bytes=0-3' })).text(), 'MThd')
+  const absent = '1'.repeat(64)
+  assert.deepEqual((await api('blobs/verify','POST',{hashes:[digest,absent]})).invalid,[absent])
+  assert.equal((await request('blobs/verify','POST',{hashes:Array(33).fill(digest)})).status,422)
   const push = async (device, ...operations) =>
     (await api('operations', 'POST', { device, generation, operations })).results.map((r) => r.status)
   const song = { op: 'one', kind: 'song', id: 'song', base: 0, data: { path: 'Piano/A.mid', digest } }
@@ -82,7 +87,16 @@ test('two clients, retries, stale edits, pagination, restart and restore', async
   assert.deepEqual(await push('pc', rename), ['accepted'])
   assert.deepEqual(await push('phone', { ...rename, op: 'stale' }), ['conflict'])
   assert.equal((await api('snapshot?after=' + page.next + '&through=' + page.through)).events.length, 2)
+  await api('devices/phone','PUT',{label:'My phone',platform:'Android',version:'2.0'})
   await api('ack', 'POST', { device: 'phone', generation, cursor: page.next })
+  const stats = await api('diagnostics')
+  const phone = stats.devices.find(d=>d.id==='phone')
+  assert.equal(phone.label,'My phone')
+  assert.equal(phone.platform,'Android')
+  assert.equal(phone.version,'2.0')
+  assert.ok(phone.synced && phone.cursor < stats.through)
+  assert.equal(stats.bytes,bytes.length)
+  assert.ok(stats.database>0)
   const copy = join(dir, 'backup.sqlite'),
     restore = join(dir, 'restored.sqlite')
   const cli = (db, ...args) =>
@@ -107,4 +121,12 @@ test('two clients, retries, stale edits, pagination, restart and restore', async
   assert.equal((await request('info')).status, 401)
   assert.notEqual((await api('info', 'GET', undefined, {}, rotated)).generation, generation)
   assert.equal((await request('ack', 'POST', { generation, cursor: 1, device: 'pc' }, {}, rotated)).status, 410)
+  // Damage only the disposable restored copy. The digest still exists,
+  // so a missing-blob query alone would not detect this problem.
+  const damaged = new DatabaseSync(restore)
+  try {
+    damaged.prepare("UPDATE midi_blobs SET content=x'00' WHERE digest=?").run(digest)
+  } finally { damaged.close() }
+  assert.deepEqual((await api('blobs/verify','POST',{hashes:[digest]}, {}, rotated)).invalid,[digest])
+
 })

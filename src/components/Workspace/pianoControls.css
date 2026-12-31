@@ -186,8 +186,9 @@
   align-self: center;
 }
 .pf-compact {
-  align-self: flex-end;
-  flex: none;
+  position: absolute;
+  inset-inline-start: 16px;
+  min-height: 30px;
 }
 @media (max-width: 1370px) {
   .pf-bar .pf-speed {
@@ -388,4 +389,16 @@
 }
 #pf-piano-menu {
   font: 500 13px/1.35 var(--font-ui);
+}
+
+.pf-touch-controls { min-width: 0; }
+.pf-touch-controls .pf-tabs { padding: 6px 12px; }
+.pf-touch-controls .pf-tabs button {
+  background: var(--bg-tile);
+  border: var(--pf-edge);
+  border-radius: var(--pf-curve);
+}
+.pf-touch-controls .pf-tabs button[aria-pressed='true'] {
+  color: var(--text-amber);
+  border-color: currentColor;
 }

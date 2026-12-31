@@ -1,3 +1,4 @@
+import { tempoRatio, pianoMode } from '../piano/mode'
 import {useMentor,followRate} from './mentor'
 import { acoustic,useMic } from './acoustic'
 import { useMidiSettings } from '../store/midiSettings'
@@ -14,7 +15,7 @@ import { playPracticeAccompaniment } from '../hooks/useAudioEngine'
 
 export function waitingOn(): boolean {
   const p = usePractice.getState()
-  return p.active && !reviewing() && (p.way === 'wait' || (p.way === 'practise' && p.waitOn))
+  return p.active && pianoMode(!!useStore.getState().midi, p, reviewing()).clock === 'player'
 }
 
 let waiter: StepWaiter | null = null
@@ -38,7 +39,7 @@ function stopAccompaniment() {
 }
 
 const accompanimentSpeed = (s: ReturnType<typeof useStore.getState>) =>
-  s.originalBpm > 0 && s.bpm > 0 ? s.bpm / s.originalBpm : 1
+  tempoRatio(s.bpm, s.originalBpm)
 
 function accompany(time: number, state: ReturnType<typeof useStore.getState>) {
   if(acoustic()&&!useMic.getState().headphones)return

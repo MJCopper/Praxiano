@@ -1,3 +1,4 @@
+import { usePracticing } from '../piano/usePianoTransport'
 import React, { useState, useCallback, useMemo, useEffect, useRef, type CSSProperties } from 'react'
 import { RotateCcw, X } from 'lucide-react'
 import ChevronPlayIcon from './ChevronPlayIcon'
@@ -11,7 +12,6 @@ import { useFocusTrap } from '../hooks/useFocusTrap'
 import { useClampPositionOnZoom } from '../hooks/useClampPositionOnZoom'
 import { t } from '../utils/i18n'
 import { DragGrip } from './DragGrip'
-import { usePractice } from '../practice/practiceMode'
 
 const MODAL_WIDTH  = 256
 const MODAL_HEIGHT = 100
@@ -143,7 +143,7 @@ export default function LockedChordModal() {
     return () => window.removeEventListener('keydown', handler)
   }, [modalOpen, handleClose])
 
-  const practicing = usePractice((s) => s.active)
+  const practicing = usePracticing()
   const title = practicing ? t`Chord inversions` : t`Lock-a-Chord`
   const panelRef = useRef<HTMLDivElement>(null)
   useFocusTrap(panelRef, modalOpen)

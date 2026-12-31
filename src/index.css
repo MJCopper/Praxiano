@@ -759,7 +759,7 @@ textarea:focus-visible,
 @media (prefers-reduced-motion: reduce) {
   .praxiano-wait-pulse { animation: none; opacity: .8 }
 }
-/* practice mode: HOW IT WENT while there are words not read yet (PracticeTopBar) */
+/* practice mode: HOW IT WENT while there are words not read yet (AdvancedToolbar) */
 @keyframes praxiano-soft-pulse { 0%, 100% { opacity: 1 } 50% { opacity: 0.35 } }
 .praxiano-soft-pulse { animation: praxiano-soft-pulse 2.4s ease-in-out infinite }
 @media (prefers-reduced-motion: reduce) { .praxiano-soft-pulse { animation: none } }
@@ -831,44 +831,12 @@ textarea:focus-visible,
 }
 
 
-/* Keep device status and Practice at the right edge when secondary tools fold away. */
-.desktop-player-tools {
-  min-width: 0;
-  display: flex;
-  align-items: flex-end;
-  justify-content: flex-end;
-  position: relative;
+[data-advanced-toolbar]:not([data-advanced-toolbar="practice"], [data-mobile-practice-controls]) .practice-toolbar {
+  grid-template-columns: minmax(0, 1fr) clamp(280px, 32vw, 400px) minmax(0, 1fr);
+  padding-bottom: 12px;
 }
-.desktop-player-secondary { display: flex; align-items: flex-end; }
-.desktop-player-overflow { display: none; }
-.desktop-player-overflow summary {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 5px;
-  list-style: none;
-  color: var(--text-default);
-  cursor: pointer;
-}
-.desktop-player-overflow summary:hover,
-.desktop-player-overflow[open] summary { background: var(--state-hover-bg); }
-@media (max-width: 1700px) {
-  .desktop-player-overflow { display: block; align-self: flex-end; }
-  .desktop-player-secondary { display: none; }
-  .desktop-player-overflow[open] + .desktop-player-secondary {
-    display: flex;
-    position: absolute;
-    inset-inline-end: 0;
-    top: 100%;
-    z-index: 50;
-    padding: 8px;
-    background: var(--bg-modal);
-    border: 1px solid var(--border2);
-    border-radius: 8px;
-    box-shadow: var(--elevation-popover);
-  }
-}
+.practice-toolbar-center { min-width: 0; }
+.practice-toolbar-right-scroll > * { flex-shrink: 0; }
 
 .toolbar-label {
   display: block;

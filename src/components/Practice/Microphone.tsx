@@ -1,3 +1,4 @@
+import { usePianoTransport } from '../../piano/usePianoTransport'
 import { getNoteName } from '../../utils/noteNames'
 import { useEffect } from 'react'
 import { useMic, AttackDetector } from '../../practice/acoustic'
@@ -26,22 +27,19 @@ function configure(patch: { sensitivity?: number; tuning?: number }) {
 }
 export function MicrophoneControl() {
   const m = useMic()
-  const playing = useStore((s) => s.playbackState === 'playing')
-  const holding = useWaiting((s) => s.holding)
+  const { running, mode, usable, canToggle } = usePianoTransport()
   useEffect(
     () => () => {
       if (useMic.getState().preview) stop()
     },
     [],
   )
-  const waiting = usePractice(
-    (p) => p.active && p.songReady && (p.way === 'wait' || (p.way === 'practise' && p.waitOn)),
-  )
+  const waiting = usable && canToggle && mode.accompaniment
   return (
     <div className="input-mic">
       {!m.enabled && (
         <button
-          disabled={playing || holding}
+          disabled={running && !m.preview}
           onClick={() =>
             m.preview
               ? stop()

@@ -223,29 +223,12 @@ function drawBars(
 // ── Draw wave VU — bezier fill with glow and idle breathing ──────────────────
 // levels: smoothly lerped 0-1 values per band;
 // breathOffsets: per-band sine offsets applied when signal is absent.
-function drawWave(
-  canvas: HTMLCanvasElement,
-  levels: number[],
-  breathOffsets: number[],
-  canvasH: number, canvasW: number,
-) {
-  const dpr = window.devicePixelRatio || 1
+function createWavePainter(canvas: HTMLCanvasElement, dpr: number) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
-  ctx.clearRect(0, 0, canvas.width, canvas.height)
-
-  const W = canvasW * dpr
-  const H = canvasH * dpr
-  const N = levels.length
-
-  // Apply per-band breathing offsets to displayed levels
-  const display = levels.map((v, i) => Math.min(1, Math.max(0, v + breathOffsets[i])))
-
-  // Map band levels to canvas points — bottom = silence, top = full level
-  const pts = display.map((v, i) => ({
-    x: (N === 1 ? W / 2 : (i / (N - 1)) * W),
-    y: H * (1 - v),
-  }))
+  const W = canvas.width
+  const H = canvas.height
+  const step = W / (BAND_COUNT - 1)
 
   // Vertical gradient: red at top, dark green at bottom
   const grad = ctx.createLinearGradient(0, 0, 0, H)
@@ -254,27 +237,31 @@ function drawWave(
   grad.addColorStop(0.45, METER_YELLOW)
   grad.addColorStop(1,    METER_GREEN_DARK)
 
-  // Build bezier path
-  ctx.beginPath()
-  ctx.moveTo(0, H)
-  ctx.lineTo(pts[0].x, pts[0].y)
-  for (let i = 0; i < N - 1; i++) {
-    const mx = (pts[i].x + pts[i + 1].x) / 2
-    ctx.bezierCurveTo(mx, pts[i].y, mx, pts[i + 1].y, pts[i + 1].x, pts[i + 1].y)
+  return (levels: number[], breathOffsets: number[]) => {
+    ctx.clearRect(0, 0, W, H)
+    ctx.beginPath()
+    ctx.moveTo(0, H)
+    let previous = H
+    for (let i = 0; i < BAND_COUNT; i++) {
+      const y = H * (1 - Math.min(1, Math.max(0, levels[i] + breathOffsets[i])))
+      const mx = (i - 0.5) * step
+      if (i === 0) ctx.lineTo(0, y)
+      else ctx.bezierCurveTo(mx, previous, mx, y, i * step, y)
+      previous = y
+    }
+    ctx.lineTo(W, H)
+    ctx.closePath()
+
+    // Glow pass — shadow set before fill, cleared immediately after
+    ctx.shadowColor = METER_RED
+    ctx.shadowBlur  = 14 * dpr
+    ctx.fillStyle   = grad
+    ctx.globalAlpha = 0.88
+    ctx.fill()
+    ctx.shadowBlur  = 0
+    ctx.shadowColor = 'transparent'
+    ctx.globalAlpha = 1
   }
-  ctx.lineTo(W, H)
-  ctx.closePath()
-
-  // Glow pass — shadow set before fill, cleared immediately after
-  ctx.shadowColor = METER_RED
-  ctx.shadowBlur  = 14 * dpr
-  ctx.fillStyle   = grad
-  ctx.globalAlpha = 0.88
-  ctx.fill()
-  ctx.shadowBlur  = 0
-  ctx.shadowColor = 'transparent'
-  ctx.globalAlpha = 1
-
 }
 
 // ── MasterStrip — 160×574 ─────────────────────────────────────────────────────
@@ -332,7 +319,6 @@ export default function MasterStrip() {
   const waveLevels   = useRef<number[]>(Array(BAND_COUNT).fill(0))
   const breathPhase  = useRef(0)
   const breathAmp    = useRef(0)
-  const rafRef       = useRef(0)
 
   // ── VU section dimensions — measured via ResizeObserver ──────────────────
   const sectionRef = useRef<HTMLDivElement>(null)
@@ -378,33 +364,23 @@ export default function MasterStrip() {
       waveLevels.current.fill(0)
       return
     }
-    return subscribeMeters(({ bands: targets }) => {
-      for (let i = 0; i < BAND_COUNT; i++) {
-        if (targets[i] > vuLevels.current[i]) vuAttacks.current[i] = 1
-        if (targets[i] > 0) vuLevels.current[i] = targets[i]
-        // Wave targets track peak; rAF decay brings them down gradually
-        if (targets[i] > waveTargets.current[i]) waveTargets.current[i] = targets[i]
-      }
-    })
-  }, [mixerOpen])
-
-  // ── rAF loop — decay bars + lerp wave + peaks, advance breathing, redraw ──
-  // Gated on mixerOpen: this component stays mounted (display:none) after
-  // first open, and rAF keeps firing regardless of CSS visibility — without
-  // this guard the canvas fill-rect loop runs forever after the Mixer closes.
-  useEffect(() => {
-    if (!mixerOpen) return
+    // The wave breathes continuously. Bars sleep after the final clear.
+    let frame: number | undefined
+    const paintWave = vuDisplayMode === 'wave' && vuRef.current
+      ? createWavePainter(vuRef.current, dpr) : undefined
     const breathOffsets = new Array<number>(BAND_COUNT)
     const drawn = new Int32Array(BAND_COUNT).fill(-1)
     let fading = false
     const loop = () => {
       let dirty = fading
+      let active = false, maxLevel = 0
       fading = false
       for (let i = 0; i < BAND_COUNT; i++) {
         // Bars: hard decay
         vuLevels.current[i]    = Math.max(0, vuLevels.current[i]  - 0.013)
         vuAttacks.current[i]   = Math.max(0, vuAttacks.current[i] - 0.06)
         if (vuDisplayMode === 'bars') {
+          if (vuLevels.current[i] > 0) active = true
           const segments = Math.floor(vuLevels.current[i] * vuSegs)
           if (drawn[i] !== segments) dirty = true
           drawn[i] = segments
@@ -413,9 +389,9 @@ export default function MasterStrip() {
         // Wave: decay target, lerp display level, slow peak decay
         waveTargets.current[i] = Math.max(0, waveTargets.current[i] - 0.013)
         waveLevels.current[i] += (waveTargets.current[i] - waveLevels.current[i]) * 0.12
+        maxLevel = Math.max(maxLevel, waveLevels.current[i])
       }
       // Idle breathing — amplitude lerps in when all bands silent, out when active
-      const maxLevel = Math.max(...waveLevels.current)
       const isIdle   = maxLevel < 0.04
       breathAmp.current   += ((isIdle ? 0.018 : 0) - breathAmp.current) * 0.02
       breathPhase.current += 0.018
@@ -423,15 +399,30 @@ export default function MasterStrip() {
         if (vuDisplayMode === 'wave') {
           for (let i = 0; i < BAND_COUNT; i++)
             breathOffsets[i] = Math.sin(breathPhase.current + i * 0.5) * breathAmp.current
-          drawWave(vuRef.current, waveLevels.current, breathOffsets, vuCanvasH, sectionW)
+          paintWave?.(waveLevels.current, breathOffsets)
         } else if (dirty || fading) {
           drawBars(vuRef.current, vuLevels.current, vuAttacks.current, vuSegs, vuCanvasH, sectionW)
         }
       }
-      rafRef.current = requestAnimationFrame(loop)
+      frame = active || fading || paintWave ? requestAnimationFrame(loop) : undefined
     }
-    rafRef.current = requestAnimationFrame(loop)
-    return () => { if (rafRef.current) cancelAnimationFrame(rafRef.current) }
+    frame = requestAnimationFrame(loop)
+    const stop = subscribeMeters(({ bands: targets }) => {
+      let signal = false
+      for (let i = 0; i < BAND_COUNT; i++) {
+        if (!targets[i]) continue
+        signal = true
+        if (targets[i] > vuLevels.current[i]) vuAttacks.current[i] = 1
+        vuLevels.current[i] = targets[i]
+        // Wave targets track peak; rAF decay brings them down gradually
+        if (targets[i] > waveTargets.current[i]) waveTargets.current[i] = targets[i]
+      }
+      if (signal && frame === undefined) frame = requestAnimationFrame(loop)
+    })
+    return () => {
+      stop()
+      if (frame !== undefined) cancelAnimationFrame(frame)
+    }
   }, [vuDisplayMode, vuSegs, vuCanvasH, sectionW, mixerOpen, dpr])
 
   // ── Knob handlers ─────────────────────────────────────────────────────────

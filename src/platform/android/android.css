@@ -221,7 +221,7 @@
 .android-song-title small { display: block; color: var(--text-muted); }
 .android-settings-controls button { min-width: 44px; min-height: 44px; }
 .android-settings-controls [data-practice-tools-left] { flex-wrap: wrap; overflow: visible !important; }
-.android-settings-controls [data-practice-tools-center] > [data-tour="practice-transport"] {
+.android-settings-controls [data-practice-tools-center] > .practice-toolbar-playback {
   display: flex !important;
   flex-wrap: wrap;
   align-items: center;
@@ -264,12 +264,6 @@
   min-height: 30px;
 }
 
-.android-tempo-control {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
 
 [data-mobile-practice-controls] .practice-toolbar-right-scroll {
   flex-wrap: wrap;

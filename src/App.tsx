@@ -1,34 +1,29 @@
+import { PianoWorkspace } from './components/Workspace/PianoWorkspace'
 import { installSync, flushSyncBeforeClose } from './sync/SyncPanel'
 import { ShortcutHelp } from './components/Workspace/ShortcutHelp'
 import { useIdleControls } from './components/Workspace/useIdleControls'
-import {PianoBar, DesktopControls} from './components/Workspace/PianoControls'
+import {PianoBar, PianoControlPanel} from './components/Workspace/PianoControls'
 import {useRestoreLayout,usePianoLayout} from './components/Workspace/pianoLayout'
 import {PlayerNavigation} from './components/Workspace/Shell'
 import {visit,shortcut} from './components/Workspace/navigation'
-import {ReferenceView} from './components/Workspace/ReferenceView'
 import {RoutineTimer} from './components/Training/RoutineTimer'
-import {PracticeFeedback} from "./components/Practice/PracticeFeedback"
 import { useTraining } from './practice/training'
-import {MicrophoneSession} from './components/Practice/Microphone'
-import { SheetPanel,useSheet } from './components/Practice/SheetPanel'
 import { libraryLoaded } from './utils/frameDiagnostics'
 import { useLoadTrills } from './practice/trills'
 import { useIndexLesson } from './components/Practice/LessonFilter'
 import { installLessonCheckpoints } from './practice/checkpoints'
-import { installTouchKeyboard } from './platform/android/touchKeyboard'
+import { installPointerKeyboard } from './components/Keyboard/pointerKeyboard'
 import { useComputerPianoInput } from './hooks/useComputerPiano'
 import { useStoreReviewService } from './hooks/useStoreReview'
-import { isAndroidApp, useCompactAndroidLayout } from './platform/android/runtime'
+import { isAndroidApp } from './platform/android/runtime'
 import { useEffect, useState, useCallback, useRef, type ComponentType } from 'react'
-import TopBar, { useTitlebarOverlayInset } from './components/Transport/TopBar'
-import PracticeTopBar from './components/Practice/PracticeTopBar'
-import PracticeStrip from './components/Practice/PracticeStrip'
+import { useTitlebarOverlayInset } from './components/Transport/TopBar'
+import AdvancedToolbar from './components/Transport/AdvancedToolbar'
 import ListenPanel from './components/Practice/ListenPanel'
 import SessionPanel from './components/Practice/SessionPanel'
 import PracticePickSong from './components/Practice/PracticePickSong'
 import PracticeTrialCard from './components/Practice/PracticeTrialCard'
 import FirstLessonNotice from './components/Practice/FirstLessonNotice'
-import ScoreView from './components/Practice/ScoreView'
 import './practice/listen'      // Praxiano listens in practice mode
 import { useMovedSongs } from './hooks/useMovedSongs'
 import './practice/practiceMovesSync'   // Hands apart and Octave in move the notes while practising
@@ -38,18 +33,15 @@ import './practice/keyFingers'  // your fingering on the keyboard
 import './practice/practiceLights'  // a lighted keyboard: the notes you play next
 import './practice/devPlay'     // Dev Tools: playing without a keyboard
 import { usePractice } from './practice/practiceMode'
-import PianoRoll from './components/PianoRoll/PianoRoll'
-import Keyboard from './components/Keyboard/Keyboard'
-import KeyboardControls from './components/Keyboard/KeyboardControls'
+import { PianoEngine } from './piano/PianoEngine'
+import { usePracticing } from './piano/usePianoTransport'
 import TrackPanel from './components/TrackPanel/TrackPanel'
 import SettingsPanel from './components/SettingsPanel/SettingsPanel'
 import { PlayerControlsContext } from './components/Settings/PlayerControls'
 import SettingsWindow from './components/Settings/SettingsWindow'
 import { useUpdateService } from './hooks/useUpdateCheck'
 import { useSoundfontService } from './hooks/useSoundfonts'
-import EmptyState from './components/EmptyState'
 import { useStore, libraryRestored } from './store'
-import SmallKeyboardSpace from './components/Keyboard/SmallKeyboardSpace'
 import FloatingKeyboard from './components/Keyboard/FloatingKeyboard'
 import ChordExplorer from './components/ChordExplorer'
 import ScaleExplorer from './components/ScaleExplorer'
@@ -70,7 +62,7 @@ import { usePlayback, usePlaybackClock } from './hooks/usePlayback'
 import { useAudioEngine } from './hooks/useAudioEngine'
 import { useMetronome } from './hooks/useMetronome'
 import { useChordSequence } from './hooks/useChordSequence'
-import { useMidiInput, usesLiveScreenKeys } from './hooks/useMidiInput'
+import { useMidiInput, canLockChord } from './hooks/useMidiInput'
 import { runNoteEditorRoundTripTest } from './utils/noteEditorRoundTripTest'
 import { runHandAssignmentTest } from './utils/handAssignmentTest'
 import { runHandMetadataTest } from './utils/handMetadataTest'
@@ -84,10 +76,7 @@ import { isTapCapturing, registerTap, cancelTap } from './utils/tapTempoSession'
 import { isCountingIn, cancelCountIn } from './utils/countInRunner'
 import { stepEvents } from './utils/stepThrough'
 import { useCountIn } from './hooks/useCountIn'
-import { HandGuide } from './components/Practice/HandGuide'
-import { TrainingPanel } from './components/Training/Training'
-import { CountInOverlay } from './components/CountInOverlay'
-import { isExporting } from './audio/exportAudio'
+import { isExporting } from './audio/exportState'
 import { KeyboardRangePrompt } from './components/KeyboardRangePrompt'
 import './hooks/keyLightsOutput'  // the song's notes on lighted keyboards
 import { isTextEntry } from './utils/keyTarget'
@@ -123,13 +112,16 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
   useUpdateService()
   useSoundfontService()
   useMovedSongs()   // tags, queue and stars follow songs moved outside Praxiano
-  const midi = useStore((s) => s.midi)
   const keyboardMode = useStore(s => mobile ? 'docked' : s.keyboardMode)
+  // React preserves the portal subtree while its host moves between outlets.
+  const [keyboardHost] = useState(() => {
+    const host = document.createElement('div')
+    host.style.display = 'contents'
+    return host
+  })
   const appTheme = useStore((s) => s.appTheme)
   const presentationMode = useStore((s) => s.presentationMode)
-  const practicing = usePractice((s) => s.active)
-  const compactMobile = useCompactAndroidLayout()
-  const sheet=useSheet()
+  const practicing = usePracticing()
   const trainingOpen=useTraining(s=>s.open)
   const playerBody = useRef<HTMLDivElement>(null)
   const captionInset = useTitlebarOverlayInset()
@@ -144,25 +136,17 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
   const panelOpen = useStore(s => s.settingsWindowOpen || s.settingsPanelOpen || s.trackPanelOpen || s.mixerOpen)
   const idle = useIdleControls((compactBar || !!mobile) && !trainingOpen && !panelOpen && !tour && !noteEditorActive && !presentationMode && !focus)
   const minimal = compactBar && focus && !trainingOpen
-  const pdf=!noteEditorActive && sheet.open && !!midi && !trainingOpen
-  const divided=pdf && sheet.split && !compactMobile
-  const view=usePractice(s=>s.view)
-  const reference=midi&&!noteEditorActive&&!pdf&&!trainingOpen&&(view==='keyboard'||view==='letters'||view==='video') ? view : null
-  const scoreView = usePractice((s) => !!midi && !noteEditorActive && (s.view === 'score' || (compactMobile && s.view === 'split')) && !s.trial && !pdf && !trainingOpen)
-  // Split: the score above, the piano roll below it (by the keyboard), half and half
-  const splitView = usePractice((s) => !!midi && !noteEditorActive && s.view === 'split' && !compactMobile && !s.trial && !pdf && !trainingOpen)
   const { openFile } = useMidiFile()
   usePlaybackClock()
-  const { play, pause, stop } = usePlayback()
+  const { stop } = usePlayback()
   useAudioEngine()
   useMidiInput()
   useComputerPianoInput()
   useEffect(() => {
-    if (isAndroidApp) return
-    const dispose = installTouchKeyboard(event => {
-      if (usesLiveScreenKeys(usePractice.getState().active)) return true
+    const dispose = installPointerKeyboard(event => {
+      if (!canLockChord(usePractice.getState().active)) return true
       // Keep Shift-click for chord locking. Normal previews follow pointer up.
-      if (event.shiftKey) return false
+      if (event.shiftKey && event.pointerType === 'mouse') return false
       const state = useStore.getState()
       if (state.lockedKeys.size) state.clearLockedKeys()
       return true
@@ -248,7 +232,7 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
     const opened = useStore.getState().midi
     if (result === 'opened' && autoplay && opened) setTimeout(() => {
       const state = useStore.getState()
-      if (isCurrentSongOpen(request) && state.midi === opened && state.playbackState === 'stopped' && !state.countIn) void play()
+      if (isCurrentSongOpen(request) && state.midi === opened && state.playbackState === 'stopped' && !state.countIn) PianoEngine.startPlayback()
     }, 350)
     return result
   }
@@ -262,9 +246,9 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
     stop()
     setTimeout(() => {
       const state = useStore.getState()
-      if (state.midi === midi && state.playbackState === 'stopped' && !state.countIn) void play()
+      if (state.midi === midi && state.playbackState === 'stopped' && !state.countIn) PianoEngine.startPlayback()
     }, 150)
-  }, [stop, play])
+  }, [stop])
 
   const openWithRef = useRef<(filePath: string) => void>(() => {})
   openWithRef.current = (filePath: string) => {
@@ -399,13 +383,13 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
         useStore.getState().setPendingImportedFile(null)
       }
 
-      if (useStore.getState().playbackState === 'playing') pause()
+      PianoEngine.pausePlayback()
       await flushSyncBeforeClose().catch(console.error)
       window.electronAPI.confirmClose()
     }
     window.electronAPI.onSaveBeforeClose(handler)
     return () => window.electronAPI.offSaveBeforeClose()
-  }, [pause])
+  }, [])
 
   // ── Presentation Mode side effects — OS fullscreen + Note Editor teardown ──
   useEffect(() => {
@@ -482,7 +466,6 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
         return
       }
       if(useTraining.getState().open)return
-      const { playbackState } = useStore.getState()
       switch (e.key) {
         case 'F11':
           if (isAndroidApp) break
@@ -495,14 +478,7 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
           e.preventDefault()
           // During a Tap Tempo session Space is a tap, not play/pause
           if (isTapCapturing()) { if (!e.repeat) registerTap(); break }
-          // Space during a count-in stops it (nothing plays)
-          if (isCountingIn()) { cancelCountIn(); break }
-          // An export pauses the song and keeps it paused until it finishes
-          if (isExporting()) break
-          // An Explorer that paused the song keeps Space for itself
-          if ((useStore.getState().chordExplorerOpen || useStore.getState().scaleExplorerOpen) && useStore.getState().explorerPausesPlayback) break
-          if (playbackState === 'playing') pause()
-          else play()
+          if (!e.repeat) PianoEngine.togglePlayback()
           break
         case 'ArrowRight':
         case 'ArrowLeft': {
@@ -541,7 +517,7 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
           // (registered at app mount) fires before theirs, so skip stop() here
           // while any is open or it would fire in addition to the close.
           if (useStore.getState().chordExplorerOpen || useStore.getState().scaleExplorerOpen || useStore.getState().lockedChordModalOpen) break
-          stop()
+          PianoEngine.stopPlayback()
           break
         case 'o':
         case 'O':
@@ -559,7 +535,7 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [play, pause, stop, openFile, enterPresentationMode])
+  }, [openFile, enterPresentationMode])
 
   // ── Global: a slider lets go of focus when the mouse does ───────────────
   // Otherwise it keeps the keyboard after a drag, and lights up its amber ring
@@ -624,13 +600,9 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
       {!presentationMode && !minimal && !noteEditorActive && (
         <PlayerNavigation body={playerBody} captionInset={mobile ? 0 : captionInset} />
       )}
-      {(mobile || compactBar) && practicing && <><PracticePickSong mobile /><ListenPanel /><SessionPanel /><PracticeTrialCard /></>}
+      {practicing && <><PracticePickSong mobile={!!mobile || compactBar} /><ListenPanel /><SessionPanel /><PracticeTrialCard /></>}
       <FirstLessonNotice />
-      {advanced && !mobile && !presentationMode && !noteEditorActive && !trainingOpen && <button className="pf-compact" onClick={()=>usePianoLayout.setState({advanced:false})}>{t`Compact toolbar`}</button>}
-      {mobile ? <mobile.Transport chordSlotRef={setChordSlot} /> : compactBar ? <PianoBar chordSlotRef={setChordSlot} /> : practicing ? (
-        // Practice transport shares the desktop Library, Piano Roll and Tracks.
-        <><PracticeTopBar /><PracticePickSong /><ListenPanel /><SessionPanel /><PracticeTrialCard /></>
-      ) : presentationMode ? (
+      {mobile ? <mobile.Transport chordSlotRef={setChordSlot} /> : compactBar ? <PianoBar chordSlotRef={setChordSlot} /> : presentationMode && !practicing ? (
         <>
           {/* Hover zone — 8px strip at top edge that reveals the header ────── */}
           <div
@@ -659,17 +631,12 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
               hideHeaderTimerRef.current = setTimeout(() => setHeaderVisible(false), 400)
             }}
           >
-            <TopBar />
-            <div style={{ height: 1, background: 'var(--state-hover-bg)' }} />
+            <AdvancedToolbar />
           </div>
         </>
       ) : (
-        <>
-          <TopBar />
-          {/* ── Full-width separator — sibling to TopBar so it renders below the ─
-              Electron native title-bar chrome and spans all columns reliably ── */}
-          <div style={{ height: 1, background: 'var(--state-hover-bg)', flexShrink: 0 }} />
-        </>
+        <AdvancedToolbar onCompact={advanced && !presentationMode && !noteEditorActive && !trainingOpen
+          ? () => usePianoLayout.setState({ advanced: false }) : undefined} />
       )}
 
       <RoutineTimer/>
@@ -684,31 +651,7 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
         onDrop={handleDrop}
       >
         {!presentationMode && !minimal && (mobile ? <mobile.Library /> : <SettingsPanel />)}
-        <div data-mobile-view={mobile ? (scoreView ? 'score' : splitView ? 'split' : 'roll') : undefined} style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, overflow: 'hidden', position: 'relative' }}>
-          {/* (always in this place, so the piano roll below never starts again when the view changes) */}
-          <div className="ws-playfield">
-          <MicrophoneSession/>
-          {practicing && <PracticeFeedback pdf={!!pdf}/>}
-          {pdf && <div style={{flex:divided?'0 0 '+sheet.height+'%':1,minHeight:0,overflow:'hidden'}}><SheetPanel/></div>}
-          {midi && splitView ? <div data-score-area style={{ flex: 1, minHeight: 0, position: 'relative' }}><ScoreView playback={!practicing} /></div> : null}
-          <div data-piano-roll-area style={{ flex: pdf&&!divided?0:1, minHeight: 0, position: 'relative', paddingTop: pdf&&!divided?0:6 }}>
-            <PianoRoll effectsOnly={!midi || !!reference || scoreView || (pdf&&!divided)} />
-            {!midi && !trainingOpen && !practicing && <EmptyState mobile={!!mobile} />}
-            {midi && scoreView && <ScoreView playback={!practicing} />}
-            {reference&&<ReferenceView view={reference}/>}
-            <CountInOverlay />
-            {practicing && !scoreView && <HandGuide />}
-            <TrainingPanel />
-          </div>
-          {keyboardMode === 'floating' && <SmallKeyboardSpace />}
-          <div data-training-dock className={mobile ? 'android-keyboard-dock' : undefined} style={mobile ? undefined : { display: 'contents' }}>
-            {practicing && !mobile && !compactBar && <PracticeStrip />}
-            {mobile && <mobile.OctaveControls />}
-            {keyboardMode === 'docked' && <Keyboard chordSlot={compactBar || mobile ? chordSlot : null} />}
-            {keyboardMode === 'docked' && !practicing && !mobile && !compactBar && <KeyboardControls />}
-          </div>
-          </div>
-        </div>
+        <PianoWorkspace mobile={mobile} compactBar={compactBar} chordSlot={chordSlot} keyboardMode={keyboardMode} keyboardHost={keyboardHost} />
         {!minimal && !presentationMode && (mobile ? !practicing && <mobile.Tracks /> : <TrackPanel />)}
 
         {/* ── Drag-over highlight overlay — pointer-events none so it doesn't ─
@@ -725,8 +668,8 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
         )}
       </div>
 
-      {keyboardMode === 'floating' && <FloatingKeyboard />}
-      <PlayerControlsContext.Provider value={mobile?.Controls ?? DesktopControls}>
+      {keyboardMode === 'floating' && <FloatingKeyboard keyboardHost={keyboardHost} />}
+      <PlayerControlsContext.Provider value={mobile?.Controls ?? PianoControlPanel}>
         <SettingsWindow />
       </PlayerControlsContext.Provider>
       <ChordExplorer />

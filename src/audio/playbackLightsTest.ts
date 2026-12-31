@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { useStore } from '../store'
-import { createPlaybackLights } from './playbackLights'
+import { useLiveKeys } from '../store/liveKeys'
+import { playerKey, onPlayedKey, createPlaybackLights, holdKey, releaseKeys, matchKeyLight, resetNoteFeedback } from '../piano/noteLifecycle'
 
 export function runPlaybackLightsTest() {
   let now = 0, updates = 0
@@ -21,6 +22,8 @@ export function runPlaybackLightsTest() {
       run()
     }
   }
+  const input: boolean[] = []
+  const offPlayer = onPlayedKey(event => input.push(event.on))
   const off = useStore.subscribe(() => updates++)
   try {
     for (const pitch of [60, 64, 67]) lights.lightKey(pitch, 'blue', 200, false)
@@ -46,7 +49,30 @@ export function runPlaybackLightsTest() {
     assert.equal(useStore.getState().activeKeys.size, 0)
     lights.clearAllKeys()
     assert.equal(updates, 8, 'clearing an empty keyboard is a no-op')
+    holdKey(60)
+    resetNoteFeedback()
+    matchKeyLight(60, 'blue', 1, 85)
+    lights.lightKey(60, 'orange', 100, false)
+    advance(100)
+    assert.equal(useLiveKeys.getState().midiHeldColors.get(60), 'blue')
+    resetNoteFeedback()
+    assert.ok(useLiveKeys.getState().midiHeldKeys.has(60))
+    assert.equal(useLiveKeys.getState().midiHeldColors.has(60), false)
+    lights.lightKey(60, 'orange', 100, false)
+    releaseKeys(60)
+    assert.ok(useStore.getState().activeKeys.has(60))
+    assert.deepEqual(input, [], 'playback, preview and matched lights never enter scoring')
+    playerKey({ note: 60, vel: 90, at: 1, on: true, device: 'touch' })
+    playerKey({ note: 60, vel: 90, at: 2, on: true, device: 'midi' })
+    playerKey({ note: 60, vel: 0, at: 3, on: false, device: 'midi' }, false)
+    assert.ok(useLiveKeys.getState().midiHeldKeys.has(60))
+    playerKey({ note: 60, vel: 0, at: 4, on: false, device: 'touch' })
+    assert.ok(!useLiveKeys.getState().midiHeldKeys.has(60))
+    assert.deepEqual(input, [true, true, false, false])
   } finally {
+    releaseKeys(60)
+    resetNoteFeedback()
+    offPlayer()
     off()
     lights.clearAllKeys()
   }

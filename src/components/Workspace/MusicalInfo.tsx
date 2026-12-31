@@ -1,13 +1,13 @@
+import { usePracticing } from '../../piano/usePianoTransport'
 import { useLiveKeys } from '../../store/liveKeys'
 import { formatKey } from '../../utils/keyDetection'
 import { useWaitPulse } from '../../practice/practiceLights'
 import { useEffect, useState } from 'react'
 import { useStore } from '../../store'
 import { useMidiSettings } from '../../store/midiSettings'
-import { onPlayedKey } from '../../hooks/useMidiInput'
+import { onPlayedKey } from '../../piano/noteLifecycle'
 import { useLiveFeedback } from '../../practice/useLiveFeedback'
 import { noteAccuracy } from '../../practice/take'
-import { usePractice } from '../../practice/practiceMode'
 import { spell } from '../../notation/score'
 import { t } from '../../utils/i18n'
 import { useLayoutChoice } from './pianoLayout'
@@ -80,7 +80,7 @@ function Accuracy() {
 }
 export function InfoStrip() {
   const { info, staff } = useLayoutChoice()
-  const active = usePractice((s) => s.active)
+  const active = usePracticing()
   const show = info !== 'none' && info !== 'chords' && (info !== 'practice' || active)
   if (!show && !staff) return null
   return (

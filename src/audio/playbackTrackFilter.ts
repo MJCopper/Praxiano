@@ -1,3 +1,4 @@
+import { keyDisplayChanged } from '../utils/trackShown'
 import { parseMidi, writeMidi, type MidiEvent } from 'midi-file'
 
 type TrackSwitch = { index: number; muted: boolean; solo: boolean }
@@ -105,8 +106,7 @@ export function playbackTrackChange(previous: readonly PlaybackTrack[], next: re
     const a = previous[i], b = next[i]
     if (a === b) continue
     if (a.index !== b.index || a.muted !== b.muted || a.solo !== b.solo) return 'player'
-    if (a.visible !== b.visible || a.showOnKeyboard !== b.showOnKeyboard ||
-        a.practicePart !== b.practicePart || a.color !== b.color) lights = true
+    if (keyDisplayChanged(a, b)) lights = true
   }
   return lights ? 'lights' : 'none'
 }

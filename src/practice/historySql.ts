@@ -1,8 +1,17 @@
-/** Shared SQLite schema and bound statements for the desktop and Android stores. */
+/** Shared SQLite schema and bound statements for the desktop and mobile stores. */
 export type SqlValue = string | number | null
 export interface SqlStatement { sql: string; args: SqlValue[] }
 export type SqlRow = Record<string, SqlValue>
-export const statement = (sql: string, ...args: SqlValue[]): SqlStatement => ({ sql, args })
+// Android and iOS validate literal command prefixes. Normalize only those
+// keywords so SQL strings, comments and bound values retain their whitespace.
+const commandPrefix = /^(?:SELECT|INSERT|UPDATE|DELETE|CREATE\s+(?:TABLE|INDEX)\s+IF\s+NOT\s+EXISTS)\s+/
+export function statement(sql: string, ...args: SqlValue[]): SqlStatement {
+  sql = sql.trimStart()
+  if (!/^(?:SELECT|INSERT|UPDATE|DELETE) \S/.test(sql)) {
+    sql = sql.replace(commandPrefix, prefix => prefix.replace(/\s+/g, ' '))
+  }
+  return { sql, args }
+}
 
 export const historySchema = [
   'CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY)',

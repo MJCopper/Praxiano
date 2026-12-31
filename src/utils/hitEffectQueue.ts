@@ -1,3 +1,4 @@
+import { currentMode } from '../piano/configuration'
 import { useStore } from '../store'
 import { handPaletteVersion } from './handPalette'
 
@@ -12,7 +13,6 @@ export interface HitEffectEvent {
 
 const MAX_PENDING_EFFECTS = 512
 let _queue: HitEffectEvent[] = []
-let practiceEffects = false
 const listeners = new Set<() => void>()
 
 export function onHitEffect(listener: () => void): () => void {
@@ -66,17 +66,12 @@ function resolveCssColor(color: string): string {
   return hex
 }
 
-export function setPracticeHitEffectMode(active: boolean): void {
-  if (active === practiceEffects) return
-  practiceEffects = active
-  _queue = []
-}
-
 export function pushHitEffect(midi: number, color: string, matchedPractice = false, matchedTime?: number, velocity?: number): void {
   if (!listeners.size || _queue.length >= MAX_PENDING_EFFECTS || !useStore.getState().hitEffectsEnabled) return
   // Playback, previews and ungraded key lights can generate effects in
   // standard playback. While practising, only a matcher hit can do so.
-  if (practiceEffects !== matchedPractice) return
+  const mode = currentMode()
+  if (matchedPractice ? !mode.scoring : mode.feedback !== 'live') return
   _queue.push({ midi, color: resolveCssColor(color), matchedTime, velocity })
   if (_queue.length === 1) for (const listener of listeners) listener()
 }

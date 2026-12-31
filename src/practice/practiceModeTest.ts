@@ -1,3 +1,5 @@
+import { PianoEngine } from '../piano/PianoEngine'
+import { activeExports } from '../audio/exportState'
 import {visit} from '../components/Workspace/navigation'
 import { lessonSteps, prepareLessonStep } from './guidedPractice'
 import { drainHitEffects, onHitEffect, pushHitEffect } from '../utils/hitEffectQueue'
@@ -45,7 +47,7 @@ async function checkPracticeMode(): Promise<number> {
     { index: 3, name: 'Piano RH', notes: notes('R', 70) },
   ] } as unknown as ParsedMidi
   const tracks = [track(0, 'piano', { trackName: 'Piano LH' }), track(1, 'bass', { muted: true }), track(2, 'ensemble', { visible: false }), track(3, 'piano', { trackName: 'Piano RH' })]
-  useStore.setState({ midi, tracks, practiceModeEnabled: false, noteEditorActive: false, focusActive: false, practiceActive: false,
+  useStore.setState({ midi, tracks, practiceModeEnabled: false, noteEditorActive: false, focusActive: false, practiceMix: null,
     keyboardSize: 37 as any, keyboardOctave: 1, keyboardMode: 'floating', presentationMode: false, bpm: 120, originalBpm: 120, metronomeEnabled: true })
   useMidiSettings.setState({ devices: [] })
 
@@ -111,7 +113,7 @@ async function checkPracticeMode(): Promise<number> {
   // ── Out ──
   leavePractice()
   s = useStore.getState()
-  check(!usePractice.getState().active && !s.practiceActive, 'leaves')
+  check(!usePractice.getState().active && !s.practiceMix, 'leaves')
   check(!s.tracks[0].muted && s.tracks[1].muted && !s.tracks[2].visible && !s.tracks[3].muted && s.tracks[0].practicePart === undefined && s.tracks[3].practiceHand === undefined, 'every track exactly as before')
   check(s.keyboardSize === (37 as any) && s.keyboardOctave === 1 && s.keyboardMode === 'floating', 'keyboard size, octave and floating back')
   check(s.bpm === 120 && s.metronomeEnabled === true, 'tempo and metronome back')
@@ -168,6 +170,23 @@ async function checkPracticeMode(): Promise<number> {
     tracks: [{ index: 0, notes: rightHand }] } as unknown as ParsedMidi
   useMidiSettings.setState({ activeDevice: 'k', keyRanges: {} })
   useStore.setState({ midi: shortLesson, tracks: [track(0, 'piano')], keyboardSize: 25, keyboardOctave: 0, currentTime: 0, practiceFingering: true })
+  const { explorerPausesPlayback, scaleExplorerOpen, chordExplorerOpen } = useStore.getState()
+  const paused = useStore.getState().playbackState
+  try {
+    for (const scale of [true, false]) {
+      useStore.setState({ explorerPausesPlayback: true, scaleExplorerOpen: scale, chordExplorerOpen: !scale })
+      PianoEngine.togglePlayback()
+      check(!PianoEngine.transport().canToggle && useStore.getState().playbackState === paused,
+        'an explorer that owns playback blocks the shared controls')
+    }
+  } finally { useStore.setState({ explorerPausesPlayback, scaleExplorerOpen, chordExplorerOpen }) }
+  const exportsBefore = activeExports.getState()
+  try {
+    activeExports.setState(exportsBefore + 1)
+    PianoEngine.togglePlayback()
+    check(!PianoEngine.transport().canToggle && useStore.getState().playbackState === paused, 'offline export blocks playback')
+  } finally { activeExports.setState(exportsBefore) }
+  check(PianoEngine.transport().canToggle, 'playback is available again after export')
   check(enterPractice(), 'starts a short lesson with a 25-key layout')
   usePractice.setState({ waitOn: true })
   startWaiting()
@@ -199,6 +218,12 @@ async function checkPracticeMode(): Promise<number> {
   const shortRounds = currentSession().session?.takes.filter(take => take.passage?.kind === 'loop') ?? []
   check(shortRounds.length >= 2 && shortRounds.slice(-2).every(take => take.coverage?.complete && take.counts.hit === 2),
     'each short Wait loop saves a completed take in its selected range')
+  PianoEngine.stopPlayback()
+  check(!useWaiting.getState().holding && useStore.getState().currentTime === 0.25 &&
+    useStore.getState().playbackState === 'paused', 'Stop releases Wait and returns to the loop start')
+  check(PianoEngine.toggleGuided() === 'ok' && usePractice.getState().lesson?.step === 'listen',
+    'guided practice starts from the same transport')
+  check(PianoEngine.toggleGuided() === 'ok' && !usePractice.getState().lesson, 'guided practice exits in place')
   usePractice.setState({ autoAdvance: true })
   check(prepareLessonStep('wait') && startWaiting(), 'start guided Wait loop')
   for (let pass = 0; pass < 2; pass++) {

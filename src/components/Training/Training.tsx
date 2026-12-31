@@ -20,7 +20,7 @@ import {
 } from '../../practice/training'
 import { usePractice } from '../../practice/practiceMode'
 import { useStore } from '../../store'
-import { onPlayedKey } from '../../hooks/useMidiInput'
+import { onPlayedKey } from '../../piano/noteLifecycle'
 
 import { playPracticeAccompaniment } from '../../hooks/useAudioEngine'
 

@@ -2,7 +2,7 @@ import { originalPlaces } from '../../practice/arrangedMark'
 import { LessonNotice } from './LessonNotice'
 import { useStore } from '../../store'
 import { t } from '../../utils/i18n'
-import { usePractice } from '../../practice/practiceMode'
+import { usePianoTransport } from '../../piano/usePianoTransport'
 
 // ── The first time you practise a lesson Praxiano arranged (16. 12., the user's
 // 2.0 test): once per song, a word that the hands are Praxiano's best guess, how
@@ -24,7 +24,8 @@ export default function FirstLessonNotice() {
   const midi: any = useStore((s) => s.midi)
   const seen = useStore((s) => s.lessonNoticeSeen)
   const playing = useStore((s) => s.playbackState === 'playing')
-  const practising = usePractice((s) => s.active && s.songReady)
+  const { practice, usable } = usePianoTransport()
+  const practising = practice && usable
   // one per arrangement, not per saved version: Save the lesson makes a new
   // version (a new song key), and the notice was said once already
   const key = lessonNoticeKey(midi)

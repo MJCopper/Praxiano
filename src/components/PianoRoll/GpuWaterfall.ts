@@ -163,7 +163,9 @@ export class GpuWaterfall {
   private mist = new Batch(lightShader, 8, 1)
   private haze = new Sprite()
   readonly line = new Container()
-  private texture?: RenderTexture
+  private mistPass?: {
+    container: Batch['mesh']; target: RenderTexture; clear: true; clearColor: [0, 0, 0, 0]
+  }
   private phase = -1
   private lineWidth = -1
   private lineY = -1
@@ -362,9 +364,11 @@ export class GpuWaterfall {
       const th = Math.max(1, Math.ceil((h+12) / 2))
       // The sprite must recompute its bounds when the same texture changes
       // size on rotation. A static texture can retain the portrait quad.
-      if (!this.texture) this.texture = RenderTexture.create({ width: tw, height: th, scaleMode: 'linear', dynamic: true })
-      else this.texture.resize(tw, th)
-      this.haze.texture = this.texture
+      if (!this.mistPass) {
+        const target = RenderTexture.create({ width: tw, height: th, scaleMode: 'linear', dynamic: true })
+        this.mistPass = { container: this.mist.mesh, target, clear: true, clearColor: [0, 0, 0, 0] }
+      } else this.mistPass.target.resize(tw, th)
+      this.haze.texture = this.mistPass.target
       this.haze.width = width
       this.haze.height = h+12
       this.haze.y = y-h
@@ -383,10 +387,10 @@ export class GpuWaterfall {
   restore() { this.phase = -1 }
   drift(now: number) {
     const phase = (now % 15000) / 15000
-    if (!this.moving || !this.texture || phase === this.phase) return
+    if (!this.moving || !this.mistPass || phase === this.phase) return
     this.phase = phase
     this.mist.params[0] = phase
-    this.renderer.render({ container: this.mist.mesh, target: this.texture, clear: true, clearColor: [0,0,0,0] })
+    this.renderer.render(this.mistPass)
   }
   setBudget(limit: number, bloom: boolean) {
     this.limit = limit
@@ -467,7 +471,7 @@ export class GpuWaterfall {
   }
   destroy() {
     this.haze.destroy()
-    this.texture?.destroy(true)
+    this.mistPass?.target.destroy(true)
     for (const batch of this.batches) batch.destroy()
     this.line.destroy()
   }

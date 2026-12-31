@@ -1,7 +1,7 @@
 import type { TrainingAttempt } from '../../practice/historySql'
 import { useEffect, useState } from 'react'
 import { metronomeContext, scheduleMetronomeClick } from '../../hooks/useMetronome'
-import { onPlayedKey } from '../../hooks/useMidiInput'
+import { onPlayedKey } from '../../piano/noteLifecycle'
 import { useTraining } from '../../practice/training'
 import { t } from '../../utils/i18n'
 

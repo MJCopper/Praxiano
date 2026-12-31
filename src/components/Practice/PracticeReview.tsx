@@ -1,3 +1,4 @@
+import { PianoEngine } from '../../piano/PianoEngine'
 import { waitedForNotes } from '../../practice/progressByHand'
 import { useEffect } from 'react'
 import { ChevronLeft, ChevronRight, Play, Square } from 'lucide-react'
@@ -10,7 +11,6 @@ import {
   stepPassage,
   setUnit,
   hearAs,
-  togglePassage,
   showTake,
   reviewMarks,
   countMarks,
@@ -79,14 +79,14 @@ export function ReviewTab({ onClose }: { onClose: () => void }) {
           : e.key === 'ArrowRight'
             ? () => stepPassage(1)
             : e.key === ' '
-              ? togglePassage
+              ? PianoEngine.togglePlayback
               : e.key === 'Escape'
                 ? onClose
                 : null
       if (!act) return
       e.preventDefault()
       e.stopImmediatePropagation()
-      act()
+      if (!e.repeat || e.key !== ' ') act()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
@@ -180,7 +180,7 @@ export function ReviewTab({ onClose }: { onClose: () => void }) {
           description={t`The bars go round and round until you stop them (Space).`}
         >
           <button
-            onClick={togglePassage}
+            onClick={PianoEngine.togglePlayback}
             aria-label={playing ? t`Stop` : t`Play these bars`}
             className="review-play"
           >

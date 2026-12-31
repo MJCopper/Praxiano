@@ -1,3 +1,6 @@
+import { PianoEngine } from '../piano/PianoEngine'
+import { activeExports } from './exportState'
+export { isExporting } from './exportState'
 // ── Export to audio: one song → one file ────────────────────────────────────
 // Loads the song (the open one as it plays now, edit buffer included, or a
 // Library file read fresh), builds the chosen version, plays it offline with
@@ -30,14 +33,9 @@ export interface ExportOptions { songPath: string; songName: string; version: Ex
 // Studio engine times its notes on this thread) never waits on a long chunk
 const breathe = yieldToPage
 
-// ── An export pauses the song (as an Explorer does) and keeps Space from
-// restarting it until it's done: the export then never shares its time with playback
-let _exporting = 0
-export const isExporting = () => _exporting > 0
 export function pauseForExport(): void {
-  if (useStore.getState().playbackState !== 'playing') return
-  ;(window as any).__praxianoPlayer?.pause?.()
-  useStore.setState({ playbackState: 'paused' })
+  if (useStore.getState().playbackState === 'playing') (window as any).__praxianoPlayer?.pause?.()
+  PianoEngine.pausePlayback()
 }
 
 export class ExportError extends Error {
@@ -140,8 +138,8 @@ export function renderOutcome(length: number, isCancelled: () => boolean, notes:
 /** Exports one song; resolves to the saved file's path, or null when cancelled */
 export async function exportToAudio(o: ExportOptions, onProgress: Progress, isCancelled: () => boolean): Promise<string | null> {
   pauseForExport()
-  _exporting++
-  try { return await runExport(o, onProgress, isCancelled) } finally { _exporting-- }
+  activeExports.setState(count => count + 1)
+  try { return await runExport(o, onProgress, isCancelled) } finally { activeExports.setState(count => count - 1) }
 }
 
 async function runExport(o: ExportOptions, onProgress: Progress, isCancelled: () => boolean): Promise<string | null> {

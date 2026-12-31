@@ -6,7 +6,7 @@
 // track color. The keys light exactly as the roll draws (the user's rule:
 // keyboard colours always follow the piano roll, every instrument). PianoRoll
 // draws with the same test (numeric colours); everything else calls this. ──
-import type { Hand } from '../types'
+import type { Hand, TrackState } from '../types'
 
 export const HAND_LH_CSS = 'var(--hand-lh)'
 export const HAND_RH_CSS = 'var(--hand-rh)'
@@ -39,11 +39,7 @@ export function resolveHandAwareColor(
   defaultColor: string,
   opts: { homogeneousTrack: boolean; handColoring: boolean },
 ): string {
-  if (!note.hand) return defaultColor
-  if (opts.homogeneousTrack || opts.handColoring) {
-    return note.hand === 'L' ? HAND_LH_CSS : HAND_RH_CSS
-  }
-  return defaultColor
+  return handCss(displayHand(note, opts.homogeneousTrack, opts.handColoring), defaultColor)
 }
 
 // Practice mode: your part shows the hand it asks you to play (25. 11.). A
@@ -53,4 +49,17 @@ export function resolveHandAwareColor(
 export function practicePartHand(partHand: Hand | undefined, note: { hand?: Hand }, oneHandTrack: boolean): Hand | undefined {
   if (!partHand) return undefined
   return oneHandTrack || !note.hand ? partHand : note.hand
+}
+
+// Shared by the scheduled light, editor preview and both waterfall backends.
+// Pass a practice track only while the practice mix is in effect.
+export function displayHand(note: { hand?: Hand }, homogeneous: boolean, colored: boolean,
+                            track?: Pick<TrackState, 'practicePart' | 'practiceOnRoll' | 'practiceHand'>) {
+  if (track?.practiceOnRoll && !track.practicePart) return undefined
+  return practicePartHand(track?.practicePart ? track.practiceHand : undefined, note, homogeneous)
+    ?? (homogeneous || colored ? note.hand : undefined)
+}
+
+export function handCss(hand: Hand | undefined, fallback: string) {
+  return hand === 'L' ? HAND_LH_CSS : hand === 'R' ? HAND_RH_CSS : fallback
 }

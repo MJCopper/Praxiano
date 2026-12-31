@@ -1,3 +1,4 @@
+import { PianoEngine } from '../../piano/PianoEngine'
 import { handText, modeText, passageText } from '../Practice/progressLabels'
 import { dateAgo, totals, type History } from '../Workspace/DailyGoal'
 import { Segments, Meter, FilterActions } from '../Workspace/Controls'
@@ -6,13 +7,12 @@ import { useEffect, useId, useMemo, useState } from 'react'
 import ResumeLesson from '../Practice/ResumeLesson'
 import { dayOf } from '../../practice/progress'
 import { completedTake, progressPassage, waitedForNotes } from '../../practice/progressByHand'
-import { enterPractice, setSpeedPercent, usePractice } from '../../practice/practiceMode'
+import { setSpeedPercent } from '../../practice/practiceMode'
 import { practiseBars } from '../../practice/session'
 import { closeTraining, type Exercise } from '../../practice/training'
 import { useCourse } from '../../store/curriculum'
 import { useStore } from '../../store'
 import { openSongByPath } from '../../utils/queueControl'
-import { play } from '../../hooks/usePlayback'
 import { t } from '../../utils/i18n'
 
 type Rows = History['takes']
@@ -202,7 +202,7 @@ export function Dashboard({
       if (useStore.getState().midi?._filePath !== path && (await openSongByPath(path)) !== 'opened') return
       if (
         useStore.getState().midi?._filePath !== path ||
-        (!usePractice.getState().active && !enterPractice())
+        PianoEngine.lessonEntry() === 'unavailable'
       )
         throw Error()
       const at = practiseBars(Math.max(1, bar - 1), bar + 1, { hand: take.hand, wait: waitedForNotes(take) })
@@ -210,7 +210,7 @@ export function Dashboard({
       if (Number.isFinite(take.speed) && take.speed > 0) setSpeedPercent(take.speed)
       closeTraining()
       useStore.setState({ currentTime: at })
-      play()
+      PianoEngine.startPlayback()
     } catch {
       setError(true)
     } finally {

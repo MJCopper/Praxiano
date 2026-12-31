@@ -1,4 +1,4 @@
-import { measureKeys, onKeyboardMove } from '../../components/Keyboard/keyboardGeometry'
+import { measureKeys, onKeyboardMove } from './keyboardGeometry'
 import { playTouchNote, releaseAndroidMidi } from '../../hooks/useMidiInput'
 
 const notesByPointer = new Map<number, HTMLElement>()
@@ -32,7 +32,7 @@ function changeNote(pointer: number, next?: HTMLElement, stamp?: number) {
   if (fingers === 0) playTouchNote(note, true, false, undefined, stamp)
 }
 
-export function installTouchKeyboard(enabled: (event: PointerEvent) => boolean = () => true) {
+export function installPointerKeyboard(enabled: (event: PointerEvent) => boolean) {
   const controller = new AbortController()
   const options = { signal: controller.signal }
   const tracked = new Set<number>()
@@ -47,7 +47,7 @@ export function installTouchKeyboard(enabled: (event: PointerEvent) => boolean =
   document.addEventListener('pointerdown', event => {
     const target = event.target as Element
     const key = keyAt(target)
-    if (!key || event.button !== 0 || (event.pointerType !== 'touch' && !enabled(event))) return
+    if (!key || event.button !== 0 || !enabled(event)) return
     event.preventDefault()
     const keyboard = key.closest<HTMLElement>('[data-keyboard-keys]')
     // An ancestor can move without resizing the keys. Validate the root
@@ -82,6 +82,7 @@ export function installTouchKeyboard(enabled: (event: PointerEvent) => boolean =
     tracked.clear()
     invalidate()
   }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) release() }, options)
   window.addEventListener('blur', release, options)
   window.addEventListener('praxiano-release-touch', release, options)
   window.matchMedia('(orientation: landscape)').addEventListener('change', release, options)

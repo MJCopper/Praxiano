@@ -28,3 +28,16 @@ url="http://$(docker compose port praxiano-server 8725)/api/v1"
 curl -fsS --retry 6 --retry-all-errors --retry-delay 1 "$url/health"
 test "$(curl -s -o /dev/null -w '%{http_code}' "$url/info")" = 401
 curl -fsS -H "Authorization: Bearer $token" "$url/info" | grep -q '"protocol":1'
+curl -fsS -H "Authorization: Bearer $token" "$url/diagnostics" | grep -q '"devices":\[\]'
+curl -fsS -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"hashes":[]}' "$url/blobs/verify" | grep -q '"invalid":\[\]'
+version=$(curl -fsS -H "Authorization: Bearer $token" "$url/info" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')
+test -n "$version"
+curl -fsS -H "Authorization: Bearer $token" "$url/changes?private=$token" >/dev/null
+docker compose stop
+docker logs "$(docker compose ps -aq praxiano-server)" >stdout.log 2>stderr.log
+grep -F '"event":"starting"' stdout.log | grep -Fq "\"version\":\"$version\""
+grep -Fq '"event":"ready"' stdout.log
+grep -Fq '"route":"/info","status":401' stdout.log
+grep -Fq '"route":"/changes","status":200' stdout.log
+grep -Fq '"event":"stopped"' stdout.log
+if grep -Fq -e "$token" -e '"route":"/health"' stdout.log; then exit 1; fi

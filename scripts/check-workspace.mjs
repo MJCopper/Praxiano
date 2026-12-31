@@ -161,7 +161,12 @@ window.testNotation=async()=>{
  panel.id='notation'
  panel.style.cssText='position:fixed;inset:0;z-index:11000'
  document.body.append(panel)
- createRoot(panel).render(<Score playback/>)
+ const {usePracticing}=await import('/src/piano/usePianoTransport')
+ function WorkspaceScore() {
+   const practicing=usePracticing()
+   return <Score practicing={practicing} split={false}/>
+ }
+ createRoot(panel).render(<WorkspaceScore/>)
 }
 window.testPDF=async()=>{
  const {default:Reader}=await import('/src/components/Practice/SheetReader')

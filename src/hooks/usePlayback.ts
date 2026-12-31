@@ -1,5 +1,9 @@
+import { playbackLocked } from '../piano/usePianoTransport'
+import { reviewing } from '../practice/reviewState'
+import { pianoClock } from '../piano/pianoClock'
 import { lessonSteps, markStep } from '../practice/lessonProgress'
-import { usePractice } from '../practice/practiceMode'
+import { usePractice, onPerformanceChange } from '../practice/practiceMode'
+import { useWaiting } from '../practice/waitState'
 import { endHold, startWaiting, waitingOn } from '../practice/waiting'
 import { useEffect } from 'react'
 import { useStore } from '../store'
@@ -8,9 +12,6 @@ import { gmJumped, registerGmPlaybackEnd } from './useAudioEngine'
 
 let frame: number | null = null
 let clockEpoch = 0
-let anchorTime = 0
-let anchorPosition = 0
-let speed = 1
 let pendingSeek: ReturnType<typeof setTimeout> | undefined
 let resumeEpoch = 0
 
@@ -18,12 +19,6 @@ function stopClock() {
   if (frame !== null) cancelAnimationFrame(frame)
   frame = null
   clockEpoch++
-}
-
-function syncClock({ bpm, originalBpm, currentTime }: ReturnType<typeof useStore.getState>) {
-  anchorTime = performance.now()
-  anchorPosition = currentTime
-  speed = originalBpm > 0 && bpm > 0 ? bpm / originalBpm : 1
 }
 
 type PlaybackState = ReturnType<typeof useStore.getState>
@@ -38,8 +33,8 @@ function resumeLoop(position: number) {
 }
 
 function finishDemonstration() {
-  const lesson = usePractice.getState().lesson
-  if (lesson?.step !== 'listen') return false
+  const { active, lesson } = usePractice.getState()
+  if (!active || reviewing() || lesson?.step !== 'listen') return false
   stopClock()
   const completed = markStep({ ...lesson, ready: true, cue: lesson.start }, 'completed')
   usePractice.setState({ lesson: completed })
@@ -49,7 +44,7 @@ function finishDemonstration() {
     void import('../practice/guidedPractice').then(({prepareLessonStep})=>{
       const p=usePractice.getState()
       const s=useStore.getState()
-      if (epoch!==clockEpoch || !p.active || !p.autoAdvance || p.lesson!==completed ||
+      if (epoch!==clockEpoch || reviewing() || playbackLocked(s) || !p.active || !p.autoAdvance || p.lesson!==completed ||
           s.playbackState!=='stopped' || s.currentTime!==lesson.start || s.songKey!==lesson.revision ||
           (typeof document!=='undefined' && document.hidden)) return
       if (prepareLessonStep(lessonSteps(p.onlyHand)[1])) play()
@@ -70,7 +65,7 @@ export function finishPlayback() {
 function startClock() {
   stopClock()
   const epoch = clockEpoch
-  syncClock(useStore.getState())
+  pianoClock.sync(useStore.getState())
 
   const tick = () => {
     if (epoch !== clockEpoch) return
@@ -86,7 +81,7 @@ function startClock() {
       if (typeof milliseconds === 'number' && Number.isFinite(milliseconds) && milliseconds >= 0) playerPosition = milliseconds / 1000
     } catch {}
 
-    const position = playerPosition ?? anchorPosition + (performance.now() - anchorTime) / 1000 * speed
+    const position = pianoClock.sample(playerPosition, performance.now())
     const duration = midi?.duration ?? 0
     const reachedEnd = duration > 0 && position >= duration
     const reachedRegionEnd = loopRegionActive && loopStart !== null && loopEnd !== null
@@ -99,8 +94,7 @@ function startClock() {
         return
       }
       try { player.play(); player.jumpMS(Math.floor(destination * 1000)) } catch { resumeLoop(destination); return }
-      anchorTime = performance.now()
-      anchorPosition = destination
+      pianoClock.sample(destination, performance.now())
       useStore.setState({ currentTime: destination })
       gmJumped()
     } else if (reachedEnd) {
@@ -115,7 +109,7 @@ function startClock() {
   frame = requestAnimationFrame(tick)
 }
 
-function cancelSeek() {
+export function cancelSeek() {
   resumeEpoch++
   clearTimeout(pendingSeek)
   pendingSeek = undefined
@@ -126,15 +120,18 @@ function cancelSeek() {
 export function usePlaybackClock() {
   useEffect(() => {
     const unregisterGmEnd = registerGmPlaybackEnd(finishPlayback)
+    // A delayed seek or loop resume belongs to the mode which requested it.
+    const offMode = onPerformanceChange(cancelSeek)
     const unsubscribe = useStore.subscribe((state, previous) => {
       if (state.midi !== previous.midi || (state.playbackState !== previous.playbackState && state.playbackState !== 'paused')) cancelSeek()
       if (state.playbackState === 'playing') {
         if (previous.playbackState !== 'playing' || state.midi !== previous.midi) startClock()
-        else if (state.bpm !== previous.bpm || state.originalBpm !== previous.originalBpm || state.audioEngine !== previous.audioEngine) syncClock(state)
+        else if (state.bpm !== previous.bpm || state.originalBpm !== previous.originalBpm || state.audioEngine !== previous.audioEngine) pianoClock.sync(state)
       } else if (previous.playbackState === 'playing') stopClock()
     })
     if (useStore.getState().playbackState === 'playing') startClock()
     return () => {
+      offMode()
       unregisterGmEnd()
       unsubscribe()
       cancelSeek()
@@ -144,18 +141,21 @@ export function usePlaybackClock() {
 }
 
 export function play() {
+  if (playbackLocked() || isCountingIn()) return
   cancelSeek()
   if (startWaiting() || startCountIn()) return
   useStore.setState({ playbackState: 'playing' })
 }
 
 export function pause() {
+  if (isCountingIn()) cancelCountIn()
   cancelSeek()
   endHold(false)
   useStore.setState({ playbackState: 'paused' })
 }
 
 export function stop() {
+  if (isCountingIn()) cancelCountIn()
   cancelSeek()
   endHold(false)
   useStore.setState({ playbackState: 'stopped', currentTime: 0 })
@@ -177,7 +177,7 @@ function resumeAt(currentTime: number, loop = false) {
     if (epoch !== resumeEpoch) return
     pendingSeek = undefined
     const state = useStore.getState()
-    if (state.midi === midi && state.playbackState === 'paused' && state.currentTime === currentTime) {
+    if (!playbackLocked(state) && state.midi === midi && state.playbackState === 'paused' && state.currentTime === currentTime) {
       useStore.setState({ playbackState: 'playing' })
     }
   }
@@ -197,21 +197,45 @@ function seekAndPlay(timeSec: number) {
   resumeAt(currentTime)
 }
 
+function shouldResume() {
+  return useStore.getState().playbackState === 'playing' || pendingSeek !== undefined || useWaiting.getState().holding
+}
+
+function beginScrub() {
+  const resume = shouldResume()
+  if (isCountingIn()) cancelCountIn()
+  if (resume) pause()
+  return resume
+}
+
+export function restart() {
+  const state = useStore.getState()
+  if (!state.midi) return
+  seekFromControl(state.loopRegionActive ? loopDestination(state) : 0)
+}
+
+function toggleLoop() {
+  const state = useStore.getState()
+  if (!state.midi) return
+  state.setLoopRegionActive(!state.loopRegionActive)
+  // Enabling a whole-song loop leaves the playhead where it is.
+  if (!state.loopRegionActive && state.loopStart !== null && state.loopEnd !== null) restart()
+}
+
 function nudgePlayback(delta: number) {
-  const { currentTime, playbackState } = useStore.getState()
-  seekFromControl(currentTime + delta, playbackState === 'playing' || pendingSeek !== undefined)
+  seekFromControl(useStore.getState().currentTime + delta)
 }
 
 function seekFromControl(timeSec: number, resume?: boolean) {
-  const { midi, playbackState } = useStore.getState()
+  const { midi } = useStore.getState()
   if (!midi) return
   const position = Math.max(0, Math.min(midi.duration, timeSec))
-  const wasPlaying = resume ?? (playbackState === 'playing')
+  const wasPlaying = resume ?? shouldResume()
   if (isCountingIn()) cancelCountIn()
   endHold(false)
-  if (wasPlaying) seekAndPlay(position)
+  if (wasPlaying && !playbackLocked()) seekAndPlay(position)
   else seek(position)
 }
 
-const playback = { play, pause, stop, seek, seekAndPlay, seekFromControl, nudgePlayback }
+const playback = { beginScrub, restart, toggleLoop, play, pause, stop, seek, seekAndPlay, seekFromControl, nudgePlayback }
 export function usePlayback() { return playback }

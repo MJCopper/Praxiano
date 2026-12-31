@@ -12,7 +12,7 @@ import { useStore } from '../../store'
 import { t } from '../../utils/i18n'
 import { useWaiting } from '../../practice/listen'
 import { isAndroidApp } from '../../platform/android/runtime'
-import { editLessonFromPractice, usePractice } from '../../practice/practiceMode'
+import { editLessonFromPractice } from '../../practice/practiceMode'
 import { buildScore, onTheGrid, fifthsOf, SUGGESTED_FINGER, type Score, type ScoreNote } from '../../notation/score'
 import { shownFinger, useFingerHints } from '../../practice/fingerHints'
 import { drawSystem, fitPage, type PageLayout, type SystemLayout } from '../../notation/draw'
@@ -119,10 +119,9 @@ function Line({ score, from, to, width, scale, first, pedalIn, page, options, on
   return <div ref={ref} style={{ width: width / scale, transform: `scale(${scale})`, transformOrigin: '0 0', height: page.height }} />
 }
 
-export default function ScoreView({ playback = false }: { playback?: boolean } = {}) {
-  const { score, simple, options } = useSongScore(playback)
+export default function ScoreView({ practicing, split }: { practicing: boolean; split: boolean }) {
+  const { score, simple, options } = useSongScore(!practicing)
   // three lines on a page of its own, two in Split (half the height)
-  const practicing = usePractice(s => s.active)
   const [detached,setDetached] = useState<Window | null>(null)
   const referenceState=useScoreReference()
   const songKey=useStore(s=>s.songKey)
@@ -149,7 +148,6 @@ export default function ScoreView({ playback = false }: { playback?: boolean } =
   }
   const [tools, setTools] = useState(false)
   const [zoom, setZoom] = useState(1)
-  const split = usePractice(s => s.view === 'split')
   const wanted = Math.max(1, Math.round((split ? 2 : 3) / zoom))
   const { seekFromControl } = usePlayback()
   const drag = useRef<{ id: number; x: number; y: number; bar: number; time: number } | null>(null)

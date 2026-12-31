@@ -6,7 +6,7 @@ import { t } from '../../utils/i18n'
 function Letters() {
   const midi = useStore((s) => s.midi)
   const tracks = useStore((s) => s.tracks)
-  const practice = useStore((s) => s.practiceActive)
+  const practice = useStore((s) => s.practiceMix)
   const naming = useStore((s) => s.noteNaming)
   const accidental = useStore((s) => s.accidentals)
   const cues = useMemo(() => {

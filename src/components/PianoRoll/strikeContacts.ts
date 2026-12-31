@@ -22,6 +22,8 @@ export class StrikeContacts {
   // replaces the source even when several folded octaves share a key.
   private readonly byPitch: Strike[] = []
 
+  get pending() { return this.strikes.size > 0 }
+
   clear() { this.strikes.clear() }
 
   start(pitch: number, source: number, live: boolean, matchedTime: number | undefined, color: number, now: number, velocity = 90) {
@@ -38,6 +40,7 @@ export class StrikeContacts {
   }
 
   beginFrame() {
+    if (!this.pending) return
     for (const strike of this.strikes.values()) strike.touching = false
   }
 

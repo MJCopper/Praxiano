@@ -1,3 +1,4 @@
+import { usePracticing } from '../../piano/usePianoTransport'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { X, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useStore, libraryRestored } from '../../store'
@@ -246,7 +247,7 @@ export default function Tour() {
   useEffect(() => { void libraryRestored.then(() => setRestored(true)) }, [])
 
   // practice mode's own tour, the first time it opens (a new feature: everyone sees it once)
-  const practising = usePractice(s => s.active)
+  const practising = usePracticing()
   const ready = usePractice(s => s.songReady)
   useEffect(() => {
     if (!restored || active || settingsOpen || ranging) return

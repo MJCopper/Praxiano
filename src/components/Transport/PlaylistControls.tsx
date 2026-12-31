@@ -1,8 +1,8 @@
+import { usePracticing } from '../../piano/usePianoTransport'
 import { useMemo, useState } from 'react'
 import { Search } from 'lucide-react'
 import { useStore } from '../../store'
 import { t } from '../../utils/i18n'
-import { usePractice } from '../../practice/practiceMode'
 import { setCurrentQueueView, useShownQueue } from '../../practice/queueViewState'
 import { libraryDisplayName } from '../../utils/libraryNames'
 import { openQueueAt } from '../../utils/queueControl'
@@ -67,7 +67,7 @@ export function PlaylistSearch({
 }
 
 export function PlaylistViews({ view }: { view: QueueView }) {
-  const practice = usePractice((s) => s.active)
+  const practice = usePracticing()
   const options: { view: QueueView; label: string; tip: string }[] = practice
     ? [
         { view: 'lessons', label: t`Lessons`, tip: t`Songs ready to practise.` },

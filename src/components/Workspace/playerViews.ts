@@ -8,6 +8,8 @@ import {
   SquareAxisHorizontal,
   type LucideIcon,
 } from 'lucide-react'
+import { useCompactAndroidLayout } from '../../platform/android/runtime'
+import { playerView } from '../../piano/workspace'
 import { useSheet } from '../Practice/SheetPanel'
 import { usePractice, type PracticeView } from '../../practice/practiceMode'
 import { t } from '../../utils/i18n'
@@ -29,9 +31,12 @@ export function playerViews() {
   return views
 }
 
-const order: PracticeView[] = ['roll', 'score', 'split', 'letters', 'keyboard', 'video']
-export function viewIds(compact: boolean, trial = false) {
-  return order.filter((id) => (!compact || id !== 'split') && (!trial || id === 'roll'))
+export function useWorkspaceView() {
+  const compact = useCompactAndroidLayout()
+  const view = usePractice(s => s.view)
+  const trial = usePractice(s => s.active && s.trial)
+  const pdf = useSheet(s => s.open)
+  return { compact, ...playerView(view, compact, trial, pdf) }
 }
 
 export function selectView(view: PracticeView | 'pdf') {

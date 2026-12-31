@@ -1,13 +1,12 @@
+import { usePracticing } from '../../piano/usePianoTransport'
 import { destinations } from './destinations'
 import { ViewPicker } from './ViewPicker'
 import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Menu, PanelsTopLeft, Settings, X } from 'lucide-react'
 import { useStore } from '../../store'
-import { usePractice, tryInPractice, applySongDefaults, practiceGate } from '../../practice/practiceMode'
-import { usePlayback } from '../../hooks/usePlayback'
-import { prepareLessonStep } from '../../practice/guidedPractice'
-import { cancelCountIn } from '../../utils/countInRunner'
+import { usePractice } from '../../practice/practiceMode'
+import { PianoEngine } from '../../piano/PianoEngine'
 import { useTraining } from '../../practice/training'
 import { t } from '../../utils/i18n'
 import { Action, IconAction } from './Controls'
@@ -17,12 +16,9 @@ import { usePlayerNavBottom } from './playerNavBottom'
 export function PlayerMenu({ closePanel }: { closePanel?: () => void }) {
   const body = useRef<HTMLDivElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
-  const active = usePractice((s) => s.active)
+  const active = usePracticing()
   const lesson = usePractice((s) => !!s.lesson)
-  const trial = usePractice((s) => s.trial)
-  const view = usePractice((s) => s.view)
   const file = useStore((s) => s.midi?.fileName)
-  const { pause } = usePlayback()
   const [message, error] = useState('')
   const full = usePlayerNavBottom() > 0
   const training = useTraining((s) => s.open)
@@ -32,21 +28,9 @@ export function PlayerMenu({ closePanel }: { closePanel?: () => void }) {
     error('')
   }
   function toggleGuided() {
-    const s = useStore.getState()
-    if (!lesson && ((!active && !practiceGate().ok) || trial)) {
-      error(t`Prepare the piano parts in the lesson arranger before starting guided learning.`)
-      return
-    }
-    if (s.countIn) cancelCountIn()
-    pause()
-    const at = useStore.getState().currentTime
-    if (lesson) applySongDefaults()
-    else if ((!active && !tryInPractice()) || !prepareLessonStep('listen')) {
-      error(t`Unable to start this lesson.`)
-      return
-    }
-    usePractice.setState({ view })
-    useStore.setState({ currentTime: at })
+    const result = PianoEngine.toggleGuided()
+    if (result === 'prepare') return error(t`Prepare the piano parts in the lesson arranger before starting guided learning.`)
+    if (result === 'unavailable') return error(t`Unable to start this lesson.`)
     close()
   }
   if (training || (full && !file)) return null

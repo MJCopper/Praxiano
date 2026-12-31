@@ -1,8 +1,8 @@
+import { usePracticing } from '../../piano/usePianoTransport'
 import { SyncIndicator } from '../../sync/SyncPanel'
 import { useSongEditor } from '../TrackPanel/TrackPanel'
 import { Instruments } from './Instruments'
 import { useTraining } from '../../practice/training'
-import { usePractice } from '../../practice/practiceMode'
 import { usePlayerNavBottom } from './playerNavBottom'
 import { destinations } from './destinations'
 import { useSheet } from '../Practice/SheetPanel'
@@ -31,7 +31,7 @@ import { Action, Card } from './Controls'
 import { goBack, visit, showPlayer } from './navigation'
 
 export function Navigation({ player = false }: { player?: boolean }) {
-  const active = usePractice((s) => s.active)
+  const active = usePracticing()
   const page = useCourse((s) => s.page)
   const tool = useCourse((s) => s.tool)
   return (

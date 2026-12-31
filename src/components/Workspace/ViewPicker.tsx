@@ -1,27 +1,20 @@
-import { usePractice } from '../../practice/practiceMode'
-import { useCompactAndroidLayout } from '../../platform/android/runtime'
-import { useSheet } from '../Practice/SheetPanel'
+import { usePracticing } from '../../piano/usePianoTransport'
 import { useStore, playbarOn } from '../../store'
 import { t } from '../../utils/i18n'
 import { isPortableSize } from '../../utils/keyLayout'
-import { playerViews, viewIds, selectView } from './playerViews'
+import { playerViews, useWorkspaceView, selectView } from './playerViews'
 import './viewPicker.css'
 
 export function usePlayerView() {
-  const compact = useCompactAndroidLayout()
-  const view = usePractice((s) => s.view)
-  const pdf = useSheet((s) => s.open)
-  const current = pdf ? 'pdf' : compact && view === 'split' ? 'score' : view
-  return { compact, current, views: playerViews() } as const
+  return { ...useWorkspaceView(), views: playerViews() }
 }
 
 export function ViewPicker({ close, beforeSelect }: { close: () => void; beforeSelect?: () => void }) {
-  const { compact, current, views } = usePlayerView()
-  const trial = usePractice((s) => s.trial)
+  const { choices, current, views } = usePlayerView()
   return (
     <>
       <div className="ws-menu-grid view-picker" role="group" aria-label={t`View`}>
-        {([...viewIds(compact, trial), 'pdf'] as const).map((id) => {
+        {choices.map((id) => {
           const { name, icon: Icon, tip } = views[id]
           return (
             <button
@@ -46,7 +39,7 @@ export function ViewPicker({ close, beforeSelect }: { close: () => void; beforeS
 }
 
 function WaterfallOptions() {
-  const active = usePractice((s) => s.active)
+  const active = usePracticing()
   const portable = useStore((s) => isPortableSize(s.keyboardSize))
   const line = useStore(playbarOn)
   const dim = useStore((s) => s.dimBelowPlaybar)

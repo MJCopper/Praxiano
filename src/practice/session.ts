@@ -1,3 +1,4 @@
+import { tempoRatio, guideAudio } from '../piano/mode'
 import {blockId} from '../store/curriculum'
 import {useFeedback, emptyLive, nextLive, difficultBar} from './roundFeedback'
 import {evaluateTempo} from './tempoRule'
@@ -10,8 +11,8 @@ import { create } from 'zustand'
 import { useStore } from '../store'
 import { barOf } from '../utils/debugTimestamp'
 import { automaticLeftOn, usePractice, practisedHand, metronomeAllowed, speedPercent, setSpeedPercent, setTrialCard } from './practiceMode'
-import { onTake, freshTake, currentMatcher, useListen, useWaiting, heardSongTime } from './listen'
-import { onPlayedKey } from '../hooks/useMidiInput'
+import { takingKeys, onTake, freshTake, currentMatcher, useListen, useWaiting, heardSongTime } from './listen'
+import { onPlayedKey } from '../piano/noteLifecycle'
 import { useReview } from './reviewState'
 import { waitingOn } from './waiting'
 import { buildTake, worthKeeping, cleanTake, rampAfterRound, RAMP_START, type TakeRecord, type TakeEnd, type TakeInput, type Hold, type PlayedLog } from './take'
@@ -89,9 +90,8 @@ let stretchOpen = false
 let rampedTo: number | null = null
 let speedBeforeRamp: number | null = null   // the speed before Speed up gradually took over
 
-const ratio = () => { const s = useStore.getState(); return s.originalBpm > 0 ? s.bpm / s.originalBpm : 1 }
+const ratio = () => { const s = useStore.getState(); return tempoRatio(s.bpm, s.originalBpm) }
 const bar = (t: number) => barOf(t, useStore.getState().barStarts) ?? 1
-const isActive = () => useStore.getState().playbackState === 'playing' || useWaiting.getState().holding
 const r3 = (x: number) => Math.round(x * 1000) / 1000
 
 function startSession() {
@@ -119,7 +119,7 @@ function takeSetup(at: number) {
     blockId:blockId(),
     ...(rule&&p.ramp?{tempoRule:rule}:{}),
     ...(acoustic()?{input:'mic' as const}:{}),
-    assisted: (p.way === 'practise' && !p.waitOn && p.hearMine) || automaticLeftOn() || p.guidedHand === 'L',
+    assisted: guideAudio(p) || automaticLeftOn() || p.guidedHand === 'L',
     way: p.way, hand: practisedHand(), level: p.level, wait: waitingOn(), ramp: p.way === 'practise' && p.ramp,
     passage: { kind, from, to, fromBar: atBar(from), toBar: atBar(Math.max(from, to - 1e-3)) },
     ...(reach ? { keyboard: { low: reach.low, high: reach.high } } : {}),
@@ -130,7 +130,7 @@ function takeSetup(at: number) {
 function openTake(at: number) {
   useFeedback.setState({live:emptyLive})
   sounding.clear()
-  const started = isActive()
+  const started = takingKeys()
   const now = performance.now()
   const cue = useWaiting.getState()
   open = {
@@ -212,7 +212,7 @@ function closeTake(why: TakeEnd) {
       if(bar!==null)setTimeout(()=>{
         const p=usePractice.getState(),s=useStore.getState()
         if(session!==owner||!p.active||p.lesson||p.ramp||p.way!==k.way||practisedHand()!==k.hand||
-          waitingOn()!==k.wait||isActive()||s.currentTime!==position||s.loopRegionActive||useReview.getState().open||
+          waitingOn()!==k.wait||takingKeys()||s.currentTime!==position||s.loopRegionActive||useReview.getState().open||
           !useFeedback.getState().autoBar||useFeedback.getState().round!==k)return
         const at=practiseBars(bar,bar)
         if(at!==null){
@@ -284,7 +284,7 @@ function stretchEnded() {
 
 function retryPassage(attempt: Open) {
   const p = usePractice.getState()
-  if (attempt !== open || !p.active || !p.lesson || p.retry === 'continue' || !isActive() || useReview.getState().open) return
+  if (attempt !== open || !p.active || !p.lesson || p.retry === 'continue' || !takingKeys() || useReview.getState().open) return
   const step = p.lesson.step
   const played = attempt.played.some(note => note[3] !== 2)
   closeTake('jump')
@@ -335,17 +335,18 @@ onPlayedKey(k => {
 
 let stopTimer: ReturnType<typeof setTimeout> | null = null
 function activity() {
+  const active = takingKeys()
   if (open) {
     const now = performance.now()
-    if (isActive() && !open.started) {
+    if (active && !open.started) {
       open.started = true
       open.setup = takeSetup(open.from)
     }
-    if (isActive() && open.activeSince === null) open.activeSince = now
-    if (!isActive() && open.activeSince !== null) { open.activeMs += now - open.activeSince; open.activeSince = null }
+    if (active && open.activeSince === null) open.activeSince = now
+    if (!active && open.activeSince !== null) { open.activeMs += now - open.activeSince; open.activeSince = null }
   }
   if (!usePractice.getState().active || useReview.getState().open) return
-  if (isActive()) {
+  if (active) {
     if (stopTimer) { clearTimeout(stopTimer); stopTimer = null }
     if (!stretchOpen) {
       useFeedback.setState({round:null})
@@ -360,13 +361,18 @@ function activity() {
   }
   if (!stretchOpen || stopTimer) return
   // a moment's grace: the loop going round pauses for an instant
-  stopTimer = setTimeout(() => {
-    stopTimer = null
-    if (isActive() || !usePractice.getState().active) return
-    const s = useStore.getState()
-    if (open) closeTake(s.playbackState === 'stopped' && !!s.midi && s.currentTime >= s.midi.duration - 0.01 ? 'end' : 'pause')
-    stretchEnded()
-  }, 150)
+  stopTimer = setTimeout(finishStoppedTake, 150)
+}
+
+// Explicit Stop can finish synchronously. Only transient pauses during a
+// loop or seek need the grace period above.
+export function finishStoppedTake() {
+  if (stopTimer) clearTimeout(stopTimer)
+  stopTimer = null
+  if (!stretchOpen || takingKeys() || !usePractice.getState().active) return
+  const s = useStore.getState()
+  if (open) closeTake(s.playbackState === 'stopped' && !!s.midi && s.currentTime >= s.midi.duration - 0.01 ? 'end' : 'pause')
+  stretchEnded()
 }
 
 useStore.subscribe((s, prev) => {
@@ -374,9 +380,10 @@ useStore.subscribe((s, prev) => {
   // Hands apart moving the notes is the same song: the session goes on
   if (s.midi !== prev.midi && usePractice.getState().active && s.midi && !sameSongSwap(s.midi, prev.midi)) startSession()
   else if (session && s.midi?._filePath) song = s.midi._filePath
-  if((s.loopRegionActive!==prev.loopRegionActive||s.loopStart!==prev.loopStart||s.loopEnd!==prev.loopEnd)&&useFeedback.getState().drill!==null)useFeedback.setState({drill:null})
-  const guide = usePractice.getState().lesson
-  if (guide && (s.loopRegionActive !== prev.loopRegionActive || s.loopStart !== prev.loopStart || s.loopEnd !== prev.loopEnd)) {
+  const loopChanged = s.loopRegionActive !== prev.loopRegionActive || s.loopStart !== prev.loopStart || s.loopEnd !== prev.loopEnd
+  if (loopChanged && useFeedback.getState().drill !== null) useFeedback.setState({ drill: null })
+  const guide = loopChanged && usePractice.getState().lesson
+  if (guide) {
     const loop = s.loopRegionActive && s.loopStart !== null && s.loopEnd !== null
     const start = loop ? s.loopStart! : 0
     const end = loop ? s.loopEnd! : s.midi?.duration ?? 0
@@ -385,7 +392,7 @@ useStore.subscribe((s, prev) => {
       useSession.setState({ ramp: { streak: 0 } })
     }
   }
-  if (open && s.currentTime !== prev.currentTime && isActive()) {
+  if (open && s.currentTime !== prev.currentTime && takingKeys()) {
     open.maxTo = Math.max(open.maxTo, s.currentTime)
     if (open.retryAt !== undefined && s.currentTime >= open.retryAt) {
       const attempt = open
@@ -406,7 +413,7 @@ useWaiting.subscribe((w, prev) => {
   activity()
 })
 usePractice.subscribe((p, prev) => {
-  if (open && p.way==='practise' && !p.waitOn && p.hearMine && !prev.hearMine) open.setup.meta.assisted=true
+  if (open && guideAudio(p) && !prev.hearMine) open.setup.meta.assisted=true
   if (open && (p.cleanRounds !== prev.cleanRounds || p.strictRounds !== prev.strictRounds)) open.setup.lesson = p.lesson
   if (open && p.retry !== prev.retry) open.retryAt = undefined
   if (p.active && !prev.active) startSession()

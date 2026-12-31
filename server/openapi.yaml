@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Praxiano personal sync
-  version: 1.0.0
+  version: 1.1.1
   description: Single collection. Use the same bearer token on each device.
 servers:
   - url: /api/v1
@@ -33,6 +33,26 @@ paths:
       responses:
         '200': {description: Ready}
         '503': {description: Storage unavailable}
+  /diagnostics:
+    get:
+      responses:
+        '200': {description: Server generation, event position, MIDI and database bytes and registered devices with last acknowledgement}
+  /blobs/verify:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hashes]
+              properties:
+                hashes:
+                  type: array
+                  maxItems: 32
+                  items: {type: string, pattern: '^[0-9a-f]{64}$'}
+      responses:
+        '200': {description: List of missing or corrupt digests in invalid}
   /info:
     get:
       responses:
@@ -45,7 +65,7 @@ paths:
       requestBody:
         content:
           application/json:
-            schema: {type: object, required: [label], properties: {label: {type: string}}}
+            schema: {type: object, required: [label], properties: {label: {type: string}, platform: {type: string}, version: {type: string}}}
       responses:
         '200': {description: Registered}
   /snapshot:
@@ -86,6 +106,7 @@ paths:
                 device: {type: string}
                 generation: {type: string}
                 cursor: {type: integer}
+                review: {type: boolean}
       responses:
         '200': {description: Cursor recorded}
   /blobs/missing:

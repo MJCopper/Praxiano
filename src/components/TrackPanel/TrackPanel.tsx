@@ -721,7 +721,7 @@ function IBtn({ children, onClick, active, changed, faded, title, description, a
 function UnsavedTracksLine({ tracks }: { tracks: TrackState[] }) {
   const enabled = useStore(s => !!s.midi && s.saveTrackChangesEnabled)
   const handView = useStore(s => s.noteEditorSoloTrackIndex !== null)
-  const temporary = useStore(s => s.focusActive || s.practiceActive)
+  const temporary = useStore(s => s.focusActive || !!s.practiceMix)
   const baseline = useStore(s => s.mixerBaseline)
   const count = useMemo(() => {
     if (!enabled) return 0

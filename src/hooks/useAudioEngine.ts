@@ -1,7 +1,7 @@
-import { lightKey, clearAllKeys } from '../audio/playbackLights'
+import { tempoRatio } from '../piano/mode'
+import { previewKey, clearAllKeys } from '../piano/noteLifecycle'
 import {useInstrument} from '../audio/liveInstrument'
-import { scheduleVisualTimeline } from '../audio/visualTimeline'
-import type { ParsedNote } from '../types'
+import { activeMidiData, scheduleSong } from '../audio/songSchedule'
 import { filterPlaybackTracks, playbackTrackChange } from '../audio/playbackTrackFilter'
 import { ExternalMidiNotes } from '../audio/externalMidi'
 // ── Combined audio engine dispatcher ─────────────────────────────────────────
@@ -11,16 +11,13 @@ import { ExternalMidiNotes } from '../audio/externalMidi'
 
 import { useEffect, useRef } from 'react'
 import { useStore } from '../store'
-import { playSamplesAccompaniment, useSamplesEngine } from './useSamplesEngine'
-import { pushHitEffect, amberHex } from '../utils/hitEffectQueue'
-import { isHomogeneousHandTrack } from '../utils/handColors'
-import { liveHandColor } from '../audio/liveHandColor'
+import { playSamplePreview, playSamplesAccompaniment, useSamplesEngine } from './useSamplesEngine'
+import { PreviewNotes, previewVelocity } from '../audio/previewNotes'
 import { NES } from '../utils/noteEditorState'
 import { editableCopyToBuffer } from '../utils/noteEditorCommands'
 import { useMidiSettings, latencyOffsetSec, midiPrefsReady } from '../store/midiSettings'
 import { useNativeEngine, nativeLivePiano } from '../audio/useNativeEngine'
 import { nativeCall } from '../audio/nativeClient'
-import { isShown } from '../utils/trackShown'
 
 let _jzzReady = false
 let _jzzInitP: Promise<void> | null = null
@@ -42,8 +39,7 @@ function sendExternal(source: 'live' | 'preview' | 'song', bytes: ArrayLike<numb
 
 export function allExternalNotesOff() {
   if (!_externalNotes) return
-  for (const timer of _clickNoteOffs.values()) clearTimeout(timer)
-  _clickNoteOffs.clear()
+  previews.clear()
   _externalNotes.reset()
 }
 
@@ -217,58 +213,14 @@ function destroyPlayer() {
   _warmupPromise = null   // allow re-warm on next edit-mode entry
 }
 
-// ── Live edit-buffer awareness — once the Note Editor holds a REAL unsaved
-// edit (NES.dirty), playback must schedule from that buffer, not the
-// untouched store copy — otherwise a deleted/added/moved note plays back
-// exactly as it was before the edit: gone from the piano roll, still
-// audible, because the store's `midi` is deliberately never mutated by the
-// editor (see noteEditorCommands.ts's midiToEditableCopy) and nothing was
-// re-pointing playback at the live copy.
-//
-// Gated on NES.dirty, NOT merely `NES.editMidi` being non-null — the edit
-// buffer is created the instant edit mode opens, before any edit happens,
-// and re-serializing it (editableCopyToBuffer) is a real round-trip through
-// @tonejs/midi's encoder, not a byte-identical copy of the original file.
-// Routing through it unconditionally broke audio the moment the toolbar
-// opened, with zero edits made — a real regression, not just an unlikely
-// edge case. Only pay that round-trip once there's an actual edit worth
-// protecting. ───────────────────────────────────────────────────────────
-function activeMidiData(): any {
-  return (NES.dirty && NES.editMidi) ? NES.editMidi : useStore.getState().midi
-}
-
 // Rebuild key lighting after a seek or a visibility change.
 function refreshPlaybackLights(startSec = useStore.getState().currentTime) {
   const anchor = performance.now()
-  const { tracks, bpm, originalBpm, detectedKey, hitEffectScope } = useStore.getState()
   const midiData = activeMidiData()
   if (!midiData || !_player) return
-  const hasSolo = tracks.some(track => track.solo)
-  const trackByIndex = new Map(tracks.map(track => [track.index, track]))
-  const transpose = detectedKey?.transpose ?? 0
-  const ratio = originalBpm > 0 && bpm > 0 ? bpm / originalBpm : 1
-  const latency = getOutputLatencySec() * 1000
   clearLightSchedule()
   clearAllKeys()
-
-  const events: { at: number; note: ParsedNote; color: string; homogeneous: boolean; keyboard: boolean }[] = []
-  for (const track of midiData.tracks) {
-    const settings = trackByIndex.get(track.index)
-    if (!settings || !isShown(settings, hasSolo) || (!settings.showOnKeyboard && hitEffectScope !== 'all')) continue
-    const color = settings.color ?? amberHex()
-    const homogeneous = isHomogeneousHandTrack(track.notes)
-    for (const note of track.notes) {
-      if (note.time >= startSec) {
-        events.push({ at: (note.time - startSec) / ratio * 1000 + latency, note, color, homogeneous, keyboard: settings.showOnKeyboard })
-      }
-    }
-  }
-  cancelLightTimeline = scheduleVisualTimeline(events, event => {
-    const color = liveHandColor(event.note, event.color, event.homogeneous)
-    const midi = event.note.midi + transpose
-    if (event.keyboard) lightKey(midi, color, Math.min(Math.max(event.note.duration / ratio * 1000, 40) + 30, 2500), true, event.note.velocity * 127)
-    else pushHitEffect(midi, color, false, undefined, event.note.velocity * 127)
-  }, anchor)
+  cancelLightTimeline = scheduleSong(midiData.tracks, startSec, anchor, getOutputLatencySec).stop
 }
 
 // ── A jump while playing (the loop going back to its start) ─────────────────
@@ -326,7 +278,7 @@ function buildPlayer(startSec: number) {
     destroyPlayer(); clearLightSchedule(); clearAllKeys()
     const { tracks, bpm, originalBpm, detectedKey } = useStore.getState()
     const transpose = detectedKey?.transpose ?? 0
-    const ratio = originalBpm > 0 && bpm > 0 ? bpm / originalBpm : 1
+    const ratio = tempoRatio(bpm, originalBpm)
     // ── Start the real audio clock BEFORE scheduling any light timers ─────────
     // JZZ's player anchors its internal tick clock (_t0) the instant play()/
     // jumpMS() run. Building the SMF (parses the whole file, builds its tempo
@@ -353,6 +305,7 @@ function buildPlayer(startSec: number) {
     player.onEnd = () => {
       if (_player !== player) return
       ;(window as any).__praxianoPlayer = null
+      clearLightSchedule()
       clearAllKeys()
       if (onGmEnd) onGmEnd()
       else useStore.setState({ playbackState: 'stopped', currentTime: useStore.getState().midi?.duration ?? 0, songEndedAt: Date.now() })
@@ -488,8 +441,7 @@ export function liveReset(): void {
 
 function stopAudio() {
   pendingGmKeys.clear()
-  for (const timer of _clickNoteOffs.values()) clearTimeout(timer)
-  _clickNoteOffs.clear()
+  previews.clear()
   destroyPlayer(); clearLightSchedule(); clearAllKeys()
   if (_port && !_externalNotes) {
     try { for (let ch = 0; ch < 16; ch++) _port.send([0xB0 | ch, 123, 0]) } catch {}
@@ -532,7 +484,7 @@ async function warmupEditChannels() {
 }
 
 // ── Pending note-offs for timed click-to-play notes, keyed ch*128+note ──────
-const _clickNoteOffs = new Map<number, ReturnType<typeof setTimeout>>()
+const previews = new PreviewNotes()
 
 // ── Combined hook ─────────────────────────────────────────────────────────────
 export function useAudioEngine() {
@@ -555,53 +507,34 @@ export function useAudioEngine() {
     // instead of relying on this note-duration-based ring.
     const playNote = async (midiNum: number, vel = 90, durMs = 500, channel?: number, visual = true, color?: string, effect = true) => {
       const { audioEngine } = useStore.getState()
+      const velocity = previewVelocity(vel)
       if (audioEngine === 'native') {
-        // channel undefined = the live/preview channel (16), as in Samples
         if (channel === undefined) nativeLivePiano()
-        nativeCall('noteFor', channel ?? 15, midiNum, Math.max(1, Math.round(vel * 127)), durMs / 1000)
-        if (visual) lightKey(midiNum, color ?? amberHex(), durMs + 100, effect)
-        return
-      }
-      if (audioEngine === 'samples') {
-        const fn = (window as any).__praxianoPlayNoteSamples
-        if (fn) { fn(midiNum, vel, durMs, channel, visual, color, effect); return }
-      }
-      // GM: ch 14 is the dedicated preview channel (piano). Track channels have
-      // correct programs after __praxianoWarmupEditChannels runs on edit-mode enter.
-      if (audioEngine === 'external') {
+        nativeCall('noteFor', channel ?? 15, midiNum, velocity, durMs / 1000)
+      } else if (audioEngine === 'samples') {
+        if (!playSamplePreview(midiNum, velocity, durMs, channel)) return
+      } else if (audioEngine === 'external') {
         if (!_externalNotes) return
-        const key = midiNum
-        const pending = _clickNoteOffs.get(key)
-        if (pending) clearTimeout(pending)
-        sendExternal('preview', [0x90, midiNum, Math.max(1, Math.min(127, Math.round(vel * 127)))])
-        _clickNoteOffs.set(key, setTimeout(() => {
-          _clickNoteOffs.delete(key)
-          sendExternal('preview', [0x80, midiNum, 0])
-        }, durMs))
-        if (visual) lightKey(midiNum, color ?? amberHex(), durMs + 100, effect)
-        return
+        previews.play(0, midiNum, durMs,
+          () => sendExternal('preview', [0x90, midiNum, velocity]),
+          () => sendExternal('preview', [0x80, midiNum, 0]))
+      } else {
+        const ch = channel ?? 14
+        try {
+          if (channel !== undefined && _warmupPromise) await _warmupPromise
+          await initJZZ()
+          const port = _port
+          if (!port || useStore.getState().audioEngine !== audioEngine) return
+          if (ch === 14) ensureClickChannel()
+          previews.play(ch, midiNum, durMs,
+            () => port.send([0x90 | ch, midiNum, velocity]),
+            () => { try { port.send([0x80 | ch, midiNum, 0]) } catch {} })
+        } catch (e) {
+          console.error('[Praxiano GM] playNote error:', e)
+          return
+        }
       }
-      const ch = channel ?? 14
-      try {
-        // If a channel warmup is in flight, wait for it before sending note-on
-        // so the program change arrives before the note on the first click.
-        if (channel !== undefined && _warmupPromise) await _warmupPromise
-        await initJZZ()
-        if (!_port) return
-        if (ch === 14) ensureClickChannel()
-        // ── Re-striking a note that's still ringing: release it first and
-        // drop its pending note-off, or the older strike's timer cuts the
-        // new one short (repeat clicks on a chord tile sounded clipped). ──
-        const key = ch * 128 + midiNum
-        const pending = _clickNoteOffs.get(key)
-        if (pending) { clearTimeout(pending); _port.send([0x80 | ch, midiNum, 0]) }
-        _port.send([0x90 | ch, midiNum, Math.round(vel * 127)])
-        _clickNoteOffs.set(key, setTimeout(() => {
-          _clickNoteOffs.delete(key)
-          try { _port.send([0x80 | ch, midiNum, 0]) } catch {}
-        }, durMs))
-        if (visual) lightKey(midiNum, color ?? amberHex(), durMs + 100, effect)
-      } catch (e) { console.error('[Praxiano GM] playNote error:', e) }
+      if (visual) previewKey(midiNum, color, durMs, velocity, effect)
     }
     ;(window as any).__praxianoPlayNote = playNote
 

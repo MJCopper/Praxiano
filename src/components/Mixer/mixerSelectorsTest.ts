@@ -43,7 +43,13 @@ export function runMixerSelectorsTest() {
     assert.equal(row.at(-1), 0)
     assert.equal(frames.size, 0)
     useStore.setState({ currentTime: 1 })
-    assert.equal(frames.size, 2)
+    assert.equal(frames.size, 1, 'track and mixer share a single frame')
+    const extra = Array.from({ length: 64 }, () => subscribeChannelMeter(3, 'mixerOpen', () => {}))
+    stop.push(...extra)
+    assert.equal(frames.size, 1, 'adding strips does not schedule additional frames')
+    tick()
+    assert.equal(row.at(-1), 0.487)
+    assert.equal(mixer.at(-1), 0.487)
   } finally {
     for (const unsubscribe of stop) unsubscribe()
     globalThis.requestAnimationFrame = raf

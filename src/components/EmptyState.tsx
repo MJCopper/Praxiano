@@ -5,10 +5,12 @@ import { FolderOpen } from 'lucide-react'
 import { useMidiFile } from '../hooks/useMidiFile'
 import { useStore } from '../store'
 import { t } from '../utils/i18n'
-import FreePlay from './PianoRoll/FreePlay'
+import type { RefObject } from 'react'
+import { useSurface } from './PianoRoll/sharedSurface'
 import './freePlay.css'
 
-export default function EmptyState({ mobile = false }: { mobile?: boolean }) {
+export default function EmptyState({ mobile = false, marker }: { mobile?: boolean; marker: RefObject<HTMLDivElement | null> }) {
+  const gpu = useSurface(s => !!s.current)
   const [importError, setImportError] = useState('')
   const { openFile, openFileWithError } = useMidiFile()
   const items = useCourse((s) => s.items)
@@ -38,7 +40,7 @@ export default function EmptyState({ mobile = false }: { mobile?: boolean }) {
   const effects = useStore((s) => s.hitEffectsEnabled)
   return (
     <div className="free-play" data-glow={effects}>
-      <FreePlay />
+      <div ref={marker} className="free-play-trails" data-trail-renderer={gpu ? 'webgl2' : 'cached'} aria-hidden="true" />
       <div className="free-play-prompt">
         {mobile && <strong>{t`Free play`}</strong>}
         <button

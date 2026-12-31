@@ -1,26 +1,21 @@
+import { usePianoHands } from '../../piano/usePianoTransport'
 import { useStore } from '../../store'
 import { useListen } from '../../practice/listen'
-import { automaticLeftOn, practisedHand, usePractice, choosePracticeHand } from '../../practice/practiceMode'
+import { choosePracticeHand } from '../../practice/practiceMode'
 import { t } from '../../utils/i18n'
 import { getNoteName } from '../../utils/noteNames'
 import { HandMarks } from './practiceBar'
 import './practiceHands.css'
 
 export function HandChoice({ close }: { close?: () => void }) {
-  const only = usePractice((p) => p.onlyHand)
-  const trial = usePractice((p) => p.trial)
-  const hand = usePractice(() => practisedHand())
-  usePractice((p) => p.guidedHand)
-  useStore((s) => s.practiceAutoLeftHand)
-  useStore((s) => s.tracks)
-  const auto = automaticLeftOn()
+  const { hand, auto, disabled } = usePianoHands()
   return (
     <div className="hand-choice">
       <div role="group" aria-label={t`Hands`}>
         {(['L', 'R', 'B'] as const).map((h) => (
           <button
             key={h}
-            disabled={trial || !!only}
+            disabled={disabled}
             aria-pressed={hand === h}
             onClick={() => {
               choosePracticeHand(h)

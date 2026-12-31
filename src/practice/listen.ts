@@ -1,17 +1,18 @@
+import { pianoClock } from '../piano/pianoClock'
+import { tempoRatio, matchPlayer, takeRunning, performanceChanged, playerLedPractice } from '../piano/mode'
 import { useWaiting } from './waitState'
 export { useWaiting }
 import { recordMatch } from '../utils/frameDiagnostics'
-import { useLiveKeys } from '../store/liveKeys'
 import { acoustic } from './acoustic'
 import { useTrills } from './trills'
-import { pushHitEffect } from '../utils/hitEffectQueue'
+import { matchKeyLight, onPlayedKey } from '../piano/noteLifecycle'
 import { duringPracticeStepMove, isPracticeStepMove } from './stepMotion'
 import { useComputerPiano } from '../store/computerPiano'
 import { foldRange } from '../utils/keyView'
 import { create } from 'zustand'
 import { useStore } from '../store'
 import { useMidiSettings } from '../store/midiSettings'
-import { onPlayedKey, rangeOf } from '../hooks/useMidiInput'
+import { rangeOf } from '../hooks/useMidiInput'
 import { outputLatencySec } from '../audio/engine'
 import { barOf } from '../utils/debugTimestamp'
 import { usePractice, practisedHand } from './practiceMode'
@@ -34,16 +35,13 @@ import { beyondReach, foldToKeyboard, type Reach } from './keyboardReach'
 export const MATCH_WINDOW_SEC = 0.25
 
 // ── The song's clock, between the screen's updates ───────────────────────────
-let anchorTime = 0, anchorPerf = 0, lastTime = 0
-const ratio = () => { const s = useStore.getState(); return s.originalBpm > 0 ? s.bpm / s.originalBpm : 1 }
+let lastObservation = 0
+const ratio = () => { const s = useStore.getState(); return tempoRatio(s.bpm, s.originalBpm) }
 
 /** The place in the song you were hearing at `perf` (performance.now()):
  *  the clock, less the time the sound takes to reach you */
 export function heardSongTime(perf: number = performance.now()): number {
-  const s = useStore.getState()
-  const r = ratio()
-  const clock = s.playbackState === 'playing' ? anchorTime + Math.max(0, perf - anchorPerf) / 1000 * r : s.currentTime
-  return clock - outputLatencySec() * r
+  return pianoClock.heard(useStore.getState(), perf, outputLatencySec())
 }
 
 // ── What you're meant to play right now: your hand(s) of the piano ───────────
@@ -74,7 +72,10 @@ interface ListenState {
 }
 export const useListen = create<ListenState>(() => ({ listening: false, recent: [], reach: null }))
 
-const takingKeys = () => !reviewing() && (useStore.getState().playbackState === 'playing' || useWaiting.getState().holding)
+export function takingKeys() {
+  return takeRunning(usePractice.getState(), useStore.getState().playbackState === 'playing',
+    useWaiting.getState().holding, reviewing())
+}
 
 export function movePracticePlayhead(time: number) {
   const state = useStore.getState()
@@ -83,6 +84,7 @@ export function movePracticePlayhead(time: number) {
 }
 
 let matcher: Matcher | null = null
+let rangeChanged = false
 let lastRange = ''   // the keyboard's reach the listening was built for (see below)
 
 // Someone else following the song (the virtual pianist) hears of every jump
@@ -140,8 +142,9 @@ function fitExpectedNotes(notes: Expected[], range = listeningRange()): Expected
 export function rebuildListening(keepWaiting = false): void {
   const s = useStore.getState()
   if (matcher) emit({ type: 'end', why: usePractice.getState().active ? 'change' : 'leave' })
+  rangeChanged = false
   lastRange = rangeKey()
-  if (!usePractice.getState().active || usePractice.getState().lesson?.step === 'listen' || !s.midi) { matcher = null; useListen.setState({ listening: false, recent: [], reach: null }); return }
+  if (!matchPlayer(usePractice.getState()) || !s.midi) { matcher = null; useListen.setState({ listening: false, recent: [], reach: null }); return }
   win = MATCH_WINDOW_SEC * ratio()
   const range = listeningRange()
   let exp = expectedNotes()
@@ -152,7 +155,7 @@ export function rebuildListening(keepWaiting = false): void {
   const now = s.currentTime
   matcher.skip(e => e.time < now - 1e-6)
   if (range) matcher.skip(e => e.midi < range.low || e.midi > range.high, true)
-  anchorTime = lastTime = now; anchorPerf = performance.now()
+  lastObservation = performance.now()
   useListen.setState({ listening: true, recent: [], reach })
   emit({ type: 'start', at: now })
   jumpTo(now, keepWaiting)
@@ -203,9 +206,7 @@ function matchKey(k:{on:boolean;note:number;vel:number;at:number}) {
     const hit = outcomes[0]
     if (hit?.kind === 'hit') {
       const color = practiceNoteColor(hit.exp)
-      const { midiHeldKeys, midiHeldColors } = useLiveKeys.getState()
-      if (midiHeldKeys.has(k.note)) useLiveKeys.setState({ midiHeldColors: new Map(midiHeldColors).set(k.note, color) })
-      pushHitEffect(k.note, color, true, hit.exp.time, k.vel)
+      matchKeyLight(k.note, color, hit.exp.time, k.vel)
     }
     if (wait.holding) {
       for (const outcome of outcomes) {
@@ -223,15 +224,18 @@ useStore.subscribe((s, prev) => {
   if (s.currentTime !== prev.currentTime || s.playbackState !== prev.playbackState) {
     const t = s.currentTime
     const now = performance.now()
-    const expectedNow = lastTime + (now - anchorPerf) / 1000 * ratio()
+    const before = prev.currentTime
+    const expectedNow = before + (now - lastObservation) / 1000 * ratio()
+    lastObservation = now
     // a jump: a seek, or the loop going round
     const jumped = !isPracticeStepMove() && (s.playbackState === 'playing' && prev.playbackState === 'playing'
-      ? t < lastTime - 0.05 || t > expectedNow + 0.5
-      : t !== lastTime)  // paused or stopped: a user move is a seek
-    const before = lastTime
-    anchorTime = lastTime = t; anchorPerf = now
+      ? t < before - 0.05 || t > expectedNow + 0.5
+      : t !== before)  // paused or stopped: a user move is a seek
+    if (jumped || s.playbackState !== prev.playbackState) pianoClock.sync(s, now)
     if (jumped) jumpTo(t)
-    if (matcher && jumped) {
+    // Review moves the same playhead but must leave the live matcher untouched.
+    const scoring = !reviewing()
+    if (scoring && matcher && jumped) {
       // why the take ends: the song's end, the loop going round, or a jump
       const loopAt = s.loopRegionActive ? (s.loopStart ?? 0) : null
       const why: TakeEnd = s.playbackState === 'stopped' && !!s.midi && t >= s.midi.duration - 0.01 ? 'end'
@@ -242,19 +246,27 @@ useStore.subscribe((s, prev) => {
       matcher.restartAt(t); useListen.setState({ recent: [] })
       emit({ type: 'start', at: t })
     }
-    if (matcher && s.playbackState === 'playing') { const missed = matcher.advance(heardSongTime()); if (missed.length) publish(missed) }
+    if (scoring && matcher && s.playbackState === 'playing') { const missed = matcher.advance(heardSongTime()); if (missed.length) publish(missed) }
   }
   // another tempo (you, or Speed up gradually): the same take goes on, with the
   // window stretched to the new tempo
-  if (s.bpm !== prev.bpm && matcher) { win = MATCH_WINDOW_SEC * ratio(); matcher.setWindow(win) }
+  if ((s.bpm !== prev.bpm || s.originalBpm !== prev.originalBpm) && matcher) { win = MATCH_WINDOW_SEC * ratio(); matcher.setWindow(win) }
+  const deferred = rangeChanged && prev.playbackState === 'playing' && s.playbackState !== 'playing'
+  if (deferred) rangeChanged = false
   const practice = usePractice.getState()
-  if (s.practiceAutoLeftHand !== prev.practiceAutoLeftHand && practice.active &&
-    (practice.way === 'wait' || (practice.way === 'practise' && practice.waitOn))) rebuildListening(true)
-  else if (s.midi !== prev.midi || s.barStarts !== prev.barStarts
+  if (!practice.active) return
+  // A single store update can replace the song, range and input octave together.
+  // Rebuild once. A new score takes precedence over preserving the old cue.
+  if (s.midi !== prev.midi || s.barStarts !== prev.barStarts
     || (s.detectedKey?.transpose ?? 0) !== (prev.detectedKey?.transpose ?? 0)
-    || (s.tracks !== prev.tracks && s.tracks.some((t, i) => t.practiceHand !== prev.tracks[i]?.practiceHand))) {
-    if (usePractice.getState().active) rebuildListening()
-  }
+    || (s.tracks !== prev.tracks && (s.tracks.length !== prev.tracks.length ||
+      s.tracks.some((t, i) => t.practiceHand !== prev.tracks[i]?.practiceHand)))) {
+    rebuildListening()
+  } else if (s.octaveIn !== prev.octaveIn ||
+    (s.practiceAutoLeftHand !== prev.practiceAutoLeftHand && playerLedPractice(practice)) ||
+    ((s.keyboardSize !== prev.keyboardSize || s.keyboardOctave !== prev.keyboardOctave) && rangeKey() !== lastRange)) {
+    rebuildListening(true)
+  } else if (deferred && rangeKey() !== lastRange) rebuildListening()
 })
 
 // suggested fingering worked out again (switched on, another hand size, a finger
@@ -271,7 +283,7 @@ useFingerHints.subscribe(() => {
 })
 
 usePractice.subscribe((p, prev) => {
-  if (p.lesson?.step !== prev.lesson?.step || p.guidedHand !== prev.guidedHand || p.active !== prev.active || p.way !== prev.way || p.hand !== prev.hand || p.onlyHand !== prev.onlyHand || p.waitOn !== prev.waitOn) rebuildListening(p.active && prev.active)
+  if (performanceChanged(p, prev)) rebuildListening(p.active && prev.active)
 })
 
 // The keyboard you play on: plugged in, another one chosen, or its keys measured
@@ -293,7 +305,6 @@ useComputerPiano.subscribe(() => {
 })
 // While the song plays (two keyboards, the other one played) it waits for the
 // next stop, so a run isn't cut short; the song waiting on you counts as stopped.
-let rangeChanged = false
 useMidiSettings.subscribe((s, prev) => {
   if (s.activeDevice === prev.activeDevice && s.devices === prev.devices &&
       s.keyRanges === prev.keyRanges && s.simRanges === prev.simRanges) return
@@ -303,16 +314,5 @@ useMidiSettings.subscribe((s, prev) => {
   if (useStore.getState().playbackState === 'playing') { rangeChanged = true; return }
   rebuildListening(true)
 })
-useStore.subscribe((s, prev) => {
-  if ((s.keyboardSize !== prev.keyboardSize || s.keyboardOctave !== prev.keyboardOctave) &&
-      usePractice.getState().active && rangeKey() !== lastRange) rebuildListening(true)
-  if (rangeChanged && prev.playbackState === 'playing' && s.playbackState !== 'playing') {
-    rangeChanged = false
-    if (usePractice.getState().active && rangeKey() !== lastRange) rebuildListening()
-  }
-})
-useStore.subscribe((s, prev) => { if (s.octaveIn !== prev.octaveIn && usePractice.getState().active) rebuildListening(true) })
-
-
 /** For tests and the Dev Tools: the matcher in use */
 export const currentMatcher = () => matcher

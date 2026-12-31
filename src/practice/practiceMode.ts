@@ -1,6 +1,7 @@
-import { setPracticeHitEffectMode } from '../utils/hitEffectQueue'
+import { practiceControls, tempoRatio, guideAudio, performanceChanged, pianoMode, playerLedPractice } from '../piano/mode'
+import { cancelCountIn } from '../utils/countInRunner'
+import { resetNoteFeedback } from '../piano/noteLifecycle'
 import { openLessonEdit } from './lessonEdit'
-import { create } from 'zustand'
 import { stagedTracks, type Staged } from './lessonArranger'
 import { openLessonArranger } from './arrangerHands'
 import { useStore } from '../store'
@@ -17,52 +18,27 @@ import { meterFromDrums, type MeterFix } from '../utils/meterCheck'
 import { rememberPracticePlace } from './editRoundTrip'
 import { sameSongSwap } from './handsApart'
 
-// ── Practice mode (Praxiano 2.0) ────────────────────────────────────────────────
-// A stripped-down screen for practising the piano part of a song with a USB
-// keyboard: the piano alone, as two tracks, one per hand (the hand you practise
-// silent but shown, the other heard and drawn faded), the band muted and
-// hidden until you bring it in, every control in one narrow top bar. Nothing
-// is edited or saved here; leaving puts every track, size and panel back
-// exactly as it was. Plan: docs/IDEA-practice-mode-build-plan.md (local).
+import { usePractice, type PracticeWay, type PracticeView, type PracticeHand, type GateReason } from './practiceState'
+export { usePractice, type PracticeWay, type PracticeView, type PracticeHand, type GateReason } from './practiceState'
 
-export type PracticeWay = 'practise' | 'wait' | 'perform'
-export type PracticeHand = 'L' | 'B' | 'R'
-export type PracticeView = 'roll' | 'split' | 'score' | 'letters' | 'keyboard' | 'video'
 export const PRACTICE_SIZES: KeyboardSize[] = [61, 73, 88]
 
-interface PracticeUi {
-  lesson: import('./lessonProgress').LessonProgress | null
-  autoAdvance: boolean
-  fadeFingers: boolean
-  expandLoop: boolean
-  tempoRule:import('./tempoRule').TempoRule|null
-  strictRounds:boolean
-  cleanRounds: number
-  retry: 'continue' | 'now' | 'bar'
-  guidedHand: PracticeHand | null
-  active: boolean
-  way: PracticeWay
-  hand: PracticeHand        // Practise only; the other two ways are both hands
-  waitOn: boolean           // Practise only: the song waits for your notes
-  level: 1 | 2 | 3          // Performance only
-  view: PracticeView
-  hearMine: boolean         // hear your own part quietly as a guide (Practise)
-  ramp: boolean             // Practise: speed up gradually
-  onlyHand: 'L' | 'R' | null  // the song's piano is one hand throughout: always that hand
-  songReady: boolean        // a song ready to practise is open (else: pick one from the playlist)
-  notReady: GateReason | null // why the open song can't be practised (shown while picking)
-  // Try it as it is: a song that isn't a lesson yet, played with Praxiano's guess at
-  // the hands: both hands only, no score, nothing kept (trialCard says why)
-  trial: boolean
-  trialCard: boolean        // the card saying what's missing and what to do
+// A queued transport operation or visual belongs to one song and part.
+// Changing either invalidates it without releasing physical keys.
+let revision = 0
+export const performanceRevision = () => revision
+const transitionListeners = new Set<() => void>()
+export function onPerformanceChange(listener: () => void) {
+  transitionListeners.add(listener)
+  return () => { transitionListeners.delete(listener) }
 }
-
-export const usePractice = create<PracticeUi>(() => ({
-  tempoRule:null, lesson: null, autoAdvance: false, fadeFingers: false, expandLoop: false, strictRounds:false, cleanRounds: 2, retry: 'continue', guidedHand: null, active: false, way: 'practise', hand: 'B', waitOn: true, level: 1, view: 'roll', hearMine: true, ramp: false, onlyHand: null,
-  songReady: false, notReady: null, trial: false, trialCard: false,
-}))
+function changePerformance() {
+  revision++
+  resetNoteFeedback()
+  for (const listener of transitionListeners) listener()
+}
 usePractice.subscribe((state, previous) => {
-  if (state.active !== previous.active) setPracticeHitEffectMode(state.active)
+  if (performanceChanged(state, previous)) changePerformance()
 })
 
 // ── Your choices, remembered ─────────────────────────────────────────────────
@@ -98,7 +74,6 @@ export function applySongDefaults(waitOn = useStore.getState().practiceWaitOnEnt
 }
 
 // ── May practice mode open? ──────────────────────────────────────────────────
-export type GateReason = 'off' | 'no-song' | 'editing' | 'no-piano' | 'too-many' | 'messy' | 'prepare' | 'check'
 
 
 /** The open song against the rule: two piano tracks, one per hand */
@@ -175,7 +150,9 @@ export function canEnterPractice(): { ok: true } | { ok: false; reason: GateReas
 }
 
 export function enterPractice(trying = false): boolean {
+  if (usePractice.getState().active) return true
   if (!trying && !canEnterPractice().ok) return false
+  if (useStore.getState().countIn) cancelCountIn()
   const gate = practiceGate()
   const view=usePractice.getState().view
   const s = useStore.getState()
@@ -214,9 +191,10 @@ let songAtStart: unknown = null
 
 export function leavePractice(): void {
   if (!usePractice.getState().active) return
+  if (useStore.getState().countIn) cancelCountIn()
   const s = useStore.getState()
   if (s.playbackState === 'playing') useStore.setState({ playbackState: 'paused' })
-  if (s.practiceActive) s.setPracticeTracks(false)
+  if (s.practiceMix) s.setPracticeTracks(false)
   usePractice.setState({ lesson: null, guidedHand: null, active: false, onlyHand: null, songReady: false, notReady: null, trial: false, trialCard: false })
   trialPath = null
   versionSwitch = null; carriedSpeed = null
@@ -241,7 +219,7 @@ export function automaticLeftAvailable(tracks = useStore.getState().tracks): boo
 
 export function automaticLeftOn(): boolean {
   const p = usePractice.getState()
-  return p.active && (p.way === 'wait' || (p.way === 'practise' && p.waitOn))
+  return pianoMode(true, p).accompaniment
     && (p.guidedHand === null ? useStore.getState().practiceAutoLeftHand : p.guidedHand === 'R') && automaticLeftAvailable()
 }
 
@@ -271,7 +249,7 @@ export function practisedHand(): PracticeHand {
 export function applySound(): void {
   const p = usePractice.getState()
   if (!p.active) return
-  useStore.getState().setPracticeSound(practisedHand(), p.way === 'practise' && p.hearMine && !p.waitOn)
+  useStore.getState().setPracticeSound(practisedHand(), guideAudio(p))
 }
 
 /** Fix hands: nothing is edited in practice mode, so leave it and open the
@@ -427,7 +405,7 @@ useStore.subscribe((s, prev) => {
   // a song opened to try in practice mode (Library right-click, File info)
   const wanted = trialPath && songPath() === trialPath
   if (wanted) trialPath = null
-  if (!usePractice.getState().active) { if (wanted) tryInPractice(); return }
+  if (!usePractice.getState().active) { changePerformance(); if (wanted) tryInPractice(); return }
   const gate = practiceGate()
   // Hands apart or Octave in moved or put back the notes (handsApart.ts): the same song,
   // its tracks untouched, so the session goes on as it was
@@ -435,6 +413,7 @@ useStore.subscribe((s, prev) => {
     if (songAtStart === prev.midi) songAtStart = s.midi
     return
   }
+  changePerformance()
   // The song's other version (Version switch, songVersions.ts): the same piece,
   // so how you practise it stays: hand, Wait, the way, the view, Speed up and
   // the speed you were at. Only the tracks are the new file's.
@@ -452,7 +431,7 @@ useStore.subscribe((s, prev) => {
     } else {
       // not ready to practise: says why; the speed waits for the way back
       carriedSpeed = v.speed
-      if (useStore.getState().practiceActive) useStore.getState().setPracticeTracks(false)
+      if (useStore.getState().practiceMix) useStore.getState().setPracticeTracks(false)
       usePractice.setState({ lesson: null, guidedHand: null, songReady: false, onlyHand: null, notReady: gate.reason === 'no-song' ? null : gate.reason, trial: false, trialCard: false })
     }
     return
@@ -470,7 +449,7 @@ useStore.subscribe((s, prev) => {
     else applySongDefaults(current.waitOn, current.way === 'practise' && current.waitOn)
     applySound()
   } else {
-    if (useStore.getState().practiceActive) useStore.getState().setPracticeTracks(false)
+    if (useStore.getState().practiceMix) useStore.getState().setPracticeTracks(false)
     usePractice.setState({ lesson: null, guidedHand: null, songReady: false, onlyHand: null, notReady: gate.reason === 'no-song' ? null : gate.reason, trial: false, trialCard: false })
     if (leavingLesson) usePractice.setState({ way: s.practiceWaitOnEntry ? 'practise' : choices.way, waitOn: s.practiceWaitOnEntry, ramp: false })
     if (wanted) startTrial()
@@ -481,20 +460,15 @@ useStore.subscribe((s, prev) => {
 // no beat to keep). Performance: level 1 anything; level 2 no metronome and at
 // most 20 % slower; level 3 the song's own tempo, nothing else.
 export function tempoLimits(): { min: number; max: number } {
-  const p = usePractice.getState()
-  if (p.way === 'wait') return { min: 100, max: 100 }
-  if (p.way === 'perform' && p.level === 3) return { min: 100, max: 100 }
-  if (p.way === 'perform' && p.level === 2) return { min: 80, max: 100 }
-  return { min: 25, max: 200 }
+  return practiceControls(usePractice.getState()).limits
 }
 export function metronomeAllowed(): boolean {
-  const p = usePractice.getState()
-  return p.way === 'practise' || (p.way === 'perform' && p.level === 1)
+  return practiceControls(usePractice.getState()).metronome
 }
 /** The song's speed in percent of its own tempo */
 export function speedPercent(): number {
   const s = useStore.getState()
-  return s.originalBpm > 0 ? Math.round((s.bpm / s.originalBpm) * 100) : 100
+  return Math.round(tempoRatio(s.bpm, s.originalBpm) * 100)
 }
 export function setSpeedPercent(pct: number): void {
   const s = useStore.getState()
@@ -520,7 +494,7 @@ useStore.subscribe((s, prev) => {
   if (s.practicePlaybar !== prev.practicePlaybar) applyPlaybar()
   if (s.practiceAutoLeftHand !== prev.practiceAutoLeftHand) {
     const p = usePractice.getState()
-    if (p.active && (p.way === 'wait' || (p.way === 'practise' && p.waitOn))) applySound()
+    if (playerLedPractice(p)) { changePerformance(); applySound() }
   }
 })
 

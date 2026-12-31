@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { metronomeContext, scheduleMetronomeClick } from '../../hooks/useMetronome'
-import { onPlayedKey } from '../../hooks/useMidiInput'
+import { onPlayedKey } from '../../piano/noteLifecycle'
 import { t } from '../../utils/i18n'
 
 function median(values: number[]) {

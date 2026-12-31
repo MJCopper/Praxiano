@@ -133,12 +133,21 @@ export class StrikeLight {
     }
   }
 
+  private painted = false
+
+  consumePaint() {
+    const changed = this.painted
+    this.painted = false
+    return changed
+  }
+
   private paint(alpha?: Uint8Array) {
     if (!this.haze || !this.veil) return
     const { ctx, pixels } = this.haze
     if (alpha) for (let i = 0; i < alpha.length; i++) pixels.data[i * 4 + 3] = alpha[i]
     ctx.putImageData(pixels, 0, 0)
     this.veil.texture.source.update()
+    this.painted = true
   }
 
   hide() {

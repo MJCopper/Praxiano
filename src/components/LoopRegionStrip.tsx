@@ -125,7 +125,7 @@ interface DragState {
 export default function LoopRegionStrip() {
   const canvasRef    = useRef<HTMLCanvasElement>(null)
   const storeRef     = useRef(useStore.getState())
-  const densityRef   = useRef<number[]>([])
+  const requestDraw = useRef<(() => void) | null>(null)
   const dragRef      = useRef<DragState | null>(null)
   const previewRef   = useRef<{ start: number; end: number } | null>(null)
   const iconBtnRef   = useRef<HTMLButtonElement>(null)
@@ -136,42 +136,22 @@ export default function LoopRegionStrip() {
   const [toBar, setToBar]         = useState(4)
   const { off, dragProps } = useDragAnywhere('loop-bars')
 
-  // ── Keep storeRef current ──────────────────────────────────────────────────
-  useEffect(() => useStore.subscribe(s => { storeRef.current = s }), [])
-
-  // ── Recompute density positions whenever midi changes ─────────────────────
-  // Also runs immediately on mount so ticks are populated after a re-toggle
-  // (component unmounts when loopRegionEnabled is off; subscribe alone won't
-  // fire on remount because midi itself hasn't changed).
+  // Keep note density independent of the playhead and drag preview.
   useEffect(() => {
-    const computeDensity = (s: ReturnType<typeof useStore.getState>) => {
-      if (!s.midi) { densityRef.current = []; return }
-      const positions: number[] = []
-      for (const t of s.midi.tracks) {
-        for (const n of t.notes) {
-          if (s.midi.duration > 0) positions.push(n.time / s.midi.duration)
-        }
-      }
-      densityRef.current = positions
-    }
-    computeDensity(useStore.getState())
-    return useStore.subscribe(computeDensity)
-  }, [])
-
-  // ── rAF draw loop ──────────────────────────────────────────────────────────
-  useEffect(() => {
-    let animId: number
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    let animId: number | null = null
+    let width = canvas.offsetWidth
+    let density: Path2D | undefined
     resolveLoopStripColorsFromCSS()
 
     const draw = () => {
-      const canvas = canvasRef.current
-      if (!canvas) { animId = requestAnimationFrame(draw); return }
-      const ctx = canvas.getContext('2d')
-      if (!ctx) { animId = requestAnimationFrame(draw); return }
-
-      const W = canvas.offsetWidth
+      animId = null
+      const W = width
       const H = STRIP_H
-      if (W === 0) { animId = requestAnimationFrame(draw); return }
+      if (!W) return
 
       // ── Resize canvas to physical pixels (DPR) ────────────────────────────
       const dpr   = window.devicePixelRatio || 1
@@ -183,7 +163,7 @@ export default function LoopRegionStrip() {
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
-      const { midi, currentTime, loopStart, loopEnd, barStarts } = storeRef.current
+      const { midi, currentTime, loopStart, loopEnd } = storeRef.current
       const duration = midi?.duration ?? 0
 
       const preview      = previewRef.current
@@ -195,22 +175,26 @@ export default function LoopRegionStrip() {
       ctx.fillRect(0, 0, W, H)
 
       // ── Note density ticks ────────────────────────────────────────────────
-      if (duration > 0 && densityRef.current.length > 0) {
-        const BUCKET_PX = 2
-        const numBuckets = Math.max(1, Math.ceil(W / BUCKET_PX))
-        const counts = new Array(numBuckets).fill(0)
-        for (const pos of densityRef.current) {
-          const bi = Math.floor(pos * numBuckets)
-          if (bi >= 0 && bi < numBuckets) counts[bi]++
+      if (midi && duration > 0) {
+        if (!density) {
+          const bucketWidth = 2
+          const counts = new Uint32Array(Math.ceil(W / bucketWidth))
+          let peak = 1
+          for (const track of midi.tracks) {
+            for (const note of track.notes) {
+              const i = Math.floor(note.time / duration * counts.length)
+              if (i >= 0 && i < counts.length) peak = Math.max(peak, ++counts[i])
+            }
+          }
+          density = new Path2D()
+          for (let i = 0; i < counts.length; i++) {
+            if (!counts[i]) continue
+            const height = 4 + counts[i] / peak * 8
+            density.rect(i * bucketWidth, (H - height) / 2, bucketWidth - 1, height)
+          }
         }
-        const maxCount = Math.max(1, ...counts)
         ctx.fillStyle = DENSITY_TICK_COLOR
-        for (let i = 0; i < numBuckets; i++) {
-          if (counts[i] === 0) continue
-          const norm  = counts[i] / maxCount
-          const tickH = 4 + norm * 8
-          ctx.fillRect(i * BUCKET_PX, (H - tickH) / 2, BUCKET_PX - 1, tickH)
-        }
+        ctx.fill(density)
       }
 
       // ── Loop selection region ─────────────────────────────────────────────
@@ -251,12 +235,36 @@ export default function LoopRegionStrip() {
         ctx.closePath()
         ctx.fill()
       }
-
-      animId = requestAnimationFrame(draw)
     }
 
-    animId = requestAnimationFrame(draw)
-    return () => cancelAnimationFrame(animId)
+    const schedule = () => {
+      if (animId === null) animId = requestAnimationFrame(draw)
+    }
+    requestDraw.current = schedule
+    storeRef.current = useStore.getState()
+    const unsubscribe = useStore.subscribe((next, prev) => {
+      storeRef.current = next
+      if (next.midi !== prev.midi) density = undefined
+      if (next.appTheme !== prev.appTheme) resolveLoopStripColorsFromCSS()
+      if (next.midi !== prev.midi || next.appTheme !== prev.appTheme ||
+          next.currentTime !== prev.currentTime || next.loopStart !== prev.loopStart ||
+          next.loopEnd !== prev.loopEnd) schedule()
+    })
+    const observer = new ResizeObserver(() => {
+      width = canvas.offsetWidth
+      density = undefined
+      schedule()
+    })
+    observer.observe(canvas)
+    window.addEventListener('resize', schedule)
+    schedule()
+    return () => {
+      requestDraw.current = null
+      unsubscribe()
+      observer.disconnect()
+      window.removeEventListener('resize', schedule)
+      if (animId !== null) cancelAnimationFrame(animId)
+    }
   }, [])
 
   // ── Global mouse move / up (defined once in useEffect, access refs only) ──
@@ -278,6 +286,7 @@ export default function LoopRegionStrip() {
 
       if (!drag.startedDragging && Math.abs(x - drag.anchorX) > 3) drag.startedDragging = true
       if (!drag.startedDragging) return
+      requestDraw.current?.()
 
       const duration = storeRef.current.midi?.duration ?? 0
       if (duration === 0) return
@@ -300,6 +309,7 @@ export default function LoopRegionStrip() {
     const onUp = (e: MouseEvent) => {
       const drag = dragRef.current
       dragRef.current = null
+      if (drag) requestDraw.current?.()
       if (!drag) return
 
       const { midi, barStarts, loopStart, loopEnd } = storeRef.current
@@ -483,6 +493,7 @@ on the waterfall above for precise timing.`}
       >
       <canvas
         ref={canvasRef}
+        aria-label={t`Loop region`}
         className="app-no-drag"
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMoveCanvas}

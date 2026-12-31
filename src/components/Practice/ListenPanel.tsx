@@ -1,8 +1,8 @@
+import { usePracticing } from '../../piano/usePianoTransport'
 import { useMemo } from 'react'
 import { currentMatcher, useListen } from '../../practice/listen'
 import { UNDER_HEADER } from './practiceBar'
 import { useDevPractice } from '../../practice/devPlay'
-import { usePractice } from '../../practice/practiceMode'
 import type { Outcome } from '../../practice/matcher'
 import { useStore } from '../../store'
 
@@ -26,7 +26,7 @@ function line(o: Outcome, r: number): { text: string; color: string } {
 
 export default function ListenPanel() {
   const show = useDevPractice(s => s.listenPanel)
-  const active = usePractice(s => s.active)
+  const active = usePracticing()
   return show && active ? <ListeningDetails /> : null
 }
 

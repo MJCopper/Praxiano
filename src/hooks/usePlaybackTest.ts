@@ -1,3 +1,5 @@
+import { PianoEngine } from '../piano/PianoEngine'
+import { activeExports } from '../audio/exportState'
 import assert from 'node:assert/strict'
 import { finishPlayback, usePlayback } from './usePlayback'
 import { useStore } from '../store'
@@ -13,6 +15,36 @@ export async function runPlaybackTest(): Promise<number> {
   const settle = () => new Promise<void>(resolve => setTimeout(resolve, 35))
   try {
     useStore.setState({ midi, currentTime: 5, playbackState: 'playing' })
+    PianoEngine.startPlayback()
+    assert.equal(state().playbackState, 'playing', 'repeated start does not toggle playback')
+    controls.nudgePlayback(1)
+    PianoEngine.pausePlayback()
+    await settle()
+    assert.equal(state().playbackState, 'paused', 'background pause cancels a queued restart')
+    useStore.setState({ playbackState: 'playing' })
+    controls.nudgePlayback(1)
+    activeExports.setState(1)
+    try {
+      await settle()
+      assert.equal(state().playbackState, 'paused', 'pending seek cannot play through an export')
+    } finally { activeExports.setState(0) }
+    useStore.setState({ currentTime: 5, playbackState: 'playing' })
+    controls.toggleLoop()
+    assert.equal(state().loopRegionActive, true)
+    assert.equal(state().currentTime, 5, 'whole-song loop preserves the playhead')
+    controls.toggleLoop()
+    state().setLoopRegion(2, 7)
+    controls.toggleLoop()
+    assert.equal(state().currentTime, 2)
+    controls.restart()
+    await settle()
+    assert.equal(state().playbackState, 'playing')
+    state().clearLoopRegion()
+    controls.pause()
+    controls.restart()
+    assert.equal(state().currentTime, 0)
+    assert.equal(state().playbackState, 'paused')
+    useStore.setState({ currentTime: 5, playbackState: 'playing' })
     controls.nudgePlayback(2)
     controls.nudgePlayback(2)
     controls.nudgePlayback(-0.03)

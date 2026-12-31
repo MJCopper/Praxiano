@@ -1,29 +1,25 @@
+import { useShallow } from 'zustand/react/shallow'
+import { waitSelected } from '../../piano/mode'
+import { PracticeToggles } from '../Workspace/PracticeToggles'
 import { Piano, Spotlight } from 'lucide-react'
-import {
-  automaticLeftAvailable,
-  automaticLeftOn,
-  toggleAutoLeft,
-  usePractice,
-} from '../../practice/practiceMode'
+import { usePractice } from '../../practice/practiceMode'
 import { levelName, levelMood, levelTip } from '../../practice/levelNames'
 import { RAMP_ROUNDS, RAMP_START, RAMP_STEP } from '../../practice/take'
-import { useStore } from '../../store'
 import { t } from '../../utils/i18n'
 import './practiceModes.css'
 
 export function PracticeModes({ close }: { close?: () => void }) {
-  const p = usePractice()
-  const available = useStore((s) => automaticLeftAvailable(s.tracks))
-  useStore((s) => s.practiceAutoLeftHand)
+  const p = usePractice(useShallow(({ way, level, waitOn, trial, ramp, lesson, tempoRule }) =>
+    ({ way, level, waitOn, trial, ramp, rule: lesson?.step === 'ramp' ? lesson.tempoRule : tempoRule })))
   const performing = p.way === 'perform'
-  const waiting = p.way === 'wait' || (p.way === 'practise' && p.waitOn)
-  const rule = p.lesson?.step === 'ramp' ? p.lesson.tempoRule : p.tempoRule
+  const waiting = waitSelected(p)
+  const rule = p.rule
   const rules = {
     1: t`25–200% tempo · optional metronome`,
     2: t`80–100% tempo · no metronome`,
     3: t`Original tempo · no metronome`,
   }
-  function manual(patch: Partial<typeof p>) {
+  function manual(patch: Partial<Pick<typeof p, 'way' | 'level' | 'ramp' | 'waitOn'>>) {
     usePractice.setState({ way: 'practise', lesson: null, guidedHand: null, ...patch })
   }
   return (
@@ -71,12 +67,7 @@ export function PracticeModes({ close }: { close?: () => void }) {
       ) : (
         <>
           <div className="mode-buttons" role="group" aria-label={t`Practice mode`}>
-            <button aria-pressed={waiting} onClick={() => manual({ waitOn: !waiting })}>{t`Wait`}</button>
-            <button
-              disabled={!available}
-              aria-pressed={automaticLeftOn()}
-              onClick={toggleAutoLeft}
-            >{t`Auto left`}</button>
+            <PracticeToggles placement="menu" />
             <button
               aria-pressed={p.ramp}
               disabled={p.trial}

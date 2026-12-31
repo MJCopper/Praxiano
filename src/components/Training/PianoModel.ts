@@ -1,5 +1,8 @@
 import {
   BoxGeometry,
+  Color,
+  InstancedMesh,
+  Object3D,
   CylinderGeometry,
   DirectionalLight,
   HemisphereLight,
@@ -13,7 +16,7 @@ import {
 } from 'three'
 import { suggestFingering } from '../../practice/suggestFingering'
 import type { ParsedNote } from '../../types'
-import { isBlackKey } from '../../utils/midiParser'
+import { isBlackKey } from '../../utils/keyLayout'
 
 type Key = { pitch: number; x: number; width: number }
 type Target = { pitch: number; finger: number; start: number; end: number }
@@ -48,17 +51,30 @@ export function pianoModel(
   const ball = new SphereGeometry(1, 14, 10)
   const bone = new CylinderGeometry(0.85, 1, 1, 10)
   const paint = (color: string) => new MeshStandardMaterial({ color, roughness: 0.48 })
-  const white = paint(cartoon ? '#fff3ab' : '#f3f1ee'),
-    black = paint(cartoon ? '#492874' : '#181928'),
-    orange = paint('#ff902c')
-  const keyMeshes = keys.map((k) => {
+  // One opaque draw for the whole keyboard. Each key has only two poses.
+  const white = new Color(cartoon ? '#fff3ab' : '#f3f1ee')
+  const black = new Color(cartoon ? '#492874' : '#181928')
+  const orange = new Color('#ff902c')
+  const keyboard = new InstancedMesh(box, paint('#ffffff'), keys.length)
+  keyboard.frustumCulled = false
+  scene.add(keyboard)
+  const pose = new Object3D()
+  const poses = keys.map((k, i) => {
     const dark = isBlackKey(k.pitch)
-    const mesh = new Mesh(box, dark ? black : white)
     const len = depth * (dark ? 0.59 : 1)
-    mesh.scale.set(k.width * 0.96, dark ? 0.014 : 0.018, len)
-    mesh.position.set(k.x + k.width / 2 - 0.5, dark ? 0.008 : -0.009, len / 2)
-    scene.add(mesh)
-    return { mesh, dark, k, len }
+    const x = k.x + k.width / 2 - 0.5
+    const color = dark ? black : white
+    pose.scale.set(k.width * 0.96, dark ? 0.014 : 0.018, len)
+    pose.position.set(x, dark ? 0.008 : -0.009, len / 2)
+    pose.rotation.x = 0
+    pose.updateMatrix()
+    const up = pose.matrix.clone()
+    keyboard.setMatrixAt(i, up)
+    keyboard.setColorAt(i, color)
+    pose.position.y -= 0.003
+    pose.rotation.x = 0.006 / len
+    pose.updateMatrix()
+    return { pitch: k.pitch, x, color, up, pressed: pose.matrix.clone(), down: false }
   })
   // Transparent peripheral scenery leaves the falling notes legible.
   const scenery: Mesh[] = []
@@ -120,16 +136,20 @@ export function pianoModel(
         const held = new Set<Target>()
         const direction = i ? 1 : -1
         const unit = keys.find((k) => !isBlackKey(k.pitch))!.width
-        const x = (p: number) => keyMeshes[p - keys[0].pitch].mesh.position.x
+        const x = (p: number) => poses[p - keys[0].pitch].x
+        const active = new Map<number, Target>()
+        const root = new Vector3(), rest = new Vector3(), contact = new Vector3(), delta = new Vector3()
+        const lengths = [0.83, 0.64, 0.58, 0.64, 0.74]
+        const fingerMeshes = fingers.flatMap(f => Object.values(f))
         function segment(mesh: Mesh, a: Vector3, b: Vector3, r: number) {
-          const v = b.clone().sub(a)
+          const v = delta.subVectors(b, a)
           mesh.scale.set(r, v.length(), r)
           mesh.quaternion.setFromUnitVectors(axis, v.normalize())
           mesh.position.lerpVectors(a, b, 0.5)
         }
         return (time: number, dt: number) => {
           while (cursor < targets.length && targets[cursor].start <= time + 0.18) held.add(targets[cursor++])
-          const active = new Map<number, Target>()
+          active.clear()
           for (const n of held) {
             if (n.end + 0.18 < time) {
               held.delete(n)
@@ -138,8 +158,10 @@ export function pianoModel(
             const prior = active.get(n.finger)
             if (!prior || prior.end < time || n.start <= time) active.set(n.finger, n)
           }
-          palm.visible = !!active.size
-          for (const f of fingers) for (const mesh of Object.values(f)) mesh.visible = palm.visible
+          if (palm.visible !== !!active.size) {
+            palm.visible = !!active.size
+            for (const mesh of fingerMeshes) mesh.visible = palm.visible
+          }
           if (!active.size) {
             shown = false
             return
@@ -153,12 +175,12 @@ export function pianoModel(
           fingers.forEach(({ tip, joint, base, end }, j) => {
             const target = active.get(j + 1)
             const offset = (j - 2) * unit * direction
-            const root = new Vector3(center + offset * 0.74, 0.036, depth * (j === 0 ? 1.04 : 0.95))
-            const rest = new Vector3(center + offset, 0.032, depth * [0.83, 0.64, 0.58, 0.64, 0.74][j])
+            root.set(center + offset * 0.74, 0.036, depth * (j === 0 ? 1.04 : 0.95))
+            rest.set(center + offset, 0.032, depth * lengths[j])
             if (target) {
               const dark = isBlackKey(target.pitch)
               const press = smooth((time - target.start + 0.16) / 0.16) * smooth((target.end + 0.16 - time) / 0.16)
-              rest.lerp(new Vector3(x(target.pitch), dark ? 0.016 : 0.002, depth * (dark ? 0.51 : 0.76)), press)
+              rest.lerp(contact.set(x(target.pitch), dark ? 0.016 : 0.002, depth * (dark ? 0.51 : 0.76)), press)
             }
             tip.position.copy(rest)
             tip.scale.setScalar(cartoon ? 0.008 : 0.0056)
@@ -173,20 +195,34 @@ export function pianoModel(
         }
       })
     : []
-  let last = 0
+  let last = 0, lastPan = NaN, lastZoom = NaN
   return {
     draw(ctx: CanvasRenderingContext2D, time: number, pan: number, zoom: number, active: Set<number>) {
       if (renderer.getContext().isContextLost()) throw Error('WebGL context lost')
-      camera.left = -0.5 / zoom
-      camera.right = 0.5 / zoom
-      camera.position.set(pan, Math.cos(angle), Math.sin(angle))
-      camera.lookAt(pan, 0, 0)
-      camera.updateProjectionMatrix()
-      for (const { mesh, dark, k, len } of keyMeshes) {
-        const down = active.has(k.pitch)
-        mesh.material = down ? orange : dark ? black : white
-        mesh.rotation.x = down ? 0.006 / len : 0
-        mesh.position.y = (dark ? 0.008 : -0.009) - (down ? 0.003 : 0)
+      if (zoom !== lastZoom) {
+        camera.left = -0.5 / zoom
+        camera.right = 0.5 / zoom
+        camera.updateProjectionMatrix()
+        lastZoom = zoom
+      }
+      if (pan !== lastPan) {
+        camera.position.set(pan, Math.cos(angle), Math.sin(angle))
+        camera.lookAt(pan, 0, 0)
+        lastPan = pan
+      }
+      let changed = false
+      for (let i = 0; i < poses.length; i++) {
+        const key = poses[i]
+        const down = active.has(key.pitch)
+        if (down === key.down) continue
+        key.down = down
+        keyboard.setMatrixAt(i, down ? key.pressed : key.up)
+        keyboard.setColorAt(i, down ? orange : key.color)
+        changed = true
+      }
+      if (changed) {
+        keyboard.instanceMatrix.needsUpdate = true
+        keyboard.instanceColor!.needsUpdate = true
       }
       if (venue) {
         light.intensity = 2.15 + Math.min(1.2, active.size * 0.22)
@@ -202,7 +238,8 @@ export function pianoModel(
       ctx.drawImage(renderer.domElement, 0, 0)
     },
     dispose() {
-      const materials = new Set<MeshStandardMaterial>([white, black, orange])
+      keyboard.dispose()
+      const materials = new Set<MeshStandardMaterial>()
       scene.traverse((child) => {
         if (child instanceof Mesh) materials.add(child.material)
       })

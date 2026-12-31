@@ -1,4 +1,4 @@
-import { usePractice } from '../../practice/practiceMode'
+import { usePracticing } from '../../piano/usePianoTransport'
 import { useWaiting } from '../../practice/listen'
 import { useEffect, useState } from 'react'
 import { useStore } from '../../store'
@@ -15,7 +15,7 @@ function Readout() {
     const id = window.setInterval(() => { if (!document.hidden) set(meterStats()) }, 500)
     return () => window.clearInterval(id)
   }, [])
-  const practice = usePractice(s => s.active)
+  const practice = usePracticing()
   const waiting = useWaiting(s => s.holding)
   const a = stats.attack
   const r = stats.release

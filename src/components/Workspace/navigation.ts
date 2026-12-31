@@ -1,65 +1,25 @@
-import { pause } from '../../hooks/usePlayback'
+import { PianoEngine } from '../../piano/PianoEngine'
 import { useCourse, type Page } from '../../store/curriculum'
 import { closeTraining, useTraining } from '../../practice/training'
-import {
-  leavePractice,
-  enterPractice,
-  usePractice,
-  tryInPractice,
-  speedPercent,
-  setSpeedPercent,
-} from '../../practice/practiceMode'
 import { useStore } from '../../store'
-import { cancelCountIn } from '../../utils/countInRunner'
 
 export type Destination = Page | 'player' | 'play' | 'practise'
 type Location = { page: Page; selected: string; tool: string; activeBar: number }
 const trail: Location[] = []
-// A session visit holds only lightweight practice state, never a MIDI buffer.
-// Opening another file or explicitly starting a new activity invalidates it.
-function snapshot() {
-  const p = usePractice.getState()
-  const s = useStore.getState()
-  if (!p.active || !p.songReady || !s.midi) return
-  const { lesson, way, hand, guidedHand, view, waitOn, level, hearMine, ramp, autoAdvance } = p
-  const { currentTime, loopRegionEnabled, loopRegionActive, loopStart, loopEnd } = s
-  return {
-    path: s.midi._filePath,
-    key: s.songKey,
-    speed: speedPercent(),
-    trial: p.trial,
-    practice: { lesson, way, hand, guidedHand, view, waitOn, level, hearMine, ramp, autoAdvance },
-    player: { currentTime, loopRegionEnabled, loopRegionActive, loopStart, loopEnd },
-  }
-}
-let suspended: ReturnType<typeof snapshot>
+let suspended: ReturnType<typeof PianoEngine.suspend>
 export function showPlayer(restore = true) {
   const saved = suspended
   suspended = undefined
   trail.length = 0
   const open = useTraining.getState().open
   closeTraining()
-  const s = useStore.getState()
-  if (
-    !open ||
-    !restore ||
-    !saved ||
-    !s.midi ||
-    s.midi._filePath !== saved.path ||
-    s.songKey !== saved.key ||
-    usePractice.getState().active
-  )
-    return
-  if (!tryInPractice() || usePractice.getState().trial !== saved.trial) return
-  usePractice.setState(saved.practice)
-  setSpeedPercent(saved.speed)
-  useStore.setState(saved.player)
+  if (open && restore && saved) PianoEngine.restore(saved)
 }
 
 export function visit(page: Destination, tool = '', root = false) {
   if (page === 'play') {
     showPlayer(false)
-    if (usePractice.getState().active) leavePractice()
+    PianoEngine.playMode()
     return
   }
   if (page === 'practise') {
@@ -67,11 +27,7 @@ export function visit(page: Destination, tool = '', root = false) {
     if (!s.practiceModeEnabled) return s.openSettingsWindow('practice')
     if (s.noteEditorActive) return
     showPlayer()
-    if (usePractice.getState().active) return
-    if (s.countIn) cancelCountIn()
-    // A song can become a trial. With no song or queue, show the picker and Library link.
-    if (s.midi) tryInPractice()
-    else enterPractice(true)
+    PianoEngine.practice()
     return
   }
   if (page === 'player') {
@@ -92,10 +48,7 @@ export function visit(page: Destination, tool = '', root = false) {
   }
   if (fresh) {
     const s = useStore.getState()
-    if (s.countIn) cancelCountIn()
-    if (s.playbackState === 'playing' || usePractice.getState().active) pause()
-    suspended = snapshot()
-    if (usePractice.getState().active) leavePractice()
+    suspended = PianoEngine.suspend()
     s.setChordExplorerOpen(false)
     s.setScaleExplorerOpen(false)
     s.setSettingsPanelOpen(false)

@@ -1,6 +1,6 @@
 import { syncAfterWrite } from '../../sync/changes'
 import { useEffect, useState, useRef } from 'react'
-import { onPlayedKey } from '../../hooks/useMidiInput'
+import { onPlayedKey } from '../../piano/noteLifecycle'
 import { playPracticeAccompaniment } from '../../hooks/useAudioEngine'
 import { getNoteName } from '../../utils/noteNames'
 import { t } from '../../utils/i18n'
