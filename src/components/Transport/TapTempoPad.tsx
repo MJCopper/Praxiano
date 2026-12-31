@@ -166,7 +166,10 @@ export function TapTempoPad() {
           {...dragProps}
           className="app-no-drag praxiano-modal-glow"
           style={{
-            position: 'fixed', top: panelPos.y + off.y, left: panelPos.x + off.x, transform: 'translateX(-50%)',
+            position: 'fixed', top: Math.max(8, Math.min(window.innerHeight - 320, panelPos.y + off.y)),
+            left: Math.max(Math.min(200, window.innerWidth / 2), Math.min(window.innerWidth - Math.min(200, window.innerWidth / 2), panelPos.x + off.x)),
+            transform: 'translateX(-50%)', maxWidth: 'calc(100vw - 16px)', maxHeight: 'calc(100dvh - 16px)',
+            overflow: 'auto', boxSizing: 'border-box',
             background: 'var(--bg-tooltip)', border: '1px solid var(--accent-amber-strong)', borderRadius: 'var(--radius-md)',
             padding: '10px 24px', zIndex: 9400, display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center',
             whiteSpace: 'nowrap', fontSize: 'var(--text-xs)', color: 'var(--text-default)', cursor: 'grab',
@@ -264,7 +267,7 @@ export function TapTempoPad() {
             </>
           )}
         </div>,
-        document.body,
+        padWrapRef.current?.closest('dialog') ?? document.body,
       )}
 
       {menu && (

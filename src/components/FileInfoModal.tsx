@@ -298,7 +298,7 @@ export default function FileInfoModal({ filePath, fileName, onClose, onRenamed, 
       node: (
         <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
           <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-            title={version.original ?? undefined}>
+            data-hint={version.original ?? undefined}>
             {version.kind === 'easier' ? t`Simple piano` : version.kind === 'tune' ? t`Melody on top` : t`Your version`}
             {version.from ? (version.kind === 'yours' ? t`, of ${version.from}` : t`, arranged from ${version.from}`) : ''}
             {!version.original ? t` (the original isn't where it was)` : ''}

@@ -69,7 +69,7 @@ export function StudioSong() {
   return (
     <div className="ws-studio-song">
       <div>
-        <strong title={name}>{name || t`Choose a song`}</strong>
+        <strong data-hint={name}>{name || t`Choose a song`}</strong>
         {midi && (
           <small>
             {formatTime(midi.duration)} · {t`Tracks · ${midi.tracks.length}`}
@@ -100,7 +100,7 @@ export function ToolHeading({ tool }: { tool: string }) {
       <Icon size={20} />
       {label}
       {song && (tool === 'arrange' || tool === 'video' || tool === 'letters') && (
-        <small title={song}>{song}</small>
+        <small data-hint={song}>{song}</small>
       )}
     </h2>
   )

@@ -1,0 +1,209 @@
+/* A single persistent browsing header. Only the destination buttons collapse. */
+.ws-current-screen { display: none; }
+@media (width < 600px), (height < 600px) {
+  .ws-player-nav[data-browsing] {
+    display: flex;
+    flex: none;
+    background: var(--bg-deep);
+    border-bottom: 1px solid var(--border);
+  }
+  .ws-player-nav[data-browsing] .ws-navigation {
+    width: 100%;
+    grid-template-columns: 48px minmax(0, 1fr);
+    align-items: center;
+    padding-block: 0;
+    border: 0;
+  }
+  .ws-player-nav[data-browsing] .ws-navigation > button[aria-keyshortcuts] { display: none; }
+  .ws-player-nav[data-browsing] .ws-caption-action {
+    flex-basis: 48px;
+    padding-block: 0;
+  }
+  .ws-player-nav[data-browsing] :is(.ws-navigation, .ws-caption-action) > button {
+    display: grid;
+    place-items: center;
+    height: 48px;
+    color: var(--text-active);
+    cursor: pointer;
+  }
+  .ws-current-screen {
+    display: block;
+    color: var(--text-active);
+    font: 600 15px var(--font-ui);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+dialog.ws-player-menu {
+  --edge-x: max(8px, env(safe-area-inset-left), env(safe-area-inset-right));
+  --edge-y: max(6px, env(safe-area-inset-top), env(safe-area-inset-bottom));
+  --available-height: calc(100dvh - var(--menu-obscured, 0px));
+  inset-block: var(--menu-offset, 0px) calc(var(--menu-obscured, 0px) - var(--menu-offset, 0px));
+  --menu-hit: 40px;
+  --text-amber: #83bdff;
+  --accent-amber-subtle: rgb(48 139 255 / 15%);
+  box-sizing: border-box;
+  width: min(394px, 100vw - 2 * var(--edge-x));
+  max-width: none;
+  max-height: calc(var(--available-height) - 2 * var(--edge-y));
+  padding: 0;
+  margin: auto;
+  color: var(--text-active);
+  background: var(--bg-deep);
+  font: 500 14px/1.35 var(--font-ui);
+  border: 1px solid var(--border2);
+  border-radius: 14px;
+  box-shadow: 0 12px 44px #0009;
+  overflow: hidden;
+}
+dialog.ws-player-menu[open] {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+}
+.ws-player-menu::backdrop { background: #0008; }
+@media (min-width: 600px) and (min-height: 600px) {
+  dialog.ws-player-menu {
+    --top: clamp(var(--edge-y), var(--menu-top, 8px), 20dvh);
+    margin: var(--top) auto auto var(--edge-x);
+    max-height: calc(var(--available-height) - var(--top) - var(--edge-y));
+  }
+}
+@media (pointer: coarse), (max-width: 599px), (max-height: 599px) {
+  dialog.ws-player-menu { --menu-hit: 48px; }
+}
+.ws-player-menu > header {
+  padding: 3px 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+.ws-player-menu > header strong {
+  flex: 1;
+  padding-left: 8px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font-size: 15px;
+}
+.ws-player-menu-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px 10px;
+}
+.ws-menu-content, .ws-player-menu .ws-menu-grid, .ws-menu-navigation {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  min-width: 0;
+}
+.ws-menu-navigation {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border2);
+}
+.ws-player-menu-body[data-detail] .ws-menu-navigation { display: none; }
+.ws-player-menu-body[data-detail] .ws-menu-content { gap: 10px; padding-block: 6px; }
+.ws-player-menu button {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  align-items: center;
+  font: inherit;
+  color: inherit;
+  background: var(--bg-tile);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px 8px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.ws-player-menu :is(button, select, summary, .waterfall-options label, .player-playback label) {
+  box-sizing: border-box;
+  min-height: var(--menu-hit);
+  min-width: var(--menu-hit);
+}
+.ws-player-menu summary { display: list-item; padding: 12px 4px; }
+.ws-player-menu svg { flex: none; }
+.ws-player-menu :is(button,select,input,summary):focus-visible {
+  outline: 2px solid var(--text-amber);
+  outline-offset: -2px;
+}
+.ws-player-menu button:disabled { opacity: .52; cursor: default; }
+.ws-player-menu > header button,
+.ws-player-menu .ws-menu-navigation > button,
+.ws-player-menu .ws-menu-content > button,
+.ws-player-menu .ws-menu-grid > button {
+  background: transparent;
+  border: 0;
+  justify-content: flex-start;
+  text-align: left;
+}
+.ws-player-menu > header button { justify-content: center; }
+.ws-player-menu .ws-menu-content > button + button,
+.ws-player-menu .ws-menu-grid > button + button {
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+}
+.ws-player-menu .ws-menu-content > button small {
+  color: var(--text-muted);
+  margin-left: auto;
+  min-width: 0;
+  max-width: 48%;
+  font-size: 13px;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.ws-menu-content > button .lucide-chevron-right { margin-left: auto; color: var(--text-muted); }
+.ws-menu-content > button small + .lucide-chevron-right { margin-left: 0; }
+.ws-player-menu :is(.ws-menu-content, .ws-menu-grid) > [data-tip-root] > button {
+  flex: 1;
+  justify-content: flex-start;
+  background: transparent;
+  border: 0;
+}
+.ws-player-menu :is(.ws-menu-content, .ws-menu-grid) > [data-tip-root] {
+  border-block: 1px solid var(--border);
+}
+.ws-player-menu .ws-menu-audio span { min-width: 0; }
+.ws-player-menu .ws-menu-audio small { display: block; color: var(--text-muted); }
+/* Keep the current page distinct from a hovered row. */
+@media (hover: hover) {
+  dialog.ws-player-menu button:hover:enabled { background: var(--bg-tile); }
+}
+dialog.ws-player-menu button:is([aria-pressed=true], [aria-current=page]) {
+  color: var(--text-amber);
+  background: var(--accent-amber-subtle);
+}
+.ws-player-menu .waterfall-options { display: grid; gap: 0; }
+.ws-player-menu .player-playback input[type=range] { min-height: var(--menu-hit); }
+.ws-player-menu .pf-piano-row { flex-wrap: wrap; }
+.ws-player-menu .pf-piano-options select { max-width: 52%; }
+@media (min-width: 560px) and (max-height: 599px) {
+  dialog.ws-player-menu:has([data-compact]) {
+    width: min(760px, 100vw - 2 * var(--edge-x));
+  }
+  .ws-player-menu .ws-player-menu-body[data-compact] {
+    display: grid;
+    grid-template-columns: minmax(246px, 42%) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 10px;
+    overflow: hidden;
+    height: min(450px, var(--available-height) - 2 * var(--edge-y) - 72px);
+  }
+  .ws-player-menu-body[data-compact] .ws-menu-navigation,
+  .ws-player-menu-body[data-compact] .ws-menu-content {
+    display: grid;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .ws-player-menu-body[data-compact] .ws-menu-navigation {
+    border-bottom: 0;
+    border-right: 1px solid var(--border);
+    padding: 0 6px 0 0;
+  }
+}

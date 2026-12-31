@@ -36,6 +36,7 @@ export function TempoWarning({ anchor }: { anchor: 'pad' | 'key' }) {
   const hasMidi = useStore((s) => !!s.midi)
   const noteEditorActive = useStore((s) => s.noteEditorActive)
   const [panel, setPanel] = useState<{ x: number; y: number } | null>(null)
+  const anchorRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   // the outside-click that closes the panel also lands on the light — don't
   // let that same click reopen it
@@ -71,7 +72,7 @@ export function TempoWarning({ anchor }: { anchor: 'pad' | 'key' }) {
           : { position: 'absolute', top: -4, right: 0, zIndex: 1 }}>
         <button
           className="app-no-drag"
-          aria-label={t`Tempo looks off`}
+          ref={anchorRef} aria-label={t`Tempo looks off`}
           onClick={(e) => {
             if (panel || performance.now() - closedAt.current < 250) return
             const r = e.currentTarget.getBoundingClientRect()
@@ -107,7 +108,7 @@ export function TempoWarning({ anchor }: { anchor: 'pad' | 'key' }) {
             <button onMouseDown={keepFocus} style={btn} onClick={() => { useStore.getState().dismissTempoWarning(key); close() }}>{t`It's fine, don't warn me for this song`}</button>
           </div>
         </div>,
-        document.body,
+        anchorRef.current?.closest('dialog') ?? document.body,
       )}
     </>
   )

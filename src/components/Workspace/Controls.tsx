@@ -54,20 +54,23 @@ export function Stepper({
   min,
   max,
   change,
+  hints,
 }: {
   label: string
   value: number
   min: number
   max: number
+  hints?: { decrease: string; value: string; increase: string }
   change: (n: number) => void
 }) {
   return (
     <div className="ws-stepper" role="group" aria-label={label}>
-      <Action aria-label={label + ' −'} disabled={value <= min} onClick={() => change(value - 1)}>
+      <Action data-hint={hints?.decrease} aria-label={label + ' −'} disabled={value <= min} onClick={() => change(value - 1)}>
         −
       </Action>
       <input
         aria-label={label}
+        data-hint={hints?.value}
         type="number"
         min={min}
         max={max}
@@ -83,7 +86,7 @@ export function Stepper({
           if (value !== result) change(result)
         }}
       />
-      <Action aria-label={label + ' +'} disabled={value >= max} onClick={() => change(value + 1)}>
+      <Action data-hint={hints?.increase} aria-label={label + ' +'} disabled={value >= max} onClick={() => change(value + 1)}>
         +
       </Action>
     </div>
@@ -93,10 +96,11 @@ export function Stepper({
 export function IconAction({
   label,
   children,
+  hint,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; hint?: string }) {
   return (
-    <Action className="toolbar-icon-action app-no-drag" {...props}>
+    <Action className="toolbar-icon-action app-no-drag" aria-label={label} data-hint={hint} {...props}>
       {children}
       <ToolbarLabel>{label}</ToolbarLabel>
     </Action>
@@ -122,7 +126,7 @@ export function FilterActions({
     <>
       <Action
         aria-label={t`Filters`}
-        title={filterCount ? t`${filterCount} active filters` : t`Filters`}
+        data-hint={filterCount ? t`${filterCount} active filters` : t`Filters`}
         aria-expanded={filtersOpen}
         aria-controls={filtersId}
         onClick={() => showFilters(!filtersOpen)}
@@ -132,7 +136,7 @@ export function FilterActions({
         {filterCount > 0 && <span className="ws-count">{filterCount}</span>}
       </Action>
       {(filterCount > 0 || search) && (
-        <Action aria-label={t`Clear filters`} title={t`Clear filters`} onClick={clearFilters}>
+        <Action aria-label={t`Clear filters`} data-hint={t`Clear filters`} onClick={clearFilters}>
           <X size={17} />
         </Action>
       )}

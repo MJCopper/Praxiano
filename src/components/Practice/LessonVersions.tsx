@@ -94,7 +94,7 @@ function VersionsForSong({ path }: { path: string }) {
   return (
     <div className="lesson-versions">
       {other.map((item) => (
-        <button key={item.path} disabled={busy} title={item.path} onClick={() => choose(item.path)}>
+        <button key={item.path} disabled={busy} data-hint={item.path} onClick={() => choose(item.path)}>
           {item.label}
         </button>
       ))}
@@ -120,7 +120,7 @@ function VersionsForSong({ path }: { path: string }) {
           <strong>{t`Pair versions`}</strong>
           <button onClick={() => dialog.current?.close()}>{t`Close`}</button>
         </header>
-        <div className="pair-current" title={path}>
+        <div className="pair-current" data-hint={path}>
           {name(path)}
         </div>
         <input

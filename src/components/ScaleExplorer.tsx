@@ -1343,7 +1343,7 @@ export default function ScaleExplorer() {
                 const on = selectedRoot === f.rootPc && selectedScaleIdx === f.scaleIdx
                 return (
                   <button key={`${f.rootPc}-${f.scaleIdx}`} onClick={() => chooseFit(f.rootPc, f.scaleIdx)}
-                    title={t`Choose this scale`}
+                    data-hint={t`Choose this scale`}
                     style={{
                       flexShrink: 0, padding: '3px 8px', borderRadius: 4, cursor: 'pointer', whiteSpace: 'nowrap',
                       fontFamily: 'var(--font-ui)', fontSize: 12, fontWeight: on ? 700 : 500,

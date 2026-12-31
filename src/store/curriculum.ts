@@ -42,6 +42,7 @@ export const useCourse = create(() => ({
   activeBar: 1,
   repair: null as null | { path: string; bar: number; after: number },
   selected: '',
+  practisedOnly: false,
   orderBy: 'category',
   search: '',
   category: '',

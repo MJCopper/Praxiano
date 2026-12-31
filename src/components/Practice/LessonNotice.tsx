@@ -46,7 +46,7 @@ export function LessonNotice({ placement, title, close, children, actions }: Pro
         <button
           onClick={close}
           aria-label={picker ? t`Leave practice mode` : t`Close`}
-          title={picker ? t`Leave practice mode (Esc)` : undefined}
+          data-hint={picker ? t`Leave practice mode (Esc)` : undefined}
         >
           <X size={18} />
         </button>

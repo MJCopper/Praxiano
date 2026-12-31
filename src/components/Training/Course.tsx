@@ -10,7 +10,6 @@ import {
   Dumbbell,
 } from 'lucide-react'
 import { SearchField, Toggle } from '../Workspace/Fields'
-import { useMidiFile } from '../../hooks/useMidiFile'
 import { DailyGoal } from '../Workspace/DailyGoal'
 import { Action, Card, Meter, Stepper, FilterActions } from '../Workspace/Controls'
 import { visit } from '../Workspace/navigation'
@@ -73,7 +72,19 @@ function groups(items: Item[]) {
   return map
 }
 export function Course({ train, modes }: { train: (e: Exercise) => void; modes: Record<Exercise, string> }) {
-  const { openFileWithError } = useMidiFile()
+  const [importing, setImporting] = useState(false)
+  async function importFile() {
+    setImporting(true)
+    message('')
+    try {
+      const file = await window.electronAPI.openMidiFile()
+      if (file?.filePath) await useStore.getState().notifyLibrarySaved(file.filePath)
+    } catch {
+      message(t`Could not import the song.`)
+    } finally {
+      setImporting(false)
+    }
+  }
   function openFiles() {
     const s = useStore.getState()
     s.setSettingsPanelOpen(true)
@@ -92,6 +103,7 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
     checked,
     ready,
     search,
+    practisedOnly,
     orderBy,
     level,
     hands,
@@ -117,6 +129,7 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
   const [filtersOpen, showFilters] = useState(false)
   const filtersId = useId()
   const filterCount = [
+    practisedOnly,
     orderBy !== 'category',
     folder,
     tag,
@@ -129,6 +142,7 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
   ].filter(Boolean).length
   function clearFilters() {
     filter({
+      practisedOnly: false,
       orderBy: 'category',
       search: '',
       folder: '',
@@ -189,7 +203,7 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
     )
       return
     node?.scrollTo(0, 0)
-  }, [orderBy, search, category, level, hands, status, fit, stars, tag, folder, offset])
+  }, [practisedOnly, orderBy, search, category, level, hands, status, fit, stars, tag, folder, offset])
   const byPath = useMemo(() => new Map(items.map((i) => [i.path, i])), [items])
   const drillItem = byPath.get(state.selected)
   const drill = state.drillBar && drillItem ? { item: drillItem, bar: state.drillBar } : null
@@ -217,8 +231,9 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
     const term = search.trim().toLowerCase()
     const prefix = folder && folder.toLowerCase().replaceAll('\\', '/') + '/'
     const filters = { level, hands, fit }
-    const filtered = term || prefix || tag || category || level || hands || fit || stars || status
+    const filtered = practisedOnly || term || prefix || tag || category || level || hands || fit || stars || status
     const matches = filtered ? groups(items.filter(i =>
+      (!practisedOnly || (i.progress.last > 0 && !i.edit?.exclude)) &&
       (!term || i.title.toLowerCase().includes(term) || i.path.toLowerCase().includes(term)) &&
       (!prefix || i.path.toLowerCase().replaceAll('\\', '/').includes(prefix)) &&
       (!tag || songTags[i.path]?.includes(tag)) &&
@@ -246,7 +261,7 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
         : a.category.localeCompare(b.category) || a.order - b.order
       return rank || a.title.localeCompare(b.title)
     })
-  }, [browsing, all, songs, favourites, items, orderBy, search, category, level, hands, stars,
+  }, [browsing, all, songs, favourites, items, practisedOnly, orderBy, search, category, level, hands, stars,
     tag, folder, songTags, fit, range.low, range.high, status, rules, filterTime])
   // Home shows only recent lessons. Look up every visible arrangement here,
   // including checkpoints older than the twenty most recent ones.
@@ -454,7 +469,7 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
         ) : (
           <button
             aria-pressed={wideLibrary && selected?.path === i.path}
-            title={i.path}
+            data-hint={i.path}
             onClick={() => focus(i)}
           >
             {grades[i.level]} · {labels[stateOf(i.progress, rules, clock)]}
@@ -527,22 +542,23 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
               </button>
             </>
           )}
-          <Action title={t`Folders and files`} aria-label={t`Folders and files`} onClick={openFiles}>
+          <Action data-hint={t`Folders and files`} aria-label={t`Folders and files`} onClick={openFiles}>
             <FolderOpen size={18} />
             <span>{t`Folders and files`}</span>
           </Action>
           <Action
-            title={t`Open file`}
-            aria-label={t`Open file`}
-            onClick={() => openFileWithError(() => message(t`Could not open the song.`))}
+            data-hint={t`Import file`}
+            aria-label={t`Import file`}
+            disabled={importing}
+            onClick={importFile}
           >
             <FilePlus2 size={18} />
-            <span>{t`Open file`}</span>
+            <span>{t`Import file`}</span>
           </Action>
           {!busy && (
             <Action
               aria-label={t`Refresh and retry`}
-              title={t`Refresh and retry`}
+              data-hint={t`Refresh and retry`}
               onClick={() => refresh((n) => n + 1)}
             >
               <RefreshCw size={17} />
@@ -550,7 +566,7 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
           )}
           <Action
             aria-label={t`Manage library`}
-            title={t`Manage library`}
+            data-hint={t`Manage library`}
             onClick={() => useStore.getState().openSettingsWindow('midi-files-library')}
           >
             <Settings size={17} />
@@ -861,6 +877,13 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
                 </option>
               ))}
             </select>
+            <Toggle
+              label={t`Recently practised`}
+              checked={practisedOnly}
+              onValue={(enabled) => filter(enabled
+                ? { practisedOnly: true, orderBy: 'recent' }
+                : { practisedOnly: false })}
+            />
             <Toggle label={t`Favourites`} checked={stars} onValue={(stars) => filter({ stars })} />
           </div>
           {(visible.length > 30 || filterCount > 0 || !!search) && (

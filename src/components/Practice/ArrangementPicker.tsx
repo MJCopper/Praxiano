@@ -65,7 +65,7 @@ export function ArrangementPicker({ close, readyOnly = false }: { close?: () => 
         return (
           <button
             key={kind}
-            title={file.path}
+            data-hint={file.path}
             aria-current={selected ? 'true' : undefined}
             disabled={selected || !!switching}
             onClick={() => void choose(kind)}

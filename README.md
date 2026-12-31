@@ -12,7 +12,7 @@ Learn a song at your own pace. Open a MIDI file, follow the falling notes and pl
 2. Choose **Practice**. If asked, select **Make it a lesson** to practise each hand separately and track your progress.
 3. Turn on **Wait** and press **Play** if the song hasn't started. When a note reaches the line above the piano, play the matching key. For a chord, play all the highlighted keys.
 
-By default, **blue** guides your right hand and **orange** guides your left. To learn the melody first, open **Quick practice** and choose **Right**.
+By default, **blue** guides your right hand and **orange** guides your left. To learn the melody first, open **Practice Controls** and choose **Right**.
 
 ## Where to go next
 

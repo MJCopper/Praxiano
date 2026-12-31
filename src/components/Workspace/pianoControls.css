@@ -11,8 +11,7 @@
 }
 .pf-bar,
 .pf-dock,
-.pf-info,
-.pf-compact {
+.pf-info {
   font: 500 13px/1.35 var(--font-ui);
   color: var(--text-active);
   background: var(--pf-panel);
@@ -28,7 +27,7 @@
 }
 .pf-bar {
   flex: none;
-  min-height: 52px;
+  min-height: calc(var(--pf-hit) + 4px);
   padding: 1px 10px;
   overflow-x: auto;
   scrollbar-width: thin;
@@ -42,16 +41,6 @@
   text-overflow: ellipsis;
   font-weight: 600;
 }
-.pf-bar .toolbar-icon-action {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-width: 52px;
-  height: 48px;
-  padding: 2px 6px;
-  flex: none;
-}
 .pf-bar button:not(.toolbar-icon-action) svg,
 .pf-dock button > svg {
   width: 17px;
@@ -64,8 +53,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-:is(.pf-bar, .pf-dock) :is(button, select, input[type='number']),
-.pf-compact {
+:is(.pf-bar, .pf-dock) :is(button, select, input[type='number']) {
   font: inherit;
   color: inherit;
   background: var(--bg-tile);
@@ -76,11 +64,14 @@
   cursor: pointer;
 }
 .pf-bar .toolbar-icon-action {
+  width: var(--pf-hit);
+  min-width: var(--pf-hit);
+  height: var(--pf-hit);
+  padding: 0;
   background: transparent;
   border-color: transparent;
 }
-:is(.pf-bar, .pf-dock) button:is(:hover, [aria-pressed='true']):not(:disabled),
-.pf-compact:hover {
+:is(.pf-bar, .pf-dock) button:is(:hover, [aria-pressed='true']):not(:disabled) {
   color: var(--text-amber);
   background: var(--state-hover-bg);
   border-color: currentColor;
@@ -185,11 +176,6 @@
   width: 280px;
   align-self: center;
 }
-.pf-compact {
-  position: absolute;
-  inset-inline-start: 16px;
-  min-height: 30px;
-}
 @media (max-width: 1370px) {
   .pf-bar .pf-speed {
     display: none;
@@ -225,125 +211,45 @@
     display: none;
   }
 }
-.pf-bar .toolbar-compact-endpoint span {
-  max-width: 130px;
-}
-.pf-coach:empty {
-  display: none;
-}
-.pf-coach {
-  flex: none;
-  max-width: min(280px, 30vw);
-  font: 500 12px var(--font-ui);
-}
-.pf-coach .coach-live {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.pf-coach button {
-  flex: none;
-  min-height: var(--pf-hit);
-  line-height: 1.2;
-  max-width: 115px;
-}
-.pf-bar:has(.pf-coach:not(:empty)) .pf-logo {
-  display: none;
-}
-.pf-bar[data-focus='true'] .pf-coach {
-  display: none;
-}
 .android-song-position input {
   accent-color: var(--text-amber);
 }
-.android-song-position .pf-coach button {
-  min-height: 34px;
-}
-@media (max-width: 1130px) {
-  .pf-bar:has(.pf-coach:not(:empty)) > strong {
-    display: none;
-  }
-  .pf-bar:has(.pf-coach:not(:empty)) .pf-time {
-    display: none;
-  }
-}
-@media (max-width: 1020px) {
-  .pf-bar .pf-coach button {
-    max-width: 76px;
-  }
-  .pf-bar .pf-coach {
-    max-width: 110px;
-  }
-}
-
 @media (max-width: 1120px) {
-  .pf-bar .toolbar-compact-endpoint span {
-    max-width: 72px;
-  }
-  .pf-bar .toolbar-icon-action {
-    padding-inline: 3px;
-    min-width: 48px;
-  }
   .pf-bar .toolbar-icon-action > span {
     max-width: 72px;
   }
 }
 @media (max-width: 960px) {
-  .pf-bar .toolbar-compact-endpoint span {
-    max-width: 54px;
-  }
   .pf-bar select {
     max-width: 94px;
   }
 }
-.android-song-position .pf-coach button {
-  font: 600 12px var(--font-ui);
-  color: var(--text-active);
-  background: var(--bg-tile);
-  border: var(--pf-edge);
-  border-radius: var(--pf-curve);
-  min-height: 48px;
-  padding: 3px 8px;
-}
-.android-song-position .pf-coach button[aria-expanded='true'] {
-  color: var(--text-amber);
-}
-.android-song-position .pf-coach {
-  max-width: 32vw;
-}
 .android-song-position .android-song-label {
   min-width: 0;
 }
-@media (max-width: 720px) {
-  .android-song-position:has(.pf-coach) .android-song-label {
-    flex-basis: 92px;
-  }
+.pf-roll-info {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 6;
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  max-width: calc(100% - 20px);
+  pointer-events: none;
 }
-
+.pf-roll-info[hidden] { display: none; }
 .pf-chord {
-  max-width: 155px;
+  pointer-events: auto;
+  max-width: min(155px, 45vw);
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 68%);
   white-space: nowrap;
   overflow: hidden;
 }
-.pf-chord:empty {
+.pf-chord:empty, .pf-chord:has(> [data-empty]) {
   display: none;
-}
-#pf-piano-menu {
-  --menu-width: min(340px, 100vw - 16px);
-  position: fixed;
-  inset: var(--anchor-y) auto auto clamp(8px, var(--anchor-x) - var(--menu-width) / 2, 100vw - var(--menu-width) - 8px);
-  box-sizing: border-box;
-  margin: 0;
-  width: var(--menu-width);
-  max-height: calc(100dvh - var(--anchor-y) - 8px);
-  overflow: auto;
-  background: var(--pf-panel);
-  color: var(--text-active);
-  padding: 12px;
-  border: var(--pf-edge);
-  border-radius: var(--pf-curve);
-  box-shadow: 0 10px 30px #0009;
 }
 .pf-piano-options {
   display: grid;
@@ -365,8 +271,8 @@
 .pf-piano-options select {
   background: var(--bg-tile);
   color: inherit;
-  min-height: var(--pf-hit);
-  border: var(--pf-edge);
+  min-height: var(--pf-hit, 36px);
+  border: var(--pf-edge, 1px solid var(--border2));
   border-radius: 6px;
   font: inherit;
   padding: 5px 8px;
@@ -383,14 +289,8 @@
 .pf-bar[data-free] > strong {
   flex-grow: 0;
   flex-basis: 36%;
-}
-.pf-bar[data-free] > [popovertarget='pf-piano-menu'] {
   margin-right: auto;
 }
-#pf-piano-menu {
-  font: 500 13px/1.35 var(--font-ui);
-}
-
 .pf-touch-controls { min-width: 0; }
 .pf-touch-controls .pf-tabs { padding: 6px 12px; }
 .pf-touch-controls .pf-tabs button {

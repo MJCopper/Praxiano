@@ -1,19 +1,30 @@
+import { chooseKeyboardSize, choosePortableKeyboards } from '../../Keyboard/keyboardPreference'
+import { useControllerRange } from '../../../hooks/useControllerRange'
 import { Piano, Binary, CaseSensitive, Lightbulb, Clock, KeyboardMusic } from 'lucide-react'
 import { useStore } from '../../../store'
-import type { KeyboardSize } from '../../../types'
+import { isPortableSize, PORTABLE_SIZES, STANDARD_SIZES } from '../../../utils/keyLayout'
+import { getNoteLabel } from '../../../utils/noteNames'
 import { OptionBtn, Switch, ButtonRow } from '../controls'
 import type { SettingDef } from '../types'
 import { t } from '../../../utils/i18n'
 
-const KEYBOARD_SIZES: KeyboardSize[] = [61, 73, 88]
+const allSizes = [...PORTABLE_SIZES, ...STANDARD_SIZES]
 
 function KeyRangeControl() {
+  const { low, high } = useControllerRange()
   const size = useStore(s => s.keyboardSize)
-  const setSize = useStore(s => s.setKeyboardSize)
+  const portable = useStore(s => s.portableKeyboards)
+  const names = useStore(s => s.noteNaming)
+  const accidentals = useStore(s => s.accidentals)
+  const label = (note: number) => getNoteLabel(note, names === 'hidden' ? 'english' : names, accidentals)
+  const sizes = portable || isPortableSize(size) ? allSizes : STANDARD_SIZES
   return (
-    <ButtonRow>
-      {KEYBOARD_SIZES.map(n => <OptionBtn key={n} active={size === n} onClick={() => setSize(n)}>{n}</OptionBtn>)}
-    </ButtonRow>
+    <>
+      <ButtonRow>
+        {sizes.map(n => <OptionBtn key={n} active={size === n} onClick={() => chooseKeyboardSize(n)}>{n}</OptionBtn>)}
+      </ButtonRow>
+      <div className="settings-range">{t`Playing range`} · {label(low)}–{label(high)}</div>
+    </>
   )
 }
 
@@ -21,7 +32,7 @@ export const KEYBOARD_DEFS: SettingDef[] = [
   { id: 'keyRange', icon: Piano, kind: 'choice', Control: KeyRangeControl },
   {
     id: 'portableKeyboards', icon: KeyboardMusic, kind: 'switch',
-    Control: () => { const v = useStore(s => s.portableKeyboards); return <Switch value={v} onChange={useStore.getState().setPortableKeyboards} label={t`Portable keyboards`} /> },
+    Control: () => { const v = useStore(s => s.portableKeyboards); return <Switch value={v} onChange={choosePortableKeyboards} label={t`Portable keyboards`} /> },
   },
   {
     id: 'showOctaves', icon: Binary, kind: 'switch',

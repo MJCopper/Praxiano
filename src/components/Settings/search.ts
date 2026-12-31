@@ -5,15 +5,17 @@ export const CARD_GAP = 12
 
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
+const searchIndex = SETTINGS.map(setting => ({
+  setting,
+  text: norm([setting.name, setting.summary, setting.description, setting.keywords].join(' ')),
+}))
+
 // Every word of the query must appear in the setting's name, description or
 // keywords. Results come back grouped, in group order then setting order.
 export function searchSettings(query: string): { group: GroupInfo; settings: SettingInfo[] }[] {
   const words = norm(query).split(/\s+/).filter(Boolean)
   if (words.length === 0) return []
-  const hits = SETTINGS.filter(s => {
-    const hay = norm(`${s.name} ${s.description} ${s.keywords ?? ''}`)
-    return words.every(w => hay.includes(w))
-  })
+  const hits = searchIndex.filter(({ text }) => words.every(w => text.includes(w))).map(hit => hit.setting)
   return GROUPS
     .map(group => ({ group, settings: hits.filter(s => s.group === group.id) }))
     .filter(r => r.settings.length > 0)

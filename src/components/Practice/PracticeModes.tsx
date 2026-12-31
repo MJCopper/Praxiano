@@ -2,15 +2,15 @@ import { useShallow } from 'zustand/react/shallow'
 import { waitSelected } from '../../piano/mode'
 import { PracticeToggles } from '../Workspace/PracticeToggles'
 import { Piano, Spotlight } from 'lucide-react'
-import { usePractice } from '../../practice/practiceMode'
+import { setHearMine, usePractice } from '../../practice/practiceMode'
 import { levelName, levelMood, levelTip } from '../../practice/levelNames'
 import { RAMP_ROUNDS, RAMP_START, RAMP_STEP } from '../../practice/take'
 import { t } from '../../utils/i18n'
 import './practiceModes.css'
 
 export function PracticeModes({ close }: { close?: () => void }) {
-  const p = usePractice(useShallow(({ way, level, waitOn, trial, ramp, lesson, tempoRule }) =>
-    ({ way, level, waitOn, trial, ramp, rule: lesson?.step === 'ramp' ? lesson.tempoRule : tempoRule })))
+  const p = usePractice(useShallow(({ way, level, waitOn, hearMine, trial, ramp, lesson, tempoRule }) =>
+    ({ way, level, waitOn, hearMine, trial, ramp, rule: lesson?.step === 'ramp' ? lesson.tempoRule : tempoRule })))
   const performing = p.way === 'perform'
   const waiting = waitSelected(p)
   const rule = p.rule
@@ -52,7 +52,7 @@ export function PracticeModes({ close }: { close?: () => void }) {
           {([1, 2, 3] as const).map((level) => (
             <button
               key={level}
-              title={`${levelMood(level)} · ${levelTip(level)}`}
+              data-hint={`${levelMood(level)} · ${levelTip(level)}`}
               aria-pressed={level === p.level}
               onClick={() => {
                 if (level !== p.level) manual({ way: 'perform', level })
@@ -74,6 +74,13 @@ export function PracticeModes({ close }: { close?: () => void }) {
               onClick={() => manual({ ramp: !p.ramp, waitOn: waiting })}
             >{t`Speed up`}</button>
           </div>
+          {!waiting && p.way === 'practise' && (
+            <label>
+              <input type="checkbox" checked={p.hearMine} onChange={e => setHearMine(e.currentTarget.checked)} />
+              {t`Guide audio`}
+              <small>{t`Play my part quietly with me`}</small>
+            </label>
+          )}
           {p.ramp && (
             <small>
               {rule

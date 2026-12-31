@@ -237,7 +237,7 @@ function AndroidLibrary() {
         if (result === 'opened') close()
         if (result === 'failed') throw new Error(t`Could not open ${file.name}`)
       })}>
-        <span title={file.name}>{file.name}</span>
+        <span data-hint={file.name}>{file.name}</span>
         {searching && <small>{dirname(file.path).slice(root.length + 1) || t`Library`}</small>}
       </button>
       <button type="button" aria-label={t`Add to practice queue: ${file.name}`} disabled={busy || queued.has(file.path)} onClick={() => {
@@ -292,7 +292,7 @@ function AndroidLibrary() {
         editing={editing}
         folderRow={child => (
           <div className="android-song-row">
-            <button className="android-song-title" onClick={() => setFolder(prefix + child)}><Folder size={18} /><span title={child}>{child}</span></button>
+            <button className="android-song-title" onClick={() => setFolder(prefix + child)}><Folder size={18} /><span data-hint={child}>{child}</span></button>
           </div>
         )}
         songRow={songRow}

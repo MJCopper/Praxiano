@@ -249,12 +249,12 @@ export default function SheetReader({path,reference}:{path:string;reference:bool
     if(x<.2||x>.8)pedal(x<.2?-1:1)
   }
   const annotations=(n:number)=>!review&&state.notes.filter(note=>note.page===n).map((note,i)=>
-    <button key={i} title={t`Remove annotation`} disabled={!tools}
+    <button key={i} data-hint={t`Remove annotation`} disabled={!tools}
       style={{position:'absolute',top:note.y*100+'%',left:note.x*100+'%',transform:note.x>.5?'translateX(-100%)':'',background:'#ffeb95',color:'#27211b',maxWidth:'50%',whiteSpace:'normal'}}
       onClick={()=>change({notes:state.notes.filter(v=>v!==note)},true)}>{note.text}{tools?' ×':''}</button>)
   return <section data-sheet-reader style={{display:'flex',flexDirection:'column',background:'var(--bg-panel,#15171b)',color:'var(--text-default)',height:'100%',minHeight:0,flex:1,overflow:'hidden',fontSize:12}}>
     <div className="score-controls">
-      {doc&&<button aria-label={t`PDF tools`} title={t`PDF tools`} aria-expanded={tools} onClick={()=>expand(!tools)}><SlidersHorizontal size={17}/></button>}
+      {doc&&<button aria-label={t`PDF tools`} data-hint={t`PDF tools`} aria-expanded={tools} onClick={()=>expand(!tools)}><SlidersHorizontal size={17}/></button>}
       {!doc&&<strong>{t`Sheet music`}</strong>}
       {doc&&<PageControls page={page} total={doc.numPages} turn={turn}/>}
       {doc&&<ScoreZoom pdf value={state.zoom} change={zoom=>change({zoom})}/>}
@@ -280,7 +280,7 @@ export default function SheetReader({path,reference}:{path:string;reference:bool
       {doc&&<>
         <button onClick={()=>change({cues:[...state.cues.filter(c=>c.bar!==bar),{bar,page}].sort((a,b)=>a.bar-b.bar)},true)}>{t`Map bar ${bar} to page ${page}`}</button>
         <label>{t`Lead (s)`} <input type="number" style={{width:55}} min={0} max={3} step={.1} value={state.lead} onChange={e=>change({lead:Math.max(0,Math.min(3,+e.target.value))})}/></label>
-        {state.cues.map(c=><button key={c.bar} title={t`Remove cue`} onClick={()=>change({cues:state.cues.filter(x=>x!==c)},true)}>{c.bar} → {c.page} ×</button>)}
+        {state.cues.map(c=><button key={c.bar} data-hint={t`Remove cue`} onClick={()=>change({cues:state.cues.filter(x=>x!==c)},true)}>{c.bar} → {c.page} ×</button>)}
         <input aria-label={t`Annotation`} placeholder={t`Type a note, then tap the page`} maxLength={240} value={draft} onChange={e=>write(e.target.value)}/>
         <button disabled={!history.length} onClick={()=>{const old=history.at(-1)!;change({notes:old.notes,cues:old.cues});undo(history.slice(0,-1))}}>{t`Undo`}</button>
       </>}

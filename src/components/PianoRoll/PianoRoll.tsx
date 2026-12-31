@@ -91,8 +91,6 @@ let HAND_LH_COLOR       = 0xf17a35   // --hand-lh
 let HAND_RH_COLOR       = 0x579fe4   // --hand-rh
 let SEL_NOTE_COLOR       = 0xffffff   // --note-select-outline — selected/dragged/edited/new notes
 let SEL_MARQUEE_COLOR    = 0x7788aa   // --note-marquee-blue — drag-select rectangle
-let KEY_ROW_COLOR        = 0x020305   // --pianoroll-key-row — white-key row shading
-let KEY_ROW_DARK_COLOR   = 0x0d0d10   // --bg-modal-header (near-match snap) — black-key row shading
 let OCTAVE_DIVIDER_COLOR = 0x232933   // --pianoroll-octave-divider
 let PLAYHEAD_COLOR       = 0xc6c8c8   // --text-default
 let NOTE_HIGHLIGHT_COLOR = 0xffffff   // --text-white (near-match snap) — note top-edge highlight strip
@@ -128,8 +126,6 @@ function resolvePianoRollColorsFromCSS() {
   HAND_RH_COLOR        = readNum('--hand-rh', HAND_RH_COLOR)
   SEL_NOTE_COLOR       = readNum('--note-select-outline', SEL_NOTE_COLOR)
   SEL_MARQUEE_COLOR    = readNum('--note-marquee-blue', SEL_MARQUEE_COLOR)
-  KEY_ROW_COLOR        = readNum('--pianoroll-key-row', KEY_ROW_COLOR)
-  KEY_ROW_DARK_COLOR   = readNum('--bg-modal-header', KEY_ROW_DARK_COLOR)
   OCTAVE_DIVIDER_COLOR = readNum('--pianoroll-octave-divider', OCTAVE_DIVIDER_COLOR)
   PLAYHEAD_COLOR       = readNum('--text-default', PLAYHEAD_COLOR)
   NOTE_HIGHLIGHT_COLOR = readNum('--text-white', NOTE_HIGHLIGHT_COLOR)
@@ -941,29 +937,14 @@ export default function PianoRoll({ surface, marker }: {
         const keys = floating ? document.querySelector('[data-keyboard-keys]')?.getBoundingClientRect() : null
         const span = keys?.width || W
         const offset = keys?.width ? keys.left - el.getBoundingClientRect().left : 0
-        const key = `${span}/${offset}/${drawGuides}/${H}/${currentLayout().guides}/${view.v0}/${view.vw}/${midiMin}/${midiMax}/${KEY_ROW_COLOR}/${KEY_ROW_DARK_COLOR}/${OCTAVE_DIVIDER_COLOR}`
+        const key = `${span}/${offset}/${drawGuides}/${H}/${currentLayout().guides}/${view.v0}/${view.vw}/${midiMin}/${midiMax}/${OCTAVE_DIVIDER_COLOR}`
         if (key === lastKeySizeRef.current) return
         lastKeySizeRef.current = key
         grid.clear()
         keyLayoutRef.current = buildKeyLayoutViewPx(span, view, midiMin, midiMax, offset)
-        if (!drawGuides) return
+        // Leave the shared playfield visible between octave guides.
+        if (!drawGuides || !currentLayout().guides) return
         const kl = keyLayoutRef.current
-
-        for (let m = midiMin; m <= midiMax; m++) {
-          if (isBlackKey(m)) continue
-          const key = kl[m - midiMin]
-          if (!key) continue
-          grid.rect(key.x, 0, key.width, H)
-          grid.fill({ color: KEY_ROW_COLOR, alpha: 1 })
-        }
-        for (let m = midiMin; m <= midiMax; m++) {
-          if (!isBlackKey(m)) continue
-          const key = kl[m - midiMin]
-          if (!key) continue
-          grid.rect(Math.round(key.x), 0, Math.round(key.width), H)
-          grid.fill({ color: KEY_ROW_DARK_COLOR, alpha: 1 })
-        }
-        if (!currentLayout().guides) return
         for (let m = Math.ceil(midiMin / 12) * 12; m <= midiMax; m += 12) {
           const key = kl[m - midiMin]
           if (!key) continue

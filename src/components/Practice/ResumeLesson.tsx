@@ -101,7 +101,7 @@ export default function ResumeLesson({ recommendations }: { recommendations?: Re
       {recommendations && <h3>{t`Continue guided practice`}</h3>}
       {pending.map(({ path, progress }, index) => (
         <div key={path} className="lesson-resume">
-          <button disabled={busy} onClick={() => void resume(pending[index])} title={path}>
+          <button disabled={busy} onClick={() => void resume(pending[index])} data-hint={path}>
             <strong>
               {path
                 .split(/[\\/]/)

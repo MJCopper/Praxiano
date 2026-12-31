@@ -1,33 +1,22 @@
+import { IconAction } from '../Workspace/Controls'
 import { useSongScrub } from '../../piano/useSongScrub'
-import { usePianoTransport } from '../../piano/usePianoTransport'
-import { PianoEngine } from '../../piano/PianoEngine'
 import { ToolbarLabel } from './ToolbarLabel'
-import { useCallback, useRef, useEffect, useLayoutEffect, useState } from 'react'
-import {
-  Play, Pause, SkipBack, SkipForward, Repeat,
-  FolderOpen, RotateCcw, Check,
-  Rewind, FastForward, ListMusic,
-} from 'lucide-react'
+import { useCallback, useRef, useEffect, useState } from 'react'
+import { Repeat, Check } from 'lucide-react'
 import { useStore } from '../../store'
 import { usePlayback } from '../../hooks/usePlayback'
-import { useMidiFile } from '../../hooks/useMidiFile'
 import { formatTime } from '../../utils/midiParser'
 import { buildDebugTimestamp, buildFullSongTable, formatTimeMs } from '../../utils/debugTimestamp'
-import PraxianoLogo from '../PraxianoLogo'
 import LoopRegionStrip from '../LoopRegionStrip'
 import Tooltip from '../Tooltip'
-import { LanguageSwitcher } from './LanguageSwitcher'
-import { useCurrentTempoTrust } from '../../hooks/useTempoTrustScan'
 import { ContextMenu, ContextMenuItem, ContextMenuDivider, useMenuDismiss } from '../ContextMenu'
 import { t } from '../../utils/i18n'
-import { closePlayerSong, FreePlayButton } from '../Workspace/FreePlayButton'
 import { SaveBadge } from './SaveBadge'
 
 // NOTE: no more `C` shorthand object — every color below is a literal
 // `var(--token-name)` string written directly at its point of use, so the
 // token being referenced is visible right here in the JSX without having to
 // cross-reference a lookup table elsewhere in the file.
-const SKIP_SECS = 5
 
 // ── Windows caption-button overlay inset — the real reserved width for the
 // native –/□/× buttons, read live from the Window Controls Overlay API
@@ -59,47 +48,6 @@ export function useTitlebarOverlayInset(): number {
   }, [])
 
   return inset
-}
-
-// Kept at the foot of the top bar however tall the bar is (the loop row makes it
-// taller and moves the logo down): measured, and moved whenever the bar changes.
-const LOGO_TOOLS_FOOT = 9   // px between the labels and the bar's bottom edge
-function LogoTools() {
-  const visible = useStore(s => s.showLanguageSwitcher)
-  const rowRef = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const row = rowRef.current
-    const bar = row?.closest('.topbar-scroll')?.parentElement
-    if (!row || !bar) return
-    const scroll = row.closest('.topbar-scroll') as HTMLElement
-    let top = 28
-    const place = () => {
-      const btn = row.querySelector('button')
-      if (!btn) return
-      // the scrolling row keeps room below itself for the labels (and the
-      // tempo-warning dot): down to the bar's bottom edge, however tall the bar
-      const pad = parseFloat(scroll.style.paddingBottom) || 0
-      const room = Math.max(38, Math.floor(bar.getBoundingClientRect().bottom - (scroll.getBoundingClientRect().bottom - pad)))
-      if (room !== pad) { scroll.style.paddingBottom = `${room}px`; scroll.style.marginBottom = `${-room}px` }
-      const delta = bar.getBoundingClientRect().bottom - LOGO_TOOLS_FOOT - btn.getBoundingClientRect().bottom
-      if (Math.abs(delta) < 0.5) return
-      top += delta
-      // the row still takes no height: what goes on top comes off below
-      row.style.marginTop = `${top}px`
-      row.style.marginBottom = `${-top - 1}px`
-    }
-    place()
-    const ro = new ResizeObserver(place)
-    ro.observe(bar)
-    if (row.parentElement) ro.observe(row.parentElement)
-    return () => ro.disconnect()
-  }, [visible])
-  return (
-    // at the foot of the top bar, a clear gap under the version (6. 12., the user)
-    <div ref={rowRef} style={{ height: 0, width: 0, marginTop: 28, marginBottom: -29, display: 'flex', alignItems: 'center', gap: 14, whiteSpace: 'nowrap', overflow: 'visible' }}>
-      <LanguageSwitcher />
-    </div>
-  )
 }
 
 // Keep the playback clock local to the scrubber. Tempo, signature and
@@ -136,43 +84,6 @@ function PlaybackScrubber({ handleScrubContextMenu }: { handleScrubContextMenu: 
   )
 }
 
-export function PlaybackFiles() {
-  useCurrentTempoTrust()
-  const { openFile } = useMidiFile()
-  return (
-      <div className="app-no-drag" style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0, paddingRight: 'var(--space-3)' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1 }}>
-          <Tooltip title={t`Reset`} description={t`Closes the file and resets tempo,
-transpose, and playback to defaults.`} placement="bottom">
-            <span onClick={closePlayerSong} className="app-no-drag" style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2 }}>
-              <PraxianoLogo />
-              <span style={{ color: 'var(--text-inactive)', fontSize: 10, fontFamily: 'var(--font-mono)', whiteSpace: 'nowrap' }}>
-                v{__APP_VERSION__}
-                {/* npm run dev only: the version these changes are heading for */}
-                {import.meta.env.DEV && <span style={{ color: 'var(--text-amber)' }}> → v{__NEXT_VERSION__}</span>}
-              </span>
-            </span>
-          </Tooltip>
-          <LogoTools />
-        </div>
-        <FreePlayButton />
-        <Tooltip title={t`Open a file (Ctrl+O)`} description={t`Loads a supported file from
-disk to start a new session.`} placement="bottom">
-          <button
-            onClick={openFile}
-            data-tour="open-file"
-            className="app-no-drag"
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 'var(--button-height)', height: 'var(--button-height)', borderRadius: 'var(--radius-md)', background: 'transparent', border: 'none', color: 'var(--text-default)', cursor: 'pointer', flexShrink: 0, transition: 'color 0.12s' }}
-            onMouseEnter={e => e.currentTarget.style.color = 'var(--text-amber)'}
-            onMouseLeave={e => e.currentTarget.style.color = 'var(--text-default)'}
-          >
-            <FolderOpen size={16} strokeWidth={1.5} />
-          </button>
-        </Tooltip>
-      </div>
-  )
-}
-
 export function PlaybackTimeline() {
   const midi = useStore(s => s.midi)
   const duration = midi?.duration ?? 0
@@ -189,7 +100,7 @@ export function PlaybackTimeline() {
   }, [midi])
   const scrubMenuIsRange = loopStart !== null && loopEnd !== null && loopEnd > loopStart
   return <>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 5, width: 'min(100%, 400px)', position: 'relative' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 5, width: 'min(calc(100% - 56px), 400px)', position: 'relative' }}>
           <PlaybackScrubber handleScrubContextMenu={handleScrubContextMenu} />
           {/* Loop Region Strip — visible only when enabled in Settings */}
           {loopRegionEnabled && <LoopRegionStrip />}
@@ -274,16 +185,6 @@ export function TempoDisplayMenu({ x, y, onClose }: { x: number; y: number; onCl
       {item('bpm', t`BPM`)}
       {item('percent', t`Speed %`)}
     </ContextMenu>
-  )
-}
-
-export function ToolbarReset({ shown, title, onClick }: { shown: boolean; title: string; onClick: () => void }) {
-  return (
-    <Tooltip title={title} placement="bottom" wrapperStyle={{ flexShrink: 0, visibility: shown ? 'visible' : 'hidden' }}>
-      <button type="button" className="toolbar-reset app-no-drag" onClick={onClick} disabled={!shown} aria-label={title}>
-        <RotateCcw size={10} aria-hidden="true" />
-      </button>
-    </Tooltip>
   )
 }
 
@@ -671,10 +572,12 @@ export function LoopButton({ hintBelow = false }: { hintBelow?: boolean }) {
           it from flow entirely — buttons never move regardless of
           whether the label is showing. ── */}
       <div data-tour="loop" style={{ position: 'relative', display: 'flex' }}>
-        <TBtn label={t`Loop`}
-          onClick={toggleLoop}
-          disabled={!midi} active={loopRegionActive} pressed={loopRegionActive} blink={nudgeLoop} title={loopTooltipTitle} description={loopTooltipDesc}
-        ><Repeat size={15} strokeWidth={1.5} /></TBtn>
+        <Tooltip title={loopTooltipTitle} description={loopTooltipDesc} placement="bottom">
+          <IconAction label={t`Loop`} aria-label={loopTooltipTitle}
+            aria-pressed={loopRegionActive} disabled={!midi} onClick={toggleLoop}>
+            <Repeat className={nudgeLoop ? 'loop-nudge-blink' : undefined} />
+          </IconAction>
+        </Tooltip>
         {nudgeLoop && (
           <span style={{
             position: 'absolute',
@@ -690,81 +593,5 @@ export function LoopButton({ hintBelow = false }: { hintBelow?: boolean }) {
         )}
       </div>
     </>
-  )
-}
-
-export function TBtn({ children, onClick, disabled, accent, active, blink, title, description, large, oneLine, label, tour, pressed }: {
-  children: React.ReactNode; onClick?: () => void; disabled?: boolean
-  accent?: boolean; active?: boolean; blink?: boolean; title?: string; description?: string; large?: boolean; oneLine?: boolean; label?: string; tour?: string; pressed?: boolean
-}) {
-  const sz = large ? 46 : 32
-  const isAmber = active || accent || blink
-  const button = (
-    <button type="button" onClick={onClick} disabled={disabled} aria-label={title ?? label} aria-pressed={pressed} data-tour={tour}
-      className={`app-no-drag${label ? ' toolbar-icon-action' : ''}${blink ? ' loop-nudge-blink' : ''}`}
-      style={{
-        width: !label || large ? sz : undefined, height: label ? undefined : sz,
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        borderRadius: 6, border: 'none', background: 'transparent',
-        color: isAmber ? 'var(--text-amber)' : 'var(--text-default)',
-        opacity: disabled ? 0.2 : 1,
-        cursor: disabled ? 'default' : 'pointer',
-        transition: blink ? undefined : 'color 0.1s',
-      }}
-      onMouseEnter={e => { if (!disabled) e.currentTarget.style.color = 'var(--text-amber)' }}
-      onMouseLeave={e => { e.currentTarget.style.color = isAmber ? 'var(--text-amber)' : 'var(--text-default)' }}
-    >
-      {children}
-      {label && <ToolbarLabel>{label}</ToolbarLabel>}
-    </button>
-  )
-  return title ? <Tooltip title={title} description={description} placement="bottom" oneLine={oneLine}>{button}</Tooltip> : button
-}
-
-
-export function TransportGroup({ openTracks, practiceBefore, practiceAfter }: {
-  openTracks?: () => void
-  practiceBefore: React.ReactNode
-  practiceAfter: React.ReactNode
-}) {
-  const { restart, seekFromControl, nudgePlayback } = usePlayback()
-  const { midi, practice, usable, running, canToggle } = usePianoTransport()
-  const mobile = !!openTracks
-  const loop = useStore(s => s.loopRegionActive && s.loopStart !== null && s.loopEnd !== null && s.loopEnd > s.loopStart)
-  return (
-    <div data-tour={practice ? 'practice-transport' : 'transport'} className="practice-toolbar-playback"
-      style={{ gridTemplateColumns: mobile ? 'auto auto' : 'minmax(max-content,1fr) auto minmax(max-content,1fr)', gap: 2 }}>
-      <div className="practice-transport-group">
-        <TBtn label={t`Start`} onClick={restart} disabled={!usable}
-          title={loop ? t`Back to the loop's start` : t`Go to start`} oneLine>
-          <SkipBack size={16} strokeWidth={1.5} />
-        </TBtn>
-        {practice ? practiceBefore : !mobile && (
-          <TBtn label={t`−${SKIP_SECS}s`} onClick={() => nudgePlayback(-SKIP_SECS)} disabled={!usable} title={t`Rewind ${SKIP_SECS}s`} oneLine>
-            <Rewind size={15} strokeWidth={1.5} />
-          </TBtn>
-        )}
-      </div>
-      {!mobile && (
-        <TBtn label={running ? t`Pause` : t`Play`} onClick={PianoEngine.togglePlayback} disabled={!canToggle}
-          accent title={t`Play / Pause (Space)`} large oneLine>
-          {running ? <Pause size={24} fill="currentColor" strokeWidth={0} /> : <Play size={24} fill="currentColor" strokeWidth={0} />}
-        </TBtn>
-      )}
-      <div className="practice-transport-group">
-        {practice ? practiceAfter : <>
-          {!mobile && <>
-            <TBtn label={t`+${SKIP_SECS}s`} onClick={() => nudgePlayback(SKIP_SECS)} disabled={!usable} title={t`Forward ${SKIP_SECS}s`} oneLine>
-              <FastForward size={15} strokeWidth={1.5} />
-            </TBtn>
-            <TBtn label={t`End`} onClick={() => midi && seekFromControl(midi.duration, false)} disabled={!usable} title={t`Go to end`} oneLine>
-              <SkipForward size={16} strokeWidth={1.5} />
-            </TBtn>
-          </>}
-          <LoopButton hintBelow={mobile} />
-          {openTracks && <TBtn label={t`Tracks`} disabled={!usable} onClick={openTracks}><ListMusic size={18} /></TBtn>}
-        </>}
-      </div>
-    </div>
   )
 }

@@ -146,7 +146,7 @@ export default function SessionPanel() {
       {...(isAndroidApp ? {} : dragProps)}
       className="app-no-drag praxiano-modal-glow"
       role="dialog"
-      aria-label={t`Session`}
+      aria-label={t`Practice Review`}
       data-session-panel={tab}
       style={
         {
@@ -177,12 +177,12 @@ export default function SessionPanel() {
       <div className="session-heading">
         <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
           {!isAndroidApp && <DragGrip />}
-          <span style={{ ...featLabel, ...popTitle }}>{t`Session`}</span>
+          <span style={{ ...featLabel, ...popTitle }}>{t`Practice Review`}</span>
           {sample && <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>made up (Dev Tools)</span>}
         </span>
         <div
           role="tablist"
-          aria-label={t`Session`}
+          aria-label={t`Practice Review`}
           onKeyDown={(event) => {
             const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End']
             if (!keys.includes(event.key)) return

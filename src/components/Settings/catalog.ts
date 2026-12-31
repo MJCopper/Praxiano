@@ -31,7 +31,7 @@ export type SettingId =
   | 'displaySystem' | 'accidentals' | 'chordTracking' | 'chordReading' | 'chordNaming'
   | 'keyRange' | 'portableKeyboards' | 'showOctaves' | 'showNoteNames' | 'reflectPianoRoll' | 'preciseScrubTime' | 'explorerPause' | 'mutedOnRoll' | 'tempoDisplay'
   | 'rollZoom' | 'barNumbers' | 'playbar' | 'playbarDistance' | 'dimBelowPlaybar' | 'graphicsQuality' | 'visualEffects'
-  | 'theme' | 'handColors' | 'appZoom' | 'fitToWindow' | 'tooltips' | 'tours' | 'starmap'
+  | 'fullscreen' | 'theme' | 'handColors' | 'appZoom' | 'fitToWindow' | 'tooltips' | 'tours' | 'starmap'
   | 'showLanguageSwitcher' | 'followSystemLanguage' | 'menuLanguages' | 'translations' | 'translationUpdates'
   | 'midiKeyboards' | 'midiReconnect' | 'liveResponse' | 'latencyOffset' | 'gmOutput' | 'touchResponse' | 'duplicateFilter'
   | 'pedalsControls' | 'delayCheck' | 'midiTools'
@@ -51,19 +51,19 @@ export const GROUPS: GroupInfo[] = [
   { id: 'audio', stack: [['soundEngine', 'vstInstrument']], name: t`Audio`, intro: t`Set your audio preferences`, manualUrl: 'https://github.com/MJCopper/Praxiano/tree/HEAD/docs' },
   { id: 'controls', name: t`Controls`, intro: t`Playback and practice controls`, manualUrl: 'https://github.com/MJCopper/Praxiano/tree/HEAD/docs' },
   { id: 'piano-roll', name: t`Visual Settings`, intro: t`Tune the falling notes`, manualUrl: 'https://github.com/MJCopper/Praxiano/tree/HEAD/docs',
-    stack: [['visualEffects', 'musicalInfo'], ['graphicsQuality', 'rollZoom'], ['barNumbers', 'playbar', 'playbarDistance', 'dimBelowPlaybar']], looseFirst: true },
+    stack: [['visualEffects', 'graphicsQuality'], ['playbar', 'playbarDistance', 'dimBelowPlaybar'], ['rollZoom', 'barNumbers', 'musicalInfo']], looseFirst: true },
   { id: 'midi', name: t`MIDI Keyboard`, intro: t`Manage your keyboards`, manualUrl: 'https://github.com/MJCopper/Praxiano/tree/HEAD/docs',
     tabs: [
-      { name: t`Keyboards`, ids: ['midiKeyboards', 'midiTools', 'midiReconnect'], columns: 3, aside: 'noKeyboards' },
-      { name: t`Sound & Latency`, ids: ['delayCheck', 'liveResponse', 'latencyOffset', 'gmOutput'], stack: [['delayCheck'], ['liveResponse'], ['latencyOffset', 'gmOutput']], aside: 'keyToSpeaker' },
-      { name: t`Touch & pedals`, ids: ['touchResponse', 'pedalsControls', 'duplicateFilter'] },
-      { name: t`Key lights`, ids: ['keyLights'] },
+      { key: 'devices', name: t`Keyboards`, ids: ['midiKeyboards', 'midiReconnect', 'midiTools'], columns: 3, aside: 'noKeyboards' },
+      { key: 'latency', name: t`Sound & Latency`, ids: ['delayCheck', 'liveResponse', 'latencyOffset', 'gmOutput'], stack: [['delayCheck'], ['liveResponse'], ['latencyOffset', 'gmOutput']], aside: 'keyToSpeaker' },
+      { key: 'touch', name: t`Touch & pedals`, ids: ['touchResponse', 'pedalsControls', 'duplicateFilter'] },
+      { key: 'lights', name: t`Key lights`, ids: ['keyLights'] },
     ] },
   { id: 'sync', name: t`Sync`, intro: t`Connect your devices`, manualUrl: 'https://github.com/MJCopper/Praxiano/tree/HEAD/docs/PERSONAL_SYNC.md', stack:[['sync']] },
   { id: 'midi-files-library', name: t`MIDI Files & Library`, intro: t`Organise your library`, manualUrl: 'https://github.com/MJCopper/Praxiano/tree/HEAD/docs',
     stack: [['tags', 'practiceQueue', 'openWith', 'chordTranscription', 'showLyrics']] },
   { id: 'playback-editing', name: t`Playback`, intro: t`Shape playback`, manualUrl: 'https://github.com/MJCopper/Praxiano/tree/HEAD/docs',
-    stack: [['countIn', 'skipEmptyBars', 'tempoDisplay', 'focusMode', 'mutedOnRoll', 'loopRegion', 'tapTempo', 'preciseScrubTime', 'explorerPause', 'tempoWarnings']] },
+    stack: [['countIn', 'skipEmptyBars', 'loopRegion', 'tempoDisplay', 'tapTempo', 'tempoWarnings', 'focusMode', 'mutedOnRoll', 'preciseScrubTime', 'explorerPause']] },
   { id: 'practice', name: t`Practice`, intro: t`Tools for practising`, manualUrl: 'https://github.com/MJCopper/Praxiano/tree/HEAD/docs',
     tabs: [
       { key: 'practice-mode', name: t`Practice mode`, ids: ['practiceMode', 'practiceWaitOnEntry', 'practiceAutoStartWait', 'practiceAutoLeftHand', 'practiceSummary', 'practicePlaybar', 'toPlayShows', 'handsApart', 'octaveIn'] },
@@ -74,10 +74,10 @@ export const GROUPS: GroupInfo[] = [
     ] },
   { id: 'editing', name: t`Editing`, intro: t`Edit your songs`, manualUrl: 'https://github.com/MJCopper/Praxiano/tree/HEAD/docs',
     stack: [['saveTrackChanges'], ['noteEditor'], ['trackVu', 'unsavedWarning']], looseFirst: true },
-  { id: 'notation', name: t`Chords & Notation`, intro: t`Read chords and notes`, manualUrl: 'https://github.com/MJCopper/Praxiano/tree/HEAD/docs' },
+  { id: 'notation', stack: [['displaySystem', 'accidentals', 'chordTracking', 'chordReading', 'chordNaming']], name: t`Chords & Notation`, intro: t`Read chords and notes`, manualUrl: 'https://github.com/MJCopper/Praxiano/tree/HEAD/docs' },
   { id: 'keyboard', name: t`Virtual Keyboard`, intro: t`Set up the keyboard`, manualUrl: 'https://github.com/MJCopper/Praxiano/tree/HEAD/docs' },
   { id: 'appearance', name: t`Appearance`, intro: t`Change the look`, manualUrl: 'https://github.com/MJCopper/Praxiano/tree/HEAD/docs',
-    stack: [['handColors', 'tooltips', 'tours', 'appZoom', 'fitToWindow', 'theme']] },
+    stack: [['theme', 'handColors', 'fullscreen', 'tooltips', 'tours', 'appZoom', 'fitToWindow']] },
   { id: 'language', name: t`Language`, intro: t`Choose your language`, manualUrl: 'https://github.com/MJCopper/Praxiano/tree/HEAD/docs',
     stack: [['showLanguageSwitcher', 'followSystemLanguage', 'menuLanguages', 'translations', 'translationUpdates']] },
   { id: 'reset', name: t`Reset`, intro: t`Start over`, manualUrl: 'https://github.com/MJCopper/Praxiano/tree/HEAD/docs' },
@@ -132,14 +132,14 @@ export const SETTINGS: SettingInfo[] = [
     description: t`When this is on, clicking a song's file icon in the Library makes a chord chart PDF of it in the PRAXIANO folder. Charts number the bars as the file has them, so switching this on switches off Skip empty bars at the start.`,
     keywords: 'pdf chart transcript export' },
   { id: 'practiceQueue', group: 'midi-files-library', name: t`Practice queue`, summary: t`Plan a session: queue songs and go through them in order.`,
-    description: t`Adds a Practice queue button to the top bar, after the key. Click it to see and edit the queue. Add songs by right-clicking them in the Library › Add to practice queue (which also turns this on), or drag them onto the button; drag to reorder. Alt + ↓ and Alt + ↑ (Option on a Mac) open the next and previous song. The queue is kept when you close Praxiano.`,
+    description: t`Shows the playlist in Free Play and under Menu → Song tools when a song is open. Right-click a song in the Library and choose Add to practice queue. Drag songs in the playlist to reorder them. Alt + ↓ and Alt + ↑ (Option on a Mac) open the next and previous song. The queue is kept when you close Praxiano.`,
     keywords: 'queue playlist session plan next previous order practice setlist karaoke' },
   // ── Playback & Editing
   { id: 'tapTempo', group: 'playback-editing', name: t`Tap Tempo`, summary: t`A TAP pad for fixing songs whose bar lines don't match the music.`,
-    description: t`Adds a red TAP pad next to the tempo, for fixing songs whose bar lines and metronome don't match the music. To start a whole song over, right-click it in the Library, open File Info and choose Rebuild tempo or Copy bars. For bars that change length, type a pattern like 3 3 3 4 in the result, or right-click TAP and choose Change bars from here.`,
+    description: t`Adds a red TAP pad in Menu → Playback Controls, for fixing songs whose bar lines and metronome don't match the music. To start a whole song over, right-click it in the Library, open File Info and choose Rebuild tempo or Copy bars. For bars that change length, type a pattern like 3 3 3 4 in the result, or right-click TAP and choose Change bars from here.`,
     keywords: 'tap tempo bpm metronome beat' },
   { id: 'tempoWarnings', group: 'playback-editing', name: t`Tempo warnings`, summary: t`Mark songs whose bar lines miss the music's beat.`,
-    description: t`Marks songs whose bar lines and metronome don't match the music's steady beat — the ones Tap Tempo can fix. Shown next to Key in the top bar and in the Library.`,
+    description: t`Marks songs whose bar lines and metronome don't match the music's steady beat — the ones Tap Tempo can fix. Shown in Menu → Playback Controls and the Library.`,
     keywords: 'tempo warning dot bpm' },
   { id: 'countIn', group: 'playback-editing', name: t`Count-in`, summary: t`Clicks 1–4 bars before the music starts.`,
     description: t`Clicks 1–4 bars at the song's tempo before Play, skipping empty bars at the start, so you come in on time.\nAlso in the metronome's right-click menu.`,
@@ -237,7 +237,7 @@ It's only a suggestion: it can't know your hand or how the music is phrased, and
     description: t`Shows past, current and upcoming chords during playback. Click the prompter icon above the keyboard to show it.`,
     keywords: 'chords prompter upcoming' },
   { id: 'closePanels', group: 'practice', name: t`Close panels on playback`, summary: t`Hide side panels while playing.`,
-    description: t`Automatically hides the side panels during playback to give the piano roll more room. For a full-screen view, use presentation mode.`,
+    description: t`Automatically hides the side panels during playback to give the piano roll more room. Use Fullscreen to hide navigation as well.`,
     keywords: 'drawer collapse panels presentation fullscreen' },
   { id: 'handTags', group: 'practice', name: t`Hand tags`, summary: t`Small L/R letters on hand-coloured keys.`,
     description: t`Prints a small L/R badge on hand-coloured keys, for colourblind players who can't rely on blue vs. pink alone.`,
@@ -263,7 +263,7 @@ It's only a suggestion: it can't know your hand or how the music is phrased, and
     keywords: 'sharps flats enharmonic black keys' },
   // ── Keyboard
   { id: 'keyRange', group: 'keyboard', name: t`Key range`, summary: t`Number of keys on the on-screen keyboard.`,
-    description: t`Number of keys on the on-screen keyboard: 61, 73 or 88. When you play a USB keyboard whose keys Praxiano knows,\nit switches to the smallest size that holds them; you can still choose another.`,
+    description: t`Choose how many keys to display. Praxiano adjusts the view to fit a recognised USB keyboard. You can change the size at any time.`,
     keywords: 'keys 61 73 88 size' },
   { id: 'portableKeyboards', group: 'keyboard', name: t`Portable keyboards`, summary: t`Add the 25, 37 and 49-key sizes.`,
     description: t`Turn on to add the sizes of small studio keyboards, 25, 37 and 49 keys, next to 61, 73 and 88 in the keyboard bar,
@@ -311,13 +311,16 @@ with octave buttons to move them. Notes beyond their edges show fainter on the k
     keywords: 'fps lag performance graphics quality frame rate monitor diagnostics' },
   { id: 'visualEffects', group: 'piano-roll', name: t`Visual Effects`, summary: t`Choose Neon Glow, Mist, Neon Mist or another strike effect.`,
     description: t`An animated flourish when notes hit the playbar during playback. Choose which tracks, the colour, the pattern and the glow.`,
-    keywords: 'effects bloom glow neon mist particles hit minimal classic cinematic visual presets' },
+    keywords: 'effects bloom glow neon mist particles hit minimal classic cinematic visual presets particle color colour intensity spread threshold hex' },
   // ── Appearance
+  { id: 'fullscreen', group: 'appearance', name: t`Fullscreen`, summary: t`Keep the piano in view while playing.`,
+    description: t`Move the pointer to the top edge or tap near the top of the waterfall to reveal controls. Press F11 to toggle fullscreen, or Escape to leave.`,
+    keywords: 'fullscreen display focus presentation auto hide controls delay musical information startup' },
   { id: 'theme', group: 'appearance', name: t`Theme`, summary: t`Dark today; a warm light theme is coming.`,
     description: t`Dark today; a warm light theme is in progress.`,
     keywords: 'dark light colours colors' },
   { id: 'handColors', group: 'appearance', name: t`Hand colours`, summary: t`Pick the colours for your left and right hand.`,
-    description: t`The colours that show which hand plays each note, on the piano roll, the keyboard and the split preview.\nPick a ready-made pair or your own. Bright, Sky and Mint stay easy to tell apart with colour blindness.`,
+    description: t`Choose a pair for the waterfall and keys, or tap a swatch to set your own colour. Try Bright, Sky or Mint for more contrast.`,
     keywords: 'hand colours colors left right palette colour blind colorblind color blindness custom pink blue split' },
   { id: 'appZoom', group: 'appearance', name: t`App Zoom`, summary: t`Make everything in Praxiano bigger or smaller.`,
     description: t`Makes everything in Praxiano bigger or smaller. Ctrl + / Ctrl − / Ctrl 0 work exactly as in a web browser. Click reset to go back to 100%.`,
@@ -336,7 +339,7 @@ with octave buttons to move them. Notes beyond their edges show fainter on the k
     keywords: 'starmap star shape circle scales explorer chord geometry' },
   // ── MIDI Keyboard
   { id: 'midiKeyboards', group: 'midi', name: t`Keyboards`, summary: t`Which connected keyboards Praxiano listens to.`,
-    description: t`Every MIDI keyboard connected by USB, with a light that flashes as you play it. Listen to all of them, or only the ones you tick. The top bar shows the one you're playing. The first time you plug one in, Praxiano asks for its lowest and highest key, so the on-screen keyboard can match it.`,
+    description: t`Every MIDI keyboard connected by USB, with a light that flashes as you play it. Listen to all of them, or only the ones you tick. Menu → Audio & MIDI → Input devices shows the one you’re playing. The first time you plug one in, Praxiano asks for its lowest and highest key, so the on-screen keyboard can match it.`,
     keywords: 'midi keyboard usb device controller connect input port range keys lowest highest 61 73 88 measure' },
   { id: 'midiReconnect', group: 'midi', name: t`Reconnect automatically`, summary: t`Pick a keyboard up again when it's plugged back in.`,
     description: t`A keyboard you unplug and plug back in is picked up again straight away. When off, it waits until you press Rescan.`,
@@ -370,8 +373,8 @@ with octave buttons to move them. Notes beyond their edges show fainter on the k
     keywords: 'key lights led lighted keys light guide yamaha ez casio partykeys ipiano one smart piano led plus vangoa led strip akai channel roli lumi illuminated' },
 
   // ── Language
-  { id: 'showLanguageSwitcher', group: 'language', name: t`Show language switcher`, summary: t`Show the language menu under the Praxiano logo.`,
-    description: t`Turn on to show the language menu under the Praxiano logo.`,
+  { id: 'showLanguageSwitcher', group: 'language', name: t`Show language switcher`, summary: t`Show the language selector here in Settings.`,
+    description: t`Choose a language here to reload Praxiano in that language.`,
     keywords: 'language languages translate translation translations weblate menu logo switcher' },
   { id: 'followSystemLanguage', group: 'language', name: t`Follow system language`, summary: t`Use your computer's language.`,
     description: t`Turn on to use your computer's language. If there's no translation, Praxiano is in English.`,

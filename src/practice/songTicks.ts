@@ -1,4 +1,4 @@
-// ── Practice mode's scrub bar: where its ticks go (AdvancedToolbar SongTicks) ──
+// ── Practice mode's scrub bar: where its ticks go (PlaybackControls SongTicks) ──
 const TICK_UNITS = [0.5, 1, 2, 5, 10, 15, 30]   // seconds a tick
 const MIN_TICK_GAP = 2.5                        // px between ticks, at least
 

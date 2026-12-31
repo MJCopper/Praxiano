@@ -1,8 +1,9 @@
 import { useState, useRef, useEffect, createContext, useContext, type ReactNode } from 'react'
 import {
-  ChevronDown, ChevronLeft, ChevronRight, Palette, ToggleLeft, ToggleRight, ZoomIn, ZoomOut, RotateCcw, CloudDownload, Star,
+  ChevronDown, ChevronLeft, ChevronRight, Check, ToggleLeft, ToggleRight, ZoomIn, ZoomOut, RotateCcw, CloudDownload, Star,
 } from 'lucide-react'
 import { useStore } from '../../store'
+import { isHex } from '../../utils/handPalette'
 import { TRACK_COLOR_PALETTE } from '../../utils/colors'
 import Tooltip from '../Tooltip'
 import { useUpdateState, pressUpdateButton } from '../../hooks/useUpdateCheck'
@@ -93,7 +94,7 @@ export function ButtonRow({ children, gap = 'var(--space-1)', vertical }: { chil
   const surface = useSurface()
   if (surface === 'setup') return <div className="settings-options" style={{ display: 'flex', flexWrap: 'wrap', gap }}>{children}</div>
   if (vertical) return <div style={{ display: 'grid', gap, width: 'max-content', maxWidth: '100%' }}>{children}</div>
-  return <div style={{ display: 'grid', gridAutoFlow: 'column', gridAutoColumns: 'minmax(0, 1fr)', gap, width: 'max-content', maxWidth: '100%' }}>{children}</div>
+  return <div className="settings-button-row" style={{ display: 'grid', gridAutoFlow: 'column', gridAutoColumns: 'minmax(0, 1fr)', gap, width: 'max-content', maxWidth: '100%' }}>{children}</div>
 }
 
 // ── Option button — amber-tinted pill toggle for multi-choice settings rows
@@ -110,7 +111,7 @@ export function OptionBtn({ active, onClick, children, title, oneLine, comingSoo
 
   const btn = (
     <button
-      className="settings-option" aria-disabled={comingSoon || undefined}
+      className="settings-option" aria-pressed={active} aria-disabled={comingSoon || undefined}
       onClick={comingSoon ? undefined : onClick}
       style={{
         flex: 1, padding: surface === 'window' ? '4px 12px' : '4px 6px', borderRadius: 8,
@@ -228,84 +229,52 @@ export function ZoomStepper({ percent, steps, max, onStep, onReset, tooltips = t
   )
 }
 
-// ─── Hit-effect color picker — swatch trigger + in-app popover (hex + palette).
-// Deliberately NOT a native <input type="color"> — that opens an OS-level dialog
-// which was blurring the app window and closing the whole Settings drawer out
-// from under it. Self-contained popover with its own outside-click/Escape close,
-// same approach as MidiEditor's track ColorPopover. ─────────────────────────────
-export function HitEffectColorSwatch({ color, onChange }: { color: string | null; onChange: (c: string) => void }) {
-  const [open, setOpen] = useState(false)
-  const [hexInput, setHexInput] = useState(color ?? '#b09aff')
-  const ref = useRef<HTMLDivElement>(null)
+export function HexField({ value, label, onChange }: {
+  value: string | null; label: string; onChange: (color: string) => void
+}) {
+  const [draft, setDraft] = useState(value ?? '')
+  useEffect(() => setDraft(value ?? ''), [value])
+  const invalid = draft !== '' && !/^#?[0-9a-fA-F]{0,6}$/.test(draft)
+  return <input className="settings-hex" aria-label={label} placeholder="#RRGGBB"
+    autoComplete="off" autoCapitalize="off" spellCheck={false} aria-invalid={invalid}
+    value={draft} onChange={event => {
+      const text = event.target.value.trim()
+      setDraft(text)
+      const hex = text.startsWith('#') ? text : '#' + text
+      if (isHex(hex) && hex.toLowerCase() !== value?.toLowerCase()) onChange(hex)
+    }}
+    onKeyDown={event => {
+      if (event.key === 'Escape' || event.key === 'Enter') {
+        event.preventDefault()
+        event.currentTarget.blur()
+      }
+    }}
+    onBlur={() => setDraft(value ?? '')} />
+}
 
-  useEffect(() => {
-    if (!open) return
-    const handleDown = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false) }
-    const handleKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
-    window.addEventListener('mousedown', handleDown)
-    window.addEventListener('keydown', handleKey)
-    return () => { window.removeEventListener('mousedown', handleDown); window.removeEventListener('keydown', handleKey) }
-  }, [open])
-
-  const commitHex = (v: string) => {
-    setHexInput(v)
-    if (/^#[0-9a-fA-F]{6}$/.test(v)) onChange(v)
-  }
-
-  return (
-    <div ref={ref} style={{ position: 'relative', flexShrink: 0 }}>
-      <Tooltip
-        title={t`Particle color`}
-        description={t`Overrides every track's color for the effect flourish — the falling notes and key glow keep their own track colors.`}
-      >
-      <button
-        onClick={() => { setHexInput(color ?? '#b09aff'); setOpen(o => !o) }}
-        aria-expanded={open}
-        style={{ gap: 6 }}
-      >
-        <Palette size={13} strokeWidth={1.5} style={{ color: 'var(--text-amber)', flexShrink: 0 }} />
-        <span>{t`Particle color`}</span>
-        <span style={{
-          width: 14, height: 14, borderRadius: 3, flexShrink: 0,
-          background: color ?? 'var(--hand-lh)',
-          border: '1px solid var(--border2)',
-        }} />
-      </button>
-      </Tooltip>
-      {open && (
-        <div style={{
-          position: 'absolute', top: '100%', right: 0, marginTop: 4, zIndex: 20,
-          background: 'var(--panel)', border: '1px solid var(--border-popover)', borderRadius: 'var(--radius-md)',
-          boxShadow: 'var(--elevation-popover)', padding: 10, width: 150,
-          display: 'flex', flexDirection: 'column', gap: 8,
-        }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 4 }}>
-            {TRACK_COLOR_PALETTE.map(c => (
-              <div
-                key={c}
-                onClick={() => { commitHex(c); onChange(c) }}
-                style={{
-                  height: 22, background: c, borderRadius: 3, cursor: 'pointer', boxSizing: 'border-box',
-                  border: `2px solid ${c.toLowerCase() === color?.toLowerCase() ? '#ffffff' : 'transparent'}`,
-                }}
-              />
-            ))}
-          </div>
-          <input
-            value={hexInput}
-            onChange={e => commitHex(e.target.value)}
-            placeholder="#b09aff"
-            aria-label={t`Hit-effect color, hex value`}
-            style={{
-              width: '100%', padding: '4px 6px', borderRadius: 4, border: '1px solid var(--border2)',
-              background: 'var(--bg-modal)', color: 'var(--text-default)', fontSize: 'var(--text-xs)',
-              fontFamily: 'var(--font-mono)', boxSizing: 'border-box',
-            }}
-          />
-        </div>
-      )}
+export function HitEffectColorSwatch() {
+  const color = useStore(s => s.hitEffectColor)
+  const setColor = useStore(s => s.setHitEffectColor)
+  return <details className="particle-colour">
+    <summary>
+      <span className="particle-preview" style={{ background: color ?? 'linear-gradient(90deg, var(--hand-lh) 50%, var(--hand-rh) 50%)' }} />
+      {t`Particle colour`} · {color ?? t`Track colours`}
+    </summary>
+    <div className="particle-palette" role="group" aria-label={t`Particle colour`}>
+      {TRACK_COLOR_PALETTE.map(hex => {
+        const selected = color?.toLowerCase() === hex.toLowerCase()
+        return <button key={hex} type="button" aria-label={hex} aria-pressed={selected}
+          style={{ background: hex }} onClick={() => { if (!selected) setColor(hex) }}>
+          {selected && <Check size={20} aria-hidden="true" />}
+        </button>
+      })}
     </div>
-  )
+    <div className="particle-actions">
+      <HexField label={t`Hit-effect color, hex value`} value={color} onChange={setColor} />
+      <button type="button" disabled={!color} onClick={() => setColor(null)}>{t`Use track colours`}</button>
+    </div>
+    <p className="visual-hint">{t`Only particles change colour. Notes and key glow keep their track colours.`}</p>
+  </details>
 }
 
 // ── SettingsDropdown — custom popover replacing native <select> ───────────────
@@ -404,7 +373,7 @@ export function ZoomStepBtn({ onClick, disabled, children }: {
   onClick: () => void; disabled: boolean; children: React.ReactNode
 }) {
   return (
-    <button onClick={onClick} disabled={disabled} style={{
+    <button className="settings-step" onClick={onClick} disabled={disabled} style={{
       width: 22, height: 22, borderRadius: 4,
       background: 'var(--bg-modal)', border: '1px solid var(--border2)',
       color: disabled ? 'var(--state-disabled)' : 'var(--text-dimmest)',

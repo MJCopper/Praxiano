@@ -8,7 +8,7 @@
   align-items: center;
   justify-content: safe center;
   gap: clamp(6px, 2vh, 20px);
-  background: var(--bg-deep);
+  background: var(--bg);
   color: var(--text-active);
   padding: 8px;
   font: 500 14px var(--font-ui);

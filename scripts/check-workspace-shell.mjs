@@ -44,7 +44,8 @@ connectNativeAudio:async()=>{
  window.postMessage('praxiano-audio-port','*',[port2])
  return {ok:true}
 },
-vst:android?undefined:{onLatency:()=>()=>{},onExit:()=>()=>{},available:async()=>true,open:()=>new Promise(resolve=>{window.finishOpening=()=>resolve('Test Piano')}),command:cmd=>{if(cmd==='editor')window.instrumentCommand=cmd},scan:async()=>[]}, i18nBoot:()=>null,getZoom:async()=>({percent:100,steps:[90,100,110],max:110}),getPrefs:async()=>({pianoLayout:{desktop:{open:true,pinned:false}},tours:{firstLaunch:true,firstSong:true,practice:true}}),getUpdateInfo:async()=>({mode:'manual'}),getSoundfontState:async()=>({extra:[]}),getAppVersion:()=> '2',getVersions:async()=>[],listSoundfonts:async()=>[],getPlatform:()=> android?'android':'win32',getSoundfonts:async()=>[],onOpenWithFile:()=>{},onSaveBeforeClose:()=>{},setPrefs:async()=>{},lessonCheckpoints:async paths=>Array.isArray(paths)&&paths.includes('Pop/Exercise - Easy.mid')?[{path:'Pop/Exercise - Easy.mid',progress:{step:'right',speed:75}}]:[],practiceDashboard:async()=>({takes:[],attempts:[]}),
+vst:android?undefined:{onLatency:()=>()=>{},onExit:()=>()=>{},available:async()=>true,open:()=>new Promise(resolve=>{window.finishOpening=()=>resolve('Test Piano')}),command:cmd=>{if(cmd==='editor')window.instrumentCommand=cmd},scan:async()=>[]}, i18nBoot:()=>null,getZoom:async()=>({percent:100,steps:[90,100,110],max:110}),setFullScreen:async value=>{window.nativeFullscreen=value},
+getPrefs:async()=>({fullscreenOptions:JSON.parse(sessionStorage.getItem('fullscreenOptions') || 'null'),pianoLayout:{desktop:{open:true,pinned:false}},tours:{firstLaunch:true,firstSong:true,practice:true}}),getUpdateInfo:async()=>({mode:'manual'}),getSoundfontState:async()=>({extra:[]}),getAppVersion:()=> '2',getVersions:async()=>[],listSoundfonts:async()=>[],getPlatform:()=> android?'android':'win32',getSoundfonts:async()=>[],onOpenWithFile:()=>{},onSaveBeforeClose:()=>{},setPrefs:async patch=>{if(patch.androidKeyboardSize)window.savedSize=patch.androidKeyboardSize;if(patch.fullscreenOptions)sessionStorage.setItem('fullscreenOptions',JSON.stringify(patch.fullscreenOptions))},lessonCheckpoints:async paths=>Array.isArray(paths)&&paths.includes('Pop/Exercise - Easy.mid')?[{path:'Pop/Exercise - Easy.mid',progress:{step:'right',speed:75}}]:[],practiceDashboard:async()=>({takes:[],attempts:[]}),
 listLibraryFolders:async()=>[],statFiles:async paths=>paths.map(path=>({path,mtime:1,size:10})),
 loadMidiFromPath:async path=>({filePath:path,fileName:'test.mid',base64:'${base64}'}),
 catalogue:async ({write})=>(write||[]).map((r,i)=>({...r,id:i,title:'A very long title that should wrap onto several lines if necessary',category:'Pop',level:r.path.endsWith('Easy.mid')?1:0,group:'one',progress:{count:0,passes:0}}))
@@ -72,11 +73,11 @@ window.showTestSong=()=>{
 const {PianoEngine}=await import('/src/piano/PianoEngine')
 window.startTestPractice=PianoEngine.practice
 window.endTestPractice=PianoEngine.playMode
-window.testLayout=(await import('/src/components/Workspace/pianoLayout')).usePianoLayout
 window.engine=PianoEngine
 const {startWaiting}=await import('/src/practice/waiting')
 const {currentMatcher,useWaiting}=await import('/src/practice/listen')
 window.testWait=useWaiting
+window.testFeedback=(await import('/src/practice/roundFeedback')).useFeedback
 const {playTouchNote}=await import('/src/hooks/useMidiInput')
 window.surface = (await import('/src/components/PianoRoll/sharedSurface')).useSurface
 window.testMeter = (await import('/src/utils/frameDiagnostics')).meterStats
@@ -190,6 +191,7 @@ window.checkWaitScroll=async()=>{
  return points.size
 }
 const {useMidiSettings}=await import('/src/store/midiSettings')
+window.midiStore=useMidiSettings
 window.mockInstrument=(active,connected=active,loading=false)=>{
  useStore.setState({audioEngine:'external'})
  useMidiSettings.setState({vstMode:active,externalOutput:active?'vst3:test':'',externalConnected:connected,vstLoading:loading})
@@ -210,6 +212,8 @@ const {WaterfallBars}=await import('/src/components/PianoRoll/WaterfallBars')
 window.effectsFixture={WaterfallBars,Application,HitEffectsRenderer,Container,StrikeLight,BarSprites,GpuWaterfall}
 const {useTraining}=await import('/src/practice/training')
 useStore.setState({settingsPanelOpen:!android,libraryFolder:android?null:'Pop',libraryFiles:['Simple','Easy'].map(name=>({path:'Pop/Exercise - '+name+'.mid',name}))})
+window.testCourse = (await import('/src/store/curriculum')).useCourse
+window.testTraining = useTraining
 useTraining.setState({open:true})
 let mobile
 if(android){
@@ -300,7 +304,7 @@ try {
         ? { hasTouch: true, deviceScaleFactor: Number(process.env.PRAXIANO_PHONE_DPR || 1), viewport: rotate ? {width:375,height:812} : { width: 812, height: 375 } }
         : {
             userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-            hasTouch: true,
+            hasTouch: !process.env.PRAXIANO_QUICK_ONLY,
             viewport: { width: 1440, height: 820 },
           },
     )
@@ -324,13 +328,717 @@ try {
     if (process.env.PRAXIANO_CACHED_ONLY) await page.addInitScript(() => { window.forceCachedRoll = true })
     await page.goto('http://127.0.0.1:' + server.address().port + (android ? '#android' : ''))
     page.setDefaultTimeout(10000)
-    const click = async (name) =>
-      page
-        .locator('.ws-player-nav:visible, .training-panel')
-        .getByRole('button', { name, exact: true })
-        .first()
-        .click()
+    const click = async (name) => {
+      const nav = page.locator('.ws-player-nav:visible [aria-keyshortcuts]:visible').filter({hasText:new RegExp('^'+name+'$')})
+      if (['Home','Library','Play','Practice','Exercises','Progress','Studio'].includes(name)) {
+        if (await nav.count()) return nav.first().click()
+        await page.locator('[data-player-menu]').click()
+        return page.locator('.ws-menu-navigation').getByRole('button',{name,exact:true}).click()
+      }
+      await page.locator('.ws-player-nav:visible, .training-panel').getByRole('button',{name,exact:true}).first().click()
+    }
+    const detail = id => page.locator('[data-menu-page="'+id+'"]').click()
     await page.locator('.ws-hero').waitFor()
+    if (process.env.PRAXIANO_SETTINGS_ONLY) {
+      const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
+      const category = dialog.locator('.settings-category')
+      const section = dialog.locator('.settings-section')
+      const content = dialog.locator('[data-settings-content]')
+      const sizes = android ? [[320,568],[360,800],[375,812],[568,320],[640,320],[812,375],[915,412],[768,1024]]
+        : [[1440,900],[740,700],[812,375]]
+      for (const [width,height] of sizes) {
+        await page.setViewportSize({ width,height })
+        await page.evaluate(() => window.store.getState().openSettingsWindow('practice'))
+        await dialog.locator('[data-setting-card=practiceWaitOnEntry]').waitFor()
+        await page.waitForTimeout(125)
+        const compact = await category.isVisible()
+        if ((width <= 740 || height <= 480) && !compact) throw Error('Expected compact Settings')
+        if (width === 812 && android && await content.evaluate(el=>el.clientWidth) < 800) throw Error('Landscape sidebar')
+        if (width === 640 && await dialog.locator('[data-setting-card=practiceWaitOnEntry] [role=switch]').evaluate(el=>el.getBoundingClientRect().bottom>innerHeight))
+          throw Error('Wait below fold')
+        if (compact) {
+          if (await dialog.locator('[data-settings-header]').evaluate(el=>el.offsetHeight>60)) throw Error('Two-row header')
+          await dialog.locator('.settings-find').click()
+          await dialog.locator('[data-settings-search]').fill('mastery goals')
+          await dialog.locator('[data-settings-result=learningPreferences]').waitFor()
+          await dialog.locator('.settings-cancel').click()
+          await dialog.locator('[data-setting-card=practiceWaitOnEntry]').waitFor()
+        }
+        if (android && width === 375) {
+          const guidance = dialog.locator('.settings-disclosure > button').first()
+          await guidance.click()
+          await page.setViewportSize({width:812,height:375})
+          await dialog.locator('[data-setting-card=handsApart]').waitFor()
+          await page.setViewportSize({width,height})
+          await content.evaluate(el => {el.scrollTop = 180})
+          await page.keyboard.press('Control+f')
+          await dialog.locator('[data-settings-search]').fill('hands apart')
+          await dialog.locator('[data-settings-result=handsApart]').waitFor()
+          await dialog.locator('.settings-cancel').click()
+          await dialog.locator('[data-setting-card=handsApart]').waitFor()
+          if (await content.evaluate(el => el.scrollTop < 170)) throw Error('Search lost scroll')
+          await page.evaluate(()=>window.computer.useComputerPiano.setState({enabled:true}))
+        }
+        if (width === 375 || width === 1440 || width === 640) {
+          const input = dialog.locator('[data-settings-search]')
+          for (const [term,id] of [['tap tempo','tapTempo'],['latency','latencyOffset'],['mastery goals','learningPreferences']]) {
+            await page.keyboard.press('Control+f')
+            await input.fill(term)
+            if (id === 'learningPreferences') {
+              await input.press('ArrowDown')
+              await dialog.locator('[data-settings-result=learningPreferences]:focus').waitFor()
+              await page.keyboard.press('ArrowUp')
+              await input.press('Enter')
+            } else await dialog.locator('[data-settings-result='+id+']').click()
+            await dialog.locator('[data-setting-card='+id+']:focus').waitFor()
+          }
+          await page.evaluate(()=>window.store.getState().openSettingsWindow('sync'))
+          await dialog.locator('.sync-fields').evaluate(el=>{el.closest('details').open=true})
+          const device = dialog.getByLabel('Device name')
+          await device.fill('Unsaved phone name')
+          await page.keyboard.press('Control+f')
+          await input.fill('wait')
+          await dialog.locator('[data-settings-result=practiceWaitOnEntry]').waitFor()
+          if (android) {
+            if (await dialog.evaluate(el => el.dispatchEvent(new Event('cancel',{cancelable:true}))))
+              throw Error('Android Back closed settings during search')
+          } else await page.keyboard.press('Escape')
+          await device.waitFor()
+          if (await device.inputValue() !== 'Unsaved phone name') throw Error('Search discarded the Sync draft')
+        }
+        if (width === 320 || width === 1440) {
+          await page.evaluate(() => {
+            window.midiStore.setState({
+              devices: [
+                {key:'controller',name:'Bluetooth MIDI controller with a very long name '+ 'A'.repeat(55),connected:true,portIds:['port1']},
+                {key:'old',name:'Disconnected keyboard',connected:false,portIds:[]},
+              ],
+              accessError:null, listenMode:'selected', selectedDevices:[], keyRanges:{controller:{low:36,high:84}},
+            })
+            window.store.getState().openSettingsWindow('midi')
+          })
+          const device = dialog.locator('.settings-device').first()
+          await device.locator('.settings-device-name').click()
+          await page.waitForFunction(()=>window.midiStore.getState().selectedDevices.includes('controller'))
+          await device.getByRole('button',{name:'Controller octave down'}).click()
+          await page.waitForFunction(()=>window.midiStore.getState().keyRanges.controller.low===24)
+          await device.getByRole('button',{name:'Controller octave up'}).click()
+          await page.waitForFunction(()=>window.midiStore.getState().keyRanges.controller.low===36)
+          await dialog.locator('.settings-device').last().getByRole('button',{name:'Forget'}).waitFor()
+          if (await device.evaluate(el=>[el,...el.querySelectorAll('button,strong')].some(n=>n.scrollWidth>n.clientWidth+1)))
+            throw Error('MIDI controller name or action clipped')
+          if (android) {
+            await category.selectOption('controls')
+            await dialog.getByRole('combobox',{name:'Keyboard size',exact:true}).selectOption('25')
+            await page.waitForFunction(()=>window.savedSize==='25')
+            await category.selectOption('keyboard')
+            await dialog.getByRole('button',{name:'37',exact:true}).click()
+            await page.waitForFunction(()=>window.savedSize==='37')
+            await page.evaluate(()=>window.store.getState().setKeyboardSize(49))
+            if (await page.evaluate(()=>window.savedSize!=='37')) throw Error('Automatic range replaced keyboard preference')
+          }
+        }
+        if (width === 375 || width === 1440) {
+          await page.evaluate(()=>window.store.setState({hitEffectsEnabled:true}))
+          await page.keyboard.press('Control+f')
+          await dialog.locator('[data-settings-search]').fill('particle colour')
+          await dialog.locator('[data-settings-result=visualEffects]').click()
+          const colours = dialog.locator('.particle-colour')
+          await colours.locator('summary').click()
+          if (width === 375) {
+            const rows = await colours.locator('.particle-palette button').evaluateAll(list =>
+              list.map(button => button.offsetTop))
+            if (rows.length !== 10 || rows[0] !== rows[4] || rows[5] !== rows[9] || rows[0] === rows[5])
+              throw Error('Expected two rows of five swatches')
+          }
+        }
+        const groups = await category.locator('option').evaluateAll(list=>list.map(o=>o.value))
+        for (const group of groups) {
+          await page.evaluate(id => window.store.getState().openSettingsWindow(id),group)
+          await page.waitForFunction(id=>document.querySelector('.settings-category')?.value===id, group)
+          if (group === 'language' && compact) {
+            const translations = dialog.locator('[data-setting-card=translations]')
+            if (await translations.count()) throw Error('Translation status mounted before expansion')
+            await dialog.locator('.settings-disclosure > button').filter({hasText:'Translation status'}).click()
+            await translations.waitFor()
+            if (await dialog.locator('.settings-languages [role=checkbox]:disabled:visible').count() !== 1)
+              throw Error('Incomplete translations in active language list')
+          }
+          const tabs = dialog.getByRole('tab')
+          const count = compact ? await section.locator('option').count() : await tabs.count()
+          for (let index=0;index<Math.max(count,1);index++) {
+            if (index) {
+              if (compact) await section.selectOption(String(index))
+              else await tabs.nth(index).click()
+            }
+            await dialog.evaluate(el=>{
+              el.querySelectorAll('.settings-disclosure > button[aria-expanded=false]').forEach(btn=>btn.click())
+              el.querySelectorAll('details').forEach(detail=>detail.open=true)
+            })
+            if (group === 'piano-roll' && [320,640,1440].includes(width)) {
+              const preset = dialog.getByRole('combobox',{name:'Visual preset'})
+              await preset.selectOption({label:'Cinematic'})
+              const glow = dialog.locator('.settings-disclosure > button[aria-expanded=false]').filter({hasText:'Glow and colour'})
+              if (await glow.count()) await glow.click()
+              const picker = dialog.locator('.particle-colour')
+              await picker.evaluate(el=>{el.open=true})
+              const colours = picker.locator('.particle-palette button')
+              if (await colours.count() !== 10 || await colours.evaluateAll(list=>list.some(el=>el.offsetWidth<48 || el.offsetHeight<48)))
+                throw Error('Particle colour touch targets')
+              const swatch = colours.first()
+              await swatch.press('Enter')
+              await picker.getByRole('button',{pressed:true}).waitFor()
+              const hex = picker.getByRole('textbox')
+              await hex.fill('22bb55')
+              await page.waitForFunction(()=>window.store.getState().hitEffectColor==='#22bb55')
+              await hex.fill('bad input')
+              await hex.press('Escape')
+              if (await hex.inputValue() !== '#22bb55') throw Error('Invalid particle colour retained')
+              await picker.getByRole('button',{name:'Use track colours'}).click()
+              await page.waitForFunction(()=>window.store.getState().hitEffectColor===null)
+              await dialog.getByRole('slider',{name:'Spread',exact:true}).press('ArrowRight')
+              if (await preset.inputValue() !== '-1') throw Error('Custom effect preset missing')
+              await preset.selectOption({label:'Neon Mist'})
+            }
+            if (group === 'appearance' && [320,640,1440].includes(width)) {
+              const left = dialog.getByLabel('Left colour, hex value')
+              const before = await left.inputValue()
+              await left.fill('0099ff')
+              await page.waitForFunction(()=>window.store.getState().handColorLH==='#0099ff')
+              await left.fill(before)
+              await left.press('Enter')
+              if (await left.inputValue() !== before) throw Error('Hand colour reset failed')
+            }
+            await page.waitForTimeout(40)
+            const failures = await dialog.evaluate((el, enlarge) => {
+              const labels = enlarge ? [...el.querySelectorAll('button,select,input,summary,.settings-card-heading span')] : []
+              const original = labels.map(n=>[n.style.fontSize,parseFloat(getComputedStyle(n).fontSize)])
+              labels.forEach((n,i)=>{ n.style.fontSize = original[i][1]*1.3+'px' })
+              const boxes = el.querySelectorAll('[data-settings-content],[data-setting-card],[data-settings-header],[role=tablist]')
+              const bad = Array.from(boxes).filter(b=>b.scrollWidth > b.clientWidth + 2).map(b=>b.dataset.settingCard || b.tagName)
+              labels.forEach((n,i)=>{ n.style.fontSize = original[i][0] })
+              return bad
+            }, width === 360 || width === 640)
+            if (failures.length) throw Error([width,group,index,failures].join(' '))
+          }
+        }
+        if (width===375) await page.evaluate(()=>window.computer.useComputerPiano.setState({enabled:false}))
+        await dialog.getByRole('button',{name:'Close',exact:true}).click()
+        console.log('Settings passed', android?'Android':'desktop',width,height,groups.length)
+      }
+      if (errors.length) throw Error(errors.join(' '))
+      await page.close()
+      continue
+    }
+    if (process.env.PRAXIANO_QUICK_ONLY) {
+      await click('Play')
+      await page.evaluate(() => window.showTestSong())
+      await page.evaluate(() => window.startTestPractice())
+      if (!android) {
+        const sizes = await page.locator('.pf-bar').evaluate(bar => {
+          const step = bar.querySelector('.pf-speed button').getBoundingClientRect()
+          return [...bar.querySelectorAll('.toolbar-icon-action, .pf-speed input')].every(el => {
+            const r = el.getBoundingClientRect()
+            return r.height === step.height && r.top === step.top &&
+              (el.tagName === 'INPUT' || r.width === step.width)
+          })
+        })
+        if (!sizes) throw Error('Toolbar buttons do not match the speed controls')
+      }
+      const songLabel = page.locator(android ? '.android-song-label' : '.pf-bar > strong')
+      await songLabel.waitFor({state:'attached'})
+      const expected = 'A long test title for the two hand dense chord exercise'
+      if (await songLabel.textContent() !== expected || await songLabel.getAttribute('data-hint') !== expected)
+        throw Error('Unexpected toolbar song title')
+      await page.evaluate(() => {
+        window.testWait.setState({holding:true})
+        window.testFeedback.setState(s => ({hud:true,live:{...s.live,hit:3,extra:1,streak:2,verdict:'hit',at:1}}))
+      })
+      const stats = page.locator('[data-piano-roll-area] .practice-stats')
+      await stats.waitFor()
+      if (await page.locator('.practice-stats').count() !== 1 || !await stats.evaluate(el => {
+        const box = el.getBoundingClientRect()
+        const roll = el.closest('[data-piano-roll-area]').getBoundingClientRect()
+        const style = getComputedStyle(el)
+        return el.textContent.includes('75%') && el.textContent.includes('Streak 2') &&
+          style.pointerEvents === 'none' && style.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+          Math.abs(box.left - roll.left - 10) <= 1 && Math.abs(box.top - roll.top - 10) <= 1
+      })) throw Error('Practice stats overlay')
+      if (await stats.locator('b').count()) throw Error('Unexpected correct key label')
+      await page.evaluate(() => window.testFeedback.setState(s => ({
+        live:{...s.live,extra:2,streak:0,verdict:'wrong',at:2}
+      })))
+      await stats.filter({hasText:'60%'}).waitFor()
+      if (await stats.locator('b').count()) throw Error('Unexpected wrong key label')
+      await page.evaluate(() => window.testFeedback.setState({hud:false}))
+      await stats.waitFor({state:'detached'})
+      await page.evaluate(() => {
+        window.testWait.setState({holding:false})
+        window.testFeedback.setState({hud:true})
+      })
+      const toolbar = page.locator(android ? '.android-transport' : '.pf-bar')
+      if (await toolbar.locator('button:not([data-hint]):not([aria-haspopup="menu"]), input:not([data-hint])').count())
+        throw Error('Toolbar control without a hint')
+      for (const control of [page.locator('[data-player-menu]'), page.locator('[data-fullscreen-toggle]'),
+        toolbar.locator('[data-tour="practice-transport"]'), toolbar.locator('input[type=range]'),
+        ...android ? [] : await toolbar.locator('.pf-speed .ws-stepper > *').all()]) {
+        const hint = await control.getAttribute('data-hint')
+        await control.hover()
+        await page.getByText(hint, {exact:true}).last().waitFor({timeout:2500})
+      }
+      await page.mouse.move(15,200)
+      const openQuick = async () => {
+        if (await page.locator('.pf-bar [aria-label="Practice Controls"], .android-transport [aria-label="Practice Controls"]').count())
+          throw Error('Unexpected Practice Controls shortcut')
+        await page.locator('[data-player-menu]').click()
+        const playback = page.locator('.ws-player-menu').getByRole('button', {name:'Playback Controls', exact:true})
+        await playback.waitFor()
+        if (await playback.evaluate(el => el.scrollWidth > el.clientWidth + 1)) throw Error('Playback Controls overflow')
+        await page.locator('.ws-player-menu').getByRole('button', {name:'Practice Review', exact:true}).waitFor()
+        await page.locator('.ws-player-menu').getByRole('button', {name:'Practice Controls', exact:true}).click()
+      }
+      const quick = page.getByRole('dialog', {name:'Practice Controls'})
+      await page.locator('[data-player-menu]').click()
+      const menuHint = page.locator('dialog.ws-player-menu[open]')
+      const closeMenu = menuHint.locator('[data-menu-close]')
+      await closeMenu.hover()
+      const tip = menuHint.getByRole('tooltip')
+      await tip.filter({hasText:'Close'}).waitFor({timeout:3000})
+      await page.evaluate(() => window.store.getState().setTooltipsEnabled(false))
+      await tip.waitFor({state:'hidden'})
+      await menuHint.locator('header strong').hover()
+      if (await tip.count()) throw Error('Disabled menu tooltip visible')
+      await page.evaluate(() => window.store.getState().setTooltipsEnabled(true))
+      await closeMenu.click()
+      await openQuick()
+      await quick.getByRole('group',{name:'Hands',exact:true}).waitFor()
+      await page.setViewportSize({width:568,height:320})
+      const tracks = quick.locator('details.practice-mixer')
+      if (await tracks.locator('.mix-rows').count()) throw Error('Collapsed tracks rendered')
+      await tracks.locator('summary').click()
+      await tracks.locator('.mix-rows').waitFor()
+      await tracks.locator('summary').click()
+      await tracks.locator('.mix-rows').waitFor({state:'detached'})
+      await quick.getByText('Feedback',{exact:true}).click()
+      await page.waitForFunction(() => {
+        const column = document.querySelector('.quick-secondary')
+        const label = column.querySelector('details[open] > label')
+        if (!label) return false
+        const bounds = column.getBoundingClientRect()
+        return label.getBoundingClientRect().bottom <= bounds.bottom + 1 &&
+          label.closest('details').getBoundingClientRect().top >= bounds.top - 1
+      }, undefined, {timeout:3000})
+      for (const [width,height] of [[320,480],[375,812],[568,320],[812,375],[768,1024],[1440,820]]) {
+        await page.setViewportSize({width,height})
+        await quick.getByText('Return home',{exact:true}).scrollIntoViewIfNeeded()
+        const errors = await quick.evaluate(dialog => {
+          const rect = dialog.getBoundingClientRect()
+          const problems = []
+          if (!dialog.matches(':modal') || rect.left < 0 || rect.top < 0 ||
+            rect.right > innerWidth || rect.bottom > innerHeight) problems.push('bounds')
+          if (dialog.querySelector('header').getBoundingClientRect().top < rect.top) problems.push('header')
+          const primary = dialog.querySelector('.quick-primary').getBoundingClientRect()
+          const secondary = dialog.querySelector('.quick-secondary').getBoundingClientRect()
+          if ((primary.right <= secondary.left) !== (dialog.clientWidth >= 548))
+            problems.push('column layout')
+          const controls = [...dialog.querySelectorAll('.quick-transport :is(.ws-stepper, .toolbar-icon-action)')]
+          if (controls.length && (controls.length !== 3 || controls.some(el =>
+            Math.abs(el.getBoundingClientRect().top - controls[0].getBoundingClientRect().top) > 1)))
+            problems.push('speed/loop/metronome alignment')
+          for (const el of dialog.querySelectorAll('.coach-options,.quick-primary,.quick-secondary,.quick-transport,button,summary')) {
+            if (el.scrollWidth > el.clientWidth + 1) problems.push(el.className || el.textContent)
+          }
+          return problems
+        })
+        if (errors.length) throw Error('Practice Controls '+width+' '+JSON.stringify(errors))
+      }
+      if (!android) {
+        const box = await quick.boundingBox()
+        await page.mouse.move(box.x + 80, box.y + 20)
+        await page.mouse.down()
+        await page.mouse.move(box.x + 120, box.y + 50)
+        await page.mouse.up()
+        const moved = await quick.boundingBox()
+        if (Math.abs(moved.x - box.x - 40) > 1 || Math.abs(moved.y - box.y - 30) > 1)
+          throw Error('Practice Controls drag failed')
+      }
+      await page.keyboard.press('Escape')
+      await quick.waitFor({state:'hidden'})
+      await openQuick()
+      await quick.waitFor()
+      await page.mouse.click(2,2)
+      await quick.waitFor({state:'hidden'})
+      await page.setViewportSize({width:320,height:480})
+      await openQuick()
+      await quick.getByRole('button',{name:'Close',exact:true}).click()
+      await quick.waitFor({state:'hidden'})
+      if (errors.length) throw Error(errors.join(' '))
+      console.log('Practice Controls passed', android ? 'Android' : 'desktop')
+      await page.close()
+      continue
+    }
+    if (process.env.PRAXIANO_PLAYBACK_ONLY) {
+      await click('Play')
+      const toggle = page.locator('[data-player-menu]')
+      const menu = page.locator('dialog.ws-player-menu')
+      await page.evaluate(() => window.store.setState({queueEnabled:true}))
+      const size = menu.getByRole('combobox',{name:'Keyboard size'})
+      const bird = page.locator('button[aria-label="Free Play"]')
+      async function checkFloor(selector) {
+        const color = await page.locator(selector).evaluate(el => getComputedStyle(el).backgroundColor)
+        if (color !== 'rgb(0, 0, 0)') throw Error(selector + ' background ' + color)
+      }
+      for (const mode of ['free','play','practice']) {
+        if (mode === 'play') await page.evaluate(() => window.showTestSong())
+        if (mode === 'practice') await page.evaluate(() => window.startTestPractice())
+        if (mode === 'practice') await page.locator('[data-fullscreen-toggle]').click()
+        await checkFloor('.ws-playfield')
+        if (mode === 'play') {
+          await bird.waitFor()
+          await page.evaluate(() => window.testTraining.setState({open:true}))
+          await bird.waitFor({state:'detached'})
+          await checkFloor('.training-panel')
+          await toggle.waitFor()
+          await page.evaluate(() => window.testCourse.setState({page:'exercises'}))
+          await toggle.click()
+          await detail('keyboard')
+          await size.waitFor()
+          await menu.locator('header [aria-label="Close"]').click()
+          await page.evaluate(() => window.testCourse.setState({page:'today'}))
+          await toggle.waitFor()
+          await page.evaluate(() => window.testTraining.setState({open:false}))
+          await bird.waitFor()
+        } else await bird.waitFor({state:'detached'})
+        await toggle.click()
+        await menu.getByRole('button',{name:'Settings',exact:true}).waitFor()
+        for (const [width,height] of [[320,480],[375,812],[568,320],[812,375],[599,600],[600,599],[600,600],[768,1024],[1024,768],[1440,820]]) {
+          await page.setViewportSize({width,height})
+          await page.waitForTimeout(100)
+          const problems = await menu.evaluate((el,compact) => {
+            const failures = []
+            const nav = el.querySelector('.ws-menu-navigation')
+            const content = el.querySelector('.ws-menu-content')
+            const body = el.querySelector('.ws-player-menu-body')
+            if (!!nav !== compact) failures.push('navigation visibility')
+            const bounds = el.getBoundingClientRect()
+            for (const item of [el,body,content,nav].filter(Boolean)) {
+              if (item.scrollWidth > item.clientWidth + 1) failures.push('overflow '+item.className)
+            }
+            for (const item of el.querySelectorAll('button')) {
+              const r = item.getBoundingClientRect()
+              if (r.width && (r.width < 47.9 || r.height < 47.9)) failures.push('touch '+item.outerHTML.slice(0,80))
+            }
+            const primary = content.querySelector('button')
+            if (primary.getBoundingClientRect().bottom > bounds.bottom+1) failures.push('primary action clipped')
+            if (nav && [...nav.children].some(b => b.getBoundingClientRect().bottom > bounds.bottom+1))
+              failures.push('navigation clipped')
+            return failures
+          },mode==='practice'||width<600||height<600)
+          if (process.env.PRAXIANO_PREVIEW && [320,375,812,1440].includes(width))
+            await page.screenshot({path:tmp+'/menu-'+mode+'-'+width+'.png'})
+          if (problems.length) throw Error(mode+' '+width+'x'+height+' '+problems.join(', '))
+        }
+        await detail('keyboard')
+        await size.waitFor()
+        if (await page.locator('.ws-navigation :is(.sync-indicator,[aria-label="Settings"])').count())
+          throw Error('Unexpected navigation controls in '+mode)
+        const float = menu.getByRole('button',{name:'Float keyboard'})
+        if (android ? await float.count() : !(await float.count())) throw Error('Incorrect float control')
+        const previous = await size.inputValue()
+        const next = previous === '61' ? '88' : '61'
+        await size.selectOption(next)
+        await page.waitForFunction(n => window.store.getState().keyboardSize === Number(n), next)
+        await size.selectOption(previous)
+        if (mode === 'play') {
+          const display = page.getByRole('button',{name:'Show chord name'})
+          const chord = page.locator('[data-piano-roll-area] .pf-chord [data-tour="chord-name"]')
+          await chord.waitFor({state:'attached'})
+          await display.click()
+          await chord.waitFor({state:'detached'})
+          await display.click()
+          await chord.waitFor({state:'attached'})
+        }
+        if (!android && mode === 'play') {
+          const floating = page.locator('[data-floating-keyboard] [data-keyboard-keys]')
+          await float.click()
+          await floating.waitFor()
+          await toggle.click()
+          await detail('keyboard')
+          await menu.getByRole('button',{name:'Dock keyboard'}).click()
+          await floating.waitFor({state:'detached'})
+          await toggle.click()
+        } else await page.keyboard.press('Escape')
+        await detail('audio')
+        await menu.getByRole('slider',{name:/Volume/}).first().waitFor()
+        await page.keyboard.press('Escape')
+        await menu.locator('[data-menu-page=audio]:focus').waitFor()
+        if (mode !== 'free') await detail('song')
+        await menu.getByRole('button',{name:/Practice queue:/}).click()
+        await menu.getByRole('button',{name:'Close playlist'}).waitFor()
+        await menu.evaluate(el => { if (el.dispatchEvent(new Event('cancel',{cancelable:true}))) el.close() })
+        await menu.locator('.playlist-panel').waitFor({state:'detached'})
+        await menu.waitFor()
+        if (mode !== 'free') await page.keyboard.press('Escape')
+        await detail('playback')
+        const panel = menu.locator('[data-playback-controls="' + mode + '"]')
+        await panel.waitFor()
+        if (mode !== 'free') {
+          await panel.getByLabel('Tempo display').selectOption('percent')
+          await panel.getByLabel('Transpose up').waitFor()
+          await panel.getByLabel('Tempo display').selectOption('bpm')
+        }
+        for (const [width,height] of [[320,480],[812,375],[768,1024],[1440,820]]) {
+          await page.setViewportSize({width,height})
+          await page.waitForTimeout(100)
+          const overflow = await panel.evaluate(el => [el,...el.querySelectorAll('.player-playback-row')].filter(n => n.scrollWidth > n.clientWidth+2).map(n => n.textContent))
+          if (overflow.length) throw Error('Playback overflow '+width+' '+JSON.stringify(overflow))
+        }
+        if (mode === 'practice') {
+          for (const [way,waitOn,level] of [['practise',false,1],['perform',false,1],['perform',false,2],['perform',false,3],['wait',true,1],['practise',true,1]]) {
+            await page.evaluate(({way,waitOn,level}) => window.testPractice.setState({way,waitOn,level}), {way,waitOn,level})
+            await page.waitForFunction(({fixed,capped}) => {
+              const button = label => document.querySelector(`[data-playback-controls] [aria-label="${label}"]`)
+              return button('Slower')?.disabled === fixed && button('Faster')?.disabled === capped
+            }, {fixed:level===3 || way==='wait', capped:level>=2 || way==='wait'})
+          }
+          await panel.getByRole('button',{name:'Loop',exact:true}).click()
+          await menu.getByRole('menu',{name:'Loop'}).waitFor()
+          await panel.getByRole('button',{name:'Loop',exact:true}).click()
+          await menu.getByRole('menu',{name:'Loop'}).waitFor({state:'hidden'})
+          await page.keyboard.press('Escape')
+          await menu.getByRole('button',{name:'Practice Review',exact:true}).waitFor()
+          await menu.getByRole('button',{name:'Practice Controls',exact:true}).click()
+          const quick = page.locator('.coach-options')
+          await quick.getByRole('group',{name:'Hands',exact:true}).waitFor()
+          const wait = quick.getByRole('button',{name:'Wait',exact:true})
+          await wait.click()
+          await quick.getByText('Guide audio').waitFor()
+          await wait.click()
+          await quick.locator('button[aria-pressed="true"]').filter({hasText:/^Wait$/}).waitFor()
+          if (await page.locator('.pf-bar, .android-transport-actions').locator('[aria-label="Practice hand"], [aria-label^="Wait"], [aria-label="Auto left hand"]').count())
+            throw Error('Duplicate practice controls on toolbar')
+        } else {
+          await menu.locator('header [aria-label="Close"]').click()
+          if (mode === 'play' && !android) {
+            await page.evaluate(() => window.store.setState({noteEditorActive:true}))
+            await bird.waitFor({state:"detached"})
+            await toggle.click()
+            await detail('playback')
+            await menu.getByLabel('Tempo display').waitFor()
+            await menu.locator('header [aria-label="Close"]').click()
+            await page.evaluate(() => window.store.setState({noteEditorActive:false}))
+          }
+        }
+        console.log('Playback menu passed',mode,android?'Android':'desktop')
+      }
+      if (errors.length) throw Error(errors.join(' '))
+      await page.close()
+      continue
+    }
+    if (process.env.PRAXIANO_FULLSCREEN_ONLY) {
+      const toggle = page.locator('[data-fullscreen-toggle]')
+      async function checkCaption() {
+        if (android) return
+        const metrics = await toggle.evaluate(button => {
+          const header = button.closest('.ws-player-nav')
+          if (!header) throw Error('Missing desktop fullscreen action in header')
+          const menu = header.querySelector('[data-player-menu]').getBoundingClientRect()
+          const box = button.getBoundingClientRect()
+          return [box.width - menu.width, box.height - menu.height, box.top - menu.top,
+            innerWidth - parseFloat(getComputedStyle(header).paddingRight) - box.right,
+            Math.max(0, header.querySelector('nav').getBoundingClientRect().right - box.left)]
+        })
+        if (metrics.some(delta => Math.abs(delta) > 1)) throw Error('Caption alignment ' + metrics)
+      }
+      await checkCaption()
+      await click('Play')
+      await checkCaption()
+      const full = page.locator('[data-fullscreen-player]')
+      const idle = page.locator('[data-fullscreen-player][data-idle-player]')
+      await toggle.click()
+      await full.waitFor()
+      await idle.waitFor()
+      await toggle.waitFor({state:'hidden'})
+      const key = page.locator('[data-android-note="60"]').first()
+      await key.tap()
+      if (await toggle.isVisible()) throw Error('Playing woke toolbar')
+      if (android) await page.touchscreen.tap(220, 26)
+      else await page.mouse.move(230, 3)
+      await toggle.waitFor()
+      await toggle.click()
+      await full.waitFor({state:'detached'})
+      await page.evaluate(() => window.showTestSong())
+      await page.keyboard.press('F11')
+      await full.waitFor()
+      await page.evaluate(() => window.startTestPractice())
+      await full.waitFor()
+      await idle.waitFor()
+      await page.keyboard.press('Escape')
+      await full.waitFor({state:'detached'})
+      if (!(await page.evaluate(() => window.testPractice.getState().active))) throw Error('Fullscreen ended practice')
+      if (errors.length) throw Error(errors.join(' '))
+      await page.evaluate(() => window.store.getState().openSettingsWindow('appearance'))
+      const card = page.locator('[data-setting-card="fullscreen"]')
+      const delay = card.getByRole('combobox')
+      if (await delay.inputValue() !== '3') throw Error('Wrong fullscreen delay')
+      await delay.selectOption('5')
+      for (const name of ['Start in fullscreen','Show musical information in fullscreen','Auto-hide fullscreen controls'])
+        await card.getByRole('switch',{name,exact:true}).click()
+      if (await delay.isEnabled()) throw Error('Hide delay still active')
+      if (await card.evaluate(el => el.scrollWidth > el.clientWidth + 1)) throw Error('Fullscreen settings overflow')
+      await page.reload()
+      await page.waitForFunction(() => window.nativeFullscreen === true)
+      await page.locator('.ws-hero').waitFor()
+      await click('Play')
+      await full.waitFor()
+      await page.locator('[data-piano-roll-area] .pf-chord [data-tour="chord-name"]').waitFor({state:'attached'})
+      await page.waitForTimeout(5200)
+      if (!(await toggle.isVisible())) throw Error('Toolbar hidden with auto-hide off')
+      await toggle.click()
+      await page.waitForFunction(() => window.nativeFullscreen === false)
+      console.log('Fullscreen passed', android ? 'Android' : 'desktop')
+      await page.close()
+      continue
+    }
+    if (process.env.PRAXIANO_MENU_ONLY) {
+      for (const [width,height] of [[1440,820],[768,1024],[375,812],[812,375]]) {
+        await page.setViewportSize({width,height})
+        for (const name of ['Home','Library','Exercises','Progress','Studio']) {
+          await click(name)
+          await page.waitForFunction(name => document.querySelector('.ws-navigation [aria-current=page]')?.getAttribute('aria-label')===name,name)
+          const button = page.locator('[data-player-menu]')
+          await button.click()
+          const dialog = page.locator('dialog.ws-player-menu[open]')
+          await dialog.getByRole('button',{name:'Settings',exact:true}).waitFor()
+          if (await page.locator('.ws-navigation :is(.sync-indicator,[aria-label="Settings"])').count())
+            throw Error('Unexpected navigation controls on '+name)
+          if (name === 'Home') {
+            await dialog.getByRole('button',{name:'Settings',exact:true}).click()
+            const settings = page.getByRole('dialog',{name:'Settings',exact:true})
+            await settings.getByRole('button',{name:'Close',exact:true}).click()
+          } else await dialog.locator('[data-menu-close]').click()
+        }
+        console.log('Browse menus passed',width,height,android?'Android':'desktop')
+      }
+      await page.setViewportSize({width:1440,height:820})
+
+      await click('Play')
+      await page.locator('.free-play-trails').waitFor()
+      if (await page.locator('.free-play :is(button, select)').count()) throw Error('Unexpected Free Play prompt')
+      await page.keyboard.press('Control+o')
+      await page.getByRole('button', {name:'Import file', exact:true}).waitFor()
+      await click('Play')
+      if (android) {
+        await page.evaluate(() => window.store.setState({ keyboardSize: 25 }))
+        const controls = page.locator('.android-octave-controls')
+        for (const [width, height] of [[375,812],[812,375]]) {
+          await page.setViewportSize({width, height})
+          await controls.waitFor()
+          if (!await controls.evaluate(el => {
+            const area = el.closest('[data-piano-roll-area]')?.getBoundingClientRect()
+            const box = el.getBoundingClientRect()
+            return area && Math.abs(box.top - area.top) < 1 && box.bottom <= area.bottom &&
+              [el, ...el.querySelectorAll('button')].every(node => getComputedStyle(node).backgroundColor === 'rgba(0, 0, 0, 0)')
+          })) throw Error('Octave overlay position or background')
+          await controls.getByLabel('Higher octave').click()
+          await controls.getByLabel('Lower octave').click()
+        }
+      }
+      await checkToolbarAlignment()
+      const toggle = page.locator('[data-player-menu]')
+      const menu = page.locator('dialog.ws-player-menu')
+      for (const [width, height, full] of [[768,1024,true],[600,960,true],[812,375,false],[375,812,false],[1440,820,true]]) {
+        await page.setViewportSize({ width, height })
+        await page.locator('.ws-player-nav').waitFor({ state: full ? 'visible' : 'hidden' })
+        await page.locator(full ? '.ws-navigation [data-player-menu]' : ':is(.pf-bar, .android-transport-actions) [data-player-menu]').waitFor()
+        if (await page.locator('.ws-navigation [aria-label="Back"]').count()) throw Error('Unexpected navigation Back')
+        if (await toggle.count() !== 1) throw Error('Duplicate player menu')
+        await toggle.click()
+        await menu.getByRole('group', { name: 'Navigation' }).waitFor({state: full ? 'hidden' : 'visible'})
+        await detail('audio')
+        if (await menu.locator('header [aria-label="Back"]').count()) throw Error('Unexpected menu Back')
+        if (await menu.locator('[data-hint="Console Mixer"]').isEnabled()) throw Error('Free play mixer enabled')
+        await menu.getByRole('button', { name: 'Close', exact: true }).click()
+      }
+      // Opening a menu must not recreate the instrument or clear a held chord.
+      await page.evaluate(() => {
+        window.menuKeyboard = document.querySelector('[data-keyboard-keys]')
+        window.menuCanvas = document.querySelector('[data-waterfall]')
+        window.liveKeys.setState({midiHeldKeys:new Set([60,64,67])})
+      })
+      await toggle.click()
+      await detail('keyboard')
+      for (const [width,height] of [[375,812],[812,375],[600,599],[600,600]]) {
+        await page.setViewportSize({width,height})
+        await menu.getByLabel('Keyboard size').waitFor()
+        const fits = await menu.evaluate(el => {
+          el.style.fontSize = '18px'
+          return [el,...el.querySelectorAll('.ws-player-menu-body,.ws-menu-content,.pf-piano-options,.ws-menu-navigation')].every(n => n.scrollWidth <= n.clientWidth+1)
+        })
+        if (!fits) throw Error('Large text overflow '+width+'x'+height)
+      }
+      await menu.evaluate(el=>{ el.style.fontSize=''; if (el.dispatchEvent(new Event('cancel',{cancelable:true}))) el.close() })
+      await menu.locator('[data-menu-page=keyboard]:focus').waitFor()
+      await page.mouse.click(599,599)
+      await menu.waitFor({state:'hidden'})
+      await page.evaluate(() => {
+        if (!window.menuKeyboard || window.menuKeyboard !== document.querySelector('[data-keyboard-keys]') ||
+            !window.menuCanvas || window.menuCanvas !== document.querySelector('[data-waterfall]'))
+          throw Error('Menu replaced the instrument')
+        if (![60,64,67].every(pitch=>window.liveKeys.getState().midiHeldKeys.has(pitch))) throw Error('Menu cleared held notes')
+        window.liveKeys.setState({midiHeldKeys:new Set()})
+      })
+      await page.setViewportSize({width:1440,height:820})
+      for (const group of ['audio','midi']) {
+        await toggle.click()
+        await detail('audio')
+        await menu.locator('[data-endpoint=' + group + ']').click()
+        await menu.waitFor({ state: 'hidden' })
+        await page.waitForFunction(group => window.store.getState().settingsWindowGroup === group, group)
+        await page.getByRole('dialog', {name:'Settings',exact:true}).getByRole('button', {name:'Close',exact:true}).click()
+      }
+      await page.evaluate(() => window.showTestSong())
+      await toggle.click()
+      await detail('audio')
+      await menu.locator('[data-hint="Console Mixer"]').click()
+      if (android) {
+        await page.locator('.android-tracks input[type=range]').first().waitFor()
+        await page.getByLabel('Close tracks').click()
+        await page.evaluate(() => window.startTestPractice())
+        await toggle.click()
+        await detail('audio')
+      await menu.locator('[data-hint="Console Mixer"]').click()
+        await page.locator('.android-tracks .practice-mixer').waitFor()
+      } else {
+        await page.waitForFunction(() => window.store.getState().mixerOpen)
+        await page.evaluate(() => window.store.getState().setMixerOpen(false))
+        for (const practice of [false, true]) {
+          if (practice) await page.evaluate(() => window.startTestPractice())
+          const loop = page.locator('.pf-bar button:has(.lucide-repeat)')
+          await loop.waitFor()
+          await page.locator('.ws-navigation [data-player-menu]').waitFor()
+          await checkToolbarAlignment()
+          const matches = await loop.evaluate(button => {
+            const peer = document.querySelector('.pf-bar button:has(.lucide-skip-back)')
+            const style = el => {
+              const css = getComputedStyle(el)
+              return [css.width, css.height, css.border, css.backgroundColor, css.color,
+                getComputedStyle(el.querySelector('svg')).strokeWidth].join('|')
+            }
+            return style(button) === style(peer)
+          })
+          if (!matches) throw Error('Loop button differs from Restart')
+          if (practice) {
+            await loop.click()
+            await page.getByRole('menu', {name:'Loop',exact:true}).waitFor()
+          }
+        }
+      }
+      if (errors.length) throw Error(errors.join(' '))
+      console.log('Player menu passed', android ? 'Android' : 'desktop')
+      await page.close()
+      continue
+    }
     if (process.env.PRAXIANO_REVIEW_ONLY) {
       await click('Play')
       await page.locator('[data-waterfall]').waitFor()
@@ -401,9 +1109,10 @@ try {
       if (!android) {
         await page.evaluate(async () => {
           window.endTestPractice()
-          window.testLayout.setState({advanced:true})
           window.store.setState({loopRegionEnabled:true})
         })
+        await page.locator('[data-player-menu]').click()
+        await detail('playback')
         await page.locator('canvas[aria-label="Loop region"]').evaluate(async canvas => {
           const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
           await frame()
@@ -559,7 +1268,8 @@ try {
       await page.close()
       continue
     }
-    await page.locator('.sync-indicator:visible').first().click()
+    await page.locator('[data-player-menu]').click()
+    await page.locator('dialog.ws-player-menu .sync-indicator').click()
     const syncSettings = page.getByRole('dialog', { name: 'Settings', exact: true })
     await syncSettings.getByRole('button', { name: 'Resume sync' }).waitFor()
     const storage = syncSettings.getByRole('table')
@@ -596,6 +1306,13 @@ try {
           throw Error('Unexpected sync request '+url)
         }
       })
+      const connection = syncSettings.locator('.sync-dashboard > details').first()
+      const disconnect = syncSettings.getByRole('button',{name:'Disconnect'})
+      if (await disconnect.isVisible()) throw Error('Disconnect next to routine actions')
+      await connection.locator('summary').click()
+      await disconnect.waitFor()
+      if (android) await syncSettings.getByRole('button',{name:'Restore removed downloads'}).waitFor()
+      await connection.locator('summary').click()
       await syncSettings.getByRole('button',{name:'Verify Sync'}).click()
       await syncSettings.getByText(/Checksums checked/).waitFor()
       await syncSettings.getByText(/MIDI downloads/).click()
@@ -613,6 +1330,12 @@ try {
       if(history?.length!==1 || history[0].result!=='Successful' || JSON.stringify(history).includes('fixture'))
         throw Error('Sync activity not saved safely')
       if (errors.length) throw Error(errors.join(' '))
+      await connection.locator('summary').click()
+      const device = syncSettings.getByLabel('Device name')
+      await device.fill('Pending device name')
+      await syncSettings.getByRole('button',{name:'Pause',exact:true}).click()
+      await syncSettings.getByRole('button',{name:'Resume sync'}).waitFor()
+      if (await device.inputValue() !== 'Pending device name') throw Error('Pause discarded Sync draft')
       console.log('Sync dashboard passed',android?'Android':'desktop')
       await page.close()
       continue
@@ -1174,17 +1897,7 @@ try {
       await page.waitForTimeout(300)
       const tap = await pixels()
       if (tap.above < 3 || tap.below < 3) throw Error('Short note lost its glow ' + JSON.stringify(tap))
-      await page.evaluate(() => window.liveKeys.setState({ midiHeldKeys: new Set([60]) }))
-      const prompt = page.locator('.free-play-prompt button')
-      await prompt.focus()
-      await page.waitForFunction(() => {
-        const prompt = document.querySelector('.free-play-prompt')
-        return prompt.contains(document.activeElement) && getComputedStyle(prompt).opacity === '1'
-      })
-      await page.evaluate(() => {
-        document.activeElement.blur()
-        window.liveKeys.setState({ midiHeldKeys: new Set() })
-      })
+      if (await page.locator('.free-play :is(button, select)').count()) throw Error('Unexpected controls over Free Play')
       if (android) await checkBlackKeyChord()
       else await checkTypingChords()
       await page.evaluate(() => { window.cachedBars.restore(); window.surface.setState(window.savedSurface) })
@@ -1202,15 +1915,17 @@ try {
     await settings.getByRole('combobox', { name: 'Starting level' }).waitFor()
     await checkSettings('Learning')
     const learningTab = settings.getByRole('tab', { name: 'Learning' })
-    await learningTab.focus()
-    await page.keyboard.press('ArrowLeft')
+    if (await learningTab.count()) {
+      await learningTab.focus()
+      await page.keyboard.press('ArrowLeft')
+    } else await settings.getByLabel('Section', {exact:true}).selectOption('0')
     await setting('practiceWaitOnEntry').waitFor()
     await checkSettings('Practice')
     await page.keyboard.press('Control+f')
     if (!(await search.evaluate((el) => el === document.activeElement)))
       throw Error('Settings search shortcut')
     await search.fill('mastery goals')
-    await setting('learningPreferences').waitFor()
+    await settings.locator('[data-settings-result=learningPreferences]').waitFor()
     await settings.getByRole('button', { name: 'Clear search' }).click()
     await setting('practiceWaitOnEntry').waitFor()
     await settings.getByRole('button', { name: 'Close', exact: true }).click()
@@ -1263,6 +1978,8 @@ try {
     await scope.selectOption('all')
     await page.waitForFunction(() => window.store.getState().hitEffectScope === 'all')
     await scope.selectOption('keyboard')
+    const infoSection = settings.locator('.settings-disclosure > button').filter({hasText:'Musical information'})
+    if (await infoSection.count()) await infoSection.click()
     for (const name of ['Octave guides', 'Live notation']) {
       const toggle = setting('musicalInfo').getByRole('switch', { name })
       const initial = await toggle.isChecked()
@@ -1291,17 +2008,21 @@ try {
           throw Error('Wait obscured at ' + width)
         await checkSettings('Practice ' + width)
         if (width === 640) {
+          await page.keyboard.press('Control+f')
           await search.fill('mastery')
+          await settings.getByRole('button', {name:'Cancel',exact:true}).click()
           await settings.getByRole('combobox', { name: 'Category' }).selectOption('audio')
-          if (await search.inputValue()) throw Error('Category retained search')
-        } else await settings.getByRole('button', { name: 'Audio', exact: true }).click()
+          if (await settings.locator('[data-settings-search]').inputValue()) throw Error('Category retained search')
+        } else if (await settings.locator('.settings-category').isVisible())
+          await settings.locator('.settings-category').selectOption('audio')
+        else await settings.getByRole('button', { name: 'Audio', exact: true }).click()
         await setting('soundEngine').waitFor()
         await checkSettings('Audio ' + width)
         for (const [id, name, card] of [
           ['controls', 'Controls', 'playerControls'],
           ['piano-roll', 'Visual Settings', 'visualEffects'],
         ]) {
-          if (width === 640)
+          if (await settings.locator('.settings-category').isVisible())
             await settings.getByRole('combobox', { name: 'Category' }).selectOption({ label: name })
           else await settings.getByRole('button', { name, exact: true }).click()
           await setting(card).waitFor()
@@ -1318,7 +2039,7 @@ try {
               throw Error('Desktop tool shown on Android')
             await click('Piano video')
             await page.locator('.ws-tool .ws-studio-song').waitFor()
-            await click('Back')
+            await click('Studio')
             await page.locator('.ws-studio').waitFor()
           }
           const overflow = await page
@@ -1358,7 +2079,7 @@ try {
       await phoneDialog.getByRole('button', { name: 'Home', exact: true }).click()
       await page.locator('.ws-hero').waitFor()
       await page.evaluate(() => window.store.getState().openSettingsWindow('audio'))
-      await page.locator('[data-settings-search]').waitFor()
+      await setting('soundEngine').waitFor()
       if (await page.getByText('VST3', { exact: true }).count()) throw Error('Android displayed VST3')
     } else {
       const homePositions = await coordinates()
@@ -1366,10 +2087,10 @@ try {
         await page.evaluate(
           () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
         )
-        if ((await page.getByRole('button', { name: /^(All settings|Settings)$/ }).count()) !== 1)
-          throw Error('Expected one Settings entry on ' + screen)
-        if (await page.locator('.sync-indicator:visible').count() !== 1)
-          throw Error('Expected one sync indicator on ' + screen)
+        if (await page.locator('[data-player-menu]:visible').count() !== 1)
+          throw Error('Expected one menu on ' + screen)
+        if (await page.locator('.ws-navigation :is(.sync-indicator,[aria-label="Settings"])').count())
+          throw Error('Unexpected navigation controls on ' + screen)
         const actual = await coordinates()
         if (actual.length !== 7 || JSON.stringify(actual) !== JSON.stringify(homePositions))
           throw Error(screen + ' moved navigation ' + JSON.stringify({ homePositions, actual }))
@@ -1384,7 +2105,8 @@ try {
       const navBar = page.locator('.ws-player-nav nav')
       if (await navBar.evaluate((el) => el.getBoundingClientRect().left > 10))
         throw Error('Navigation not left aligned')
-      await navBar.getByRole('button', { name: 'Settings', exact: true }).click()
+      await page.locator('[data-player-menu]').click()
+      await page.locator('dialog.ws-player-menu').getByRole('button', { name: 'Settings', exact: true }).click()
       await settings.waitFor()
       await settings.getByRole('button', { name: 'Close', exact: true }).click()
       for (const name of ['Exercises', 'Progress', 'Studio', 'Home']) {
@@ -1461,21 +2183,11 @@ try {
       await page.evaluate(() => window.liveKeys.setState({ midiHeldKeys: new Set() }))
       await dock.getByRole('button', { name: 'Reset layout' }).click()
       await closeSettings()
-      await bar.getByRole('button', { name: 'Focus', exact: true }).click()
-      await bar.getByRole('button', { name: 'Restore', exact: true }).click()
-      await bar.locator('[data-tour="chord-name"]').waitFor()
+      await bar.getByRole('button', { name: 'Fullscreen', exact: true }).click()
+      await bar.getByRole('button', { name: 'Exit fullscreen', exact: true }).click()
+      if (await bar.locator('[data-tour="chord-name"]').count()) throw Error('Chord still in toolbar')
       if (await page.locator('[data-keyboard-header]').count()) throw Error('Duplicate Play chord strip')
-      const pianoToggle = bar.locator('[popovertarget="pf-piano-menu"]')
-      await pianoToggle.click()
-      const pianoMenu = page.locator('#pf-piano-menu')
-      const size = pianoMenu.getByRole('combobox')
-      const previous = await size.inputValue()
-      const next = previous === '61' ? '88' : '61'
-      await size.selectOption(next)
-      await page.waitForFunction(n => window.store.getState().keyboardSize === Number(n), next)
-      await size.selectOption(previous)
-      await page.keyboard.press('Escape')
-      await pianoMenu.waitFor({ state: 'hidden' })
+      if (await bar.locator('[popovertarget="pf-piano-menu"]').count()) throw Error('Piano menu visible in Free Play')
       const drawer = page.locator('.player-drawer')
       const resize = drawer.getByRole('separator', { name: 'Panel width' })
       const drawerWidth = () => drawer.evaluate((el) => el.getBoundingClientRect().width)
@@ -1517,8 +2229,8 @@ try {
       await page.locator('[data-practice-picker]').waitFor()
       await playerNav.getByRole('button', { name: 'Play', exact: true }).click()
       await page.locator('[data-practice-picker]').waitFor({ state: 'hidden' })
-      await page.setViewportSize({ width: 900, height: 640 })
-      const compactMenu = page.locator('.toolbar-icon-action[title="Menu"]')
+      await page.setViewportSize({ width: 900, height: 480 })
+      const compactMenu = page.locator('[data-player-menu]')
       await compactMenu.click()
       const compactDialog = page.getByRole('dialog', { name: 'Menu', exact: true })
       await compactDialog.getByRole('button', { name: 'Practice', exact: true }).click()
@@ -1526,7 +2238,7 @@ try {
       await compactMenu.click()
       await compactDialog.getByRole('button', { name: 'Play', exact: true }).click()
       await page.setViewportSize({ width: 1440, height: 820 })
-      await compactMenu.waitFor({ state: 'hidden' })
+      await compactMenu.waitFor({ state: 'visible' })
       await playerNav.getByRole('button', { name: 'Home' }).click()
       await page.locator('.ws-hero').waitFor()
       await page.evaluate(() => window.store.getState().openSettingsWindow('audio'))
@@ -1542,13 +2254,15 @@ try {
         .waitFor()
       await settings.getByRole('button', { name: 'Close', exact: true }).click()
       await click('Play')
+      await page.locator('[data-player-menu]').click()
+      await detail('audio')
       const instrument = page.getByRole('button', { name: 'Instrument', exact: true })
       await page.evaluate(() => window.mockInstrument(true, false, true))
       await page.waitForFunction(() => !!window.finishOpening)
       if (await instrument.count()) throw Error('Instrument exposed during VST3 load')
       await page.evaluate(() => window.finishOpening())
-      await page.getByTitle('Instrument editor', { exact: true }).waitFor()
-      if ((await page.locator('[data-tour=audio-output]').first().textContent()).trim() !== 'VST3')
+      await page.locator('[data-hint="Instrument editor"]').waitFor()
+      if ((await page.locator('[data-endpoint=audio]').first().textContent()).trim() !== 'VST3')
         throw Error('VST3 output label')
       await instrument.click()
       if ((await page.evaluate(() => window.instrumentCommand)) !== 'editor')
@@ -1566,7 +2280,7 @@ try {
     if (!android) await page.evaluate(() => window.store.setState({ audioEngine: 'gm' }))
     await page.evaluate(() => window.testStudio())
     await openGroup('audio')
-    const output = page.locator('[data-tour=audio-output]').first()
+    const output = page.locator('[data-endpoint=audio]').first()
     for (const label of ['Basic','SoundFont','MIDI','Basic']) {
       const engine = setting('soundEngine').getByRole('button',{name:label,exact:true})
       await engine.click()
@@ -1632,7 +2346,7 @@ try {
     })
     if (android) {
       await openGroup('controls')
-      await setting('playerControls').locator('[data-advanced-toolbar="play"] [data-tour="tempo"]').waitFor()
+      await setting('playerControls').locator('[data-playback-controls="play"] [data-tour="tempo"]').waitFor()
       await checkSettings('Mobile playback controls')
       const loop = setting('playerControls').locator('[data-tour="loop"] button')
       for (const enabled of [true, false]) {
@@ -1688,22 +2402,26 @@ try {
         await page.screenshot({ path: tmp + '/' + (android ? 'phone' : 'desktop') + '-' + name + '.png' })
     }
     async function checkToolbarAlignment() {
+      const windowModeFree = await page.evaluate(() => window.engine.current().name === 'free')
       const items = await page.locator(android ? '.android-transport-actions' : '.pf-bar').evaluate(bar =>
         [...bar.querySelectorAll('button:has(> .toolbar-label)')].filter(b => b.offsetWidth).map(b => {
           const label = b.querySelector('.toolbar-label')
           const icon = b.querySelector('svg').getBoundingClientRect()
-          const text = label.getBoundingClientRect()
-          return { name: label.textContent, top: icon.top, height: icon.height, baseline: text.top,
-            offset: icon.left + icon.width / 2 - text.left - text.width / 2 }
+          const button = b.getBoundingClientRect()
+          return { name: label.textContent, top: icon.top, height: icon.height, caption: label.offsetWidth > 1,
+            offset: icon.left + icon.width / 2 - button.left - button.width / 2 }
         }))
-      if (items.length < 3 || items.some(i => i.height !== 20 || Math.abs(i.offset) > 1 ||
-        Math.abs(i.top - items[0].top) > 1 || Math.abs(i.baseline - items[0].baseline) > 1))
+      const caption = await page.locator('.ws-player-nav [data-fullscreen-toggle]').isVisible()
+      if (items.length + Number(caption) < (windowModeFree ? 1 : 2) || items.some(i => i.height !== 20 || Math.abs(i.offset) > 1 ||
+        Math.abs(i.top - items[0].top) > 1 || i.caption))
         throw Error('Toolbar alignment ' + JSON.stringify(items))
     }
     await checkToolbarAlignment()
     if (!android) {
       if (await page.locator('[data-tour="tracks-panel"]').count()) throw Error('Unexpected Tracks rail')
-      const mixer = page.locator('.pf-bar [title="Console Mixer"]')
+      await page.locator('[data-player-menu]').click()
+      await detail('audio')
+      const mixer = page.locator('.ws-player-menu [data-hint="Console Mixer"]')
       await mixer.click()
       await page.waitForFunction(() => window.store.getState().mixerOpen)
       await page.evaluate(() => window.store.getState().setMixerOpen(false))
@@ -1717,12 +2435,7 @@ try {
     await checkBlackRow('Play')
     await checkBlackKeyChord()
     if (await page.locator('[data-keyboard-header]').count()) throw Error('Unexpected Play strip')
-    await page.locator('.pf-chord [data-tour="chord-name"]').waitFor()
-    await page.locator('[popovertarget="pf-piano-menu"]').click()
-    await page.locator('#pf-piano-menu').getByRole('button', { name: 'Scales' }).waitFor()
-    await capture('piano-menu')
-    await page.keyboard.press('Escape')
-    await page.locator('#pf-piano-menu').waitFor({ state: 'hidden' })
+    await page.locator('[data-piano-roll-area] .pf-chord [data-tour="chord-name"]').waitFor({state:'attached'})
     if (!(await page.evaluate(() => window.startTestPractice()))) throw Error('Could not enter Practice')
     await page.waitForTimeout(300)
     const state = await page.evaluate(() => {
@@ -1734,16 +2447,18 @@ try {
       hand: window.testPractice.getState().hand,
       auto: window.store.getState().practiceAutoLeftHand,
     }))
+    await page.locator('[data-player-menu]').click()
+    await page.locator('.ws-player-menu').getByRole('button', {name:'Practice Controls',exact:true}).click()
+    const quickHands = page.locator('.coach-options .hand-choice')
     for (const enabled of [true, false]) {
       await page.evaluate(auto => {
         window.testPractice.setState({hand:'B'})
         window.store.setState({practiceAutoLeftHand:auto})
       }, enabled)
-      await page.waitForFunction(({ android, enabled }) => android
-        ? document.querySelector('.android-transport-actions [aria-label="Auto left hand"]')?.getAttribute('aria-pressed') === String(enabled)
-        : document.querySelector('.pf-bar [aria-label="Practice hand"]')?.value === (enabled ? 'R' : 'B'),
-        { android, enabled }, { timeout: 5000 })
+      await quickHands.getByRole('button', { name: enabled ? 'Right' : 'Both', pressed:true }).waitFor()
+      await page.locator('.coach-options').getByRole('button',{name:'Auto left',pressed:enabled}).waitFor()
     }
+    await page.locator('.practice-coach').getByRole('button',{name:'Close',exact:true}).first().click()
     await page.evaluate(({hand, auto}) => {
       window.testPractice.setState({hand})
       window.store.setState({practiceAutoLeftHand:auto})
@@ -1806,9 +2521,8 @@ try {
     await distance.press('Home')
     await closeSettings()
     await dimArea.waitFor({state:'detached'})
-    await page.locator('.pf-coach button').waitFor()
-    if (await page.locator('.practice-coach button').filter({ hasText: 'Quick practice' }).count())
-      throw Error('Quick practice covers notes')
+    if (await page.locator('.practice-coach').getByRole('button', { name: 'Practice Controls' }).count())
+      throw Error('Practice Controls covers notes')
     const readPassage = () =>
       page.evaluate(() => {
         const s = window.store.getState()
@@ -1891,14 +2605,14 @@ try {
     await checkVisibleKeys('Practice effects off')
     if (android) {
       await openGroup('controls')
-      await setting('playerControls').locator('[data-mobile-practice-controls]').first().waitFor()
+      await setting('playerControls').locator('[data-playback-controls]').first().waitFor()
       await checkSettings('Mobile practice controls')
       const tabs = setting('playerControls').locator('.pf-tabs')
       await tabs.getByRole('button', { name: 'Playback', exact: true }).click()
       await setting('playerControls').locator('.pf-dock .pf-time').waitFor()
       await checkSettings('Playback controls during practice')
       await tabs.getByRole('button', { name: 'Practice', exact: true }).click()
-      await setting('playerControls').locator('[data-advanced-toolbar="practice"]').waitFor()
+      await setting('playerControls').locator('[data-playback-controls="practice"]').waitFor()
       await closeSettings()
       if (!(await page.evaluate(() => window.testPractice.getState().waitOn)))
         throw Error('Controls changed Wait')
@@ -1921,25 +2635,15 @@ try {
     console.log('Wait waterfall positions', await page.evaluate(() => window.checkWaitScroll()))
     const freePlay = page.getByRole('button', { name: 'Free Play', exact: true })
     if (await freePlay.count()) throw Error('Free Play visible during Practice')
-    if (!android) {
-      await openGroup('controls')
-      await page.locator('.pf-dock').getByRole('button', { name: 'Full toolbar' }).click()
-      await page.locator('[data-advanced-toolbar="practice"] [data-tour="practice-tempo"]').waitFor()
-      await page.evaluate(() => { window.advancedBar = document.querySelector('[data-advanced-toolbar]') })
-    }
+    await page.locator('[data-player-menu]').click()
+    await detail('playback')
+    await page.locator('[data-playback-controls="practice"] [data-tour="practice-tempo"]').waitFor()
     await page.evaluate(() => { window.endTestPractice(); window.store.getState().resetBpm() })
-    if (!android) {
-      await page.locator('[data-advanced-toolbar="play"] [data-tour="tempo"]').waitFor()
-      await page.evaluate(() => {
-        if (window.advancedBar !== document.querySelector('[data-advanced-toolbar]'))
-          throw Error('Advanced toolbar remounted on leaving Practice')
-        if (document.querySelector('[data-tour="practice-session"]')) throw Error('Stale practice action')
-      })
-    }
+    await page.locator('[data-playback-controls="play"] [data-tour="tempo"]').waitFor()
+    await page.locator('.ws-player-menu header [aria-label="Close"]').click()
     await freePlay.click({ timeout: 5000 })
     await page.locator('.free-play-trails').waitFor({ timeout: 5000 })
     if (!android) {
-      await page.locator('[data-advanced-toolbar="free"] .pf-compact').click()
       await page.locator('.pf-bar[data-free]').waitFor()
     }
     if (await freePlay.count() || await page.evaluate(() => !!window.store.getState().midi))

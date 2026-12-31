@@ -779,7 +779,7 @@ function ReadyStep(p: ArrangerProps & { busy: string | null; run: Run; rebuild: 
     t`Loop a few bars and repeat them.`,
     t`Read it as a score, with suggested fingering (View).`,
     t`Listen back to what you played, note by note.`,
-    t`See your progress bar by bar; every run is kept under Session.`,
+    t`See your progress bar by bar; every run is kept under Practice Review.`,
     ...(alone && !kinds.easier && !kinds.tune ? [] : [t`Switch between this song's versions while you practise.`]),
   ]
   const chopped = !!p.check?.chopped?.length

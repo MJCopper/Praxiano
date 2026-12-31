@@ -78,7 +78,7 @@ function BarCount() {
 // keys light up) or the one in the keys you're holding. Right-click chooses
 // which, and shows the chord on the keyboard to go through its inversions
 const noNotes: number[] = []
-function Chords() {
+export function PracticeChords() {
   const which = useStore(s => s.footerChord)
   // the song's chord (steady through fast runs), or every note of your part (Settings › Practice)
   const shows = useStore(s => s.toPlayShows)
@@ -249,11 +249,11 @@ export default function PracticeStrip({ mobileControls = false, onStepStart }: {
         )}
 
         {way === 'practise' && !waitOn && (
-          <Tooltip title={hearMine ? t`My part: heard` : t`My part: silent`} placement="top"
+          <Tooltip title={hearMine ? t`Guide audio: on` : t`Guide audio: off`} placement="top"
             description={hearMine ? t`Praxiano plays your part quietly with you, as a guide.` : t`Only you play your part. Click to hear it quietly with you.`}>
-            <button data-tour="practice-mine" onClick={() => setHearMine(!hearMine)} className="toolbar-icon-action app-no-drag" aria-pressed={hearMine} aria-label={t`My part`}>
+            <button data-tour="practice-mine" onClick={() => setHearMine(!hearMine)} className="toolbar-icon-action app-no-drag" aria-pressed={hearMine} aria-label={t`Guide audio`}>
               {hearMine ? <Ear {...barIcon} /> : <EarOff {...barIcon} />}
-              <ToolbarLabel>{t`My part`}</ToolbarLabel>
+              <ToolbarLabel>{t`Guide audio`}</ToolbarLabel>
             </button>
           </Tooltip>
         )}
@@ -271,7 +271,7 @@ export default function PracticeStrip({ mobileControls = false, onStepStart }: {
         )}
       </div>
 
-      <Chords />
+      <PracticeChords />
 
       {/* ── Right: view, playbar, keyboard ── */}
       <div ref={rightRef} style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: compactRight ? 8 : 14, minWidth: 0 }}>

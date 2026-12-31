@@ -7,7 +7,6 @@ import { useStore } from '../../../store'
 import { t } from '../../../utils/i18n'
 import { OptionBtn, Switch, SettingsDropdown, HelpText, GlanceLine, ZoomStepBtn, ButtonRow } from '../controls'
 import Tooltip from '../../Tooltip'
-import { MarqueeText } from '../../MarqueeText'
 import { useMidiSettings, MIDI_DEFAULTS, type ControlKind, type LiveResponse, type VelocityCurve } from '../../../store/midiSettings'
 import { observeMidiActivity, rescanMidiDevices, clearStuckNotes, resetMidiInput, rangeOf, measureKeyboardRange, forgetKeyboard, showRangePromptForTest, pressRangeKeyForTest } from '../../../hooks/useMidiInput'
 import { keyCount, rangeLabel } from '../../../utils/keyboardRange'
@@ -78,7 +77,8 @@ function Stepper({ value, min, max, step, format, onChange, label }: {
 }
 
 // Flashes each time the keyboard sends something
-function ActivityLight({ at, connected }: { at?: number; connected: boolean }) {
+function ActivityLight({ deviceKey, connected }: { deviceKey: string; connected: boolean }) {
+  const at = useMidiSettings(s => s.activity[deviceKey])
   const ref = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     if (!at || !ref.current) return
@@ -96,9 +96,9 @@ function useDiag() {
 // ── Keyboards ────────────────────────────────────────────────────────────────
 function KeyboardsControl() {
   useEffect(observeMidiActivity, [])
-  const { enabled, octave } = useComputerPiano()
+  const enabled = useComputerPiano(s => s.enabled)
+  const octave = useComputerPiano(s => s.octave)
   const devices = useMidiSettings(s => s.devices)
-  const activity = useMidiSettings(s => s.activity)
   const listenMode = useMidiSettings(s => s.listenMode)
   const selected = useMidiSettings(s => s.selectedDevices)
   const active = useMidiSettings(s => s.activeDevice)
@@ -106,80 +106,65 @@ function KeyboardsControl() {
   const toggle = (key: string) => set({ selectedDevices: selected.includes(key) ? selected.filter(k => k !== key) : [...selected, key] })
   const picking = listenMode === 'selected'
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', columnGap: 24, alignItems: 'start' }}>
+    <div className="settings-inputs">
       <ButtonRow>
-        <OptionBtn active={listenMode === 'all'} onClick={() => set({ listenMode: 'all' })}>{t`Listen to all`}</OptionBtn>
-        <OptionBtn active={listenMode === 'selected'} onClick={() => set({ listenMode: 'selected' })}>{t`Select`}</OptionBtn>
+        <OptionBtn active={!picking} onClick={() => set({ listenMode: 'all' })}>{t`Listen to all`}</OptionBtn>
+        <OptionBtn active={picking} onClick={() => set({ listenMode: 'selected' })}>{t`Select keyboards`}</OptionBtn>
       </ButtonRow>
-      <div style={{ display: 'grid', gap: 2, minWidth: 0 }}>
-        <ButtonRow>
-          <OptionBtn active={enabled} onClick={() => useComputerPiano.setState({ enabled: !enabled })}>{t`Computer keyboard`}</OptionBtn>
-          {enabled && <>
-            <OptionBtn active={false} onClick={() => useComputerPiano.setState({ octave: Math.max(0, octave - 1) })}>{t`Lower octave`}</OptionBtn>
-            <span>C{octave}</span>
-            <OptionBtn active={false} onClick={() => useComputerPiano.setState({ octave: Math.min(7, octave + 1) })}>{t`Raise octave`}</OptionBtn>
-          </>}
-        </ButtonRow>
-        {enabled && <ComputerLayout />}
-        {error && <HelpText>{t`MIDI isn't available: ${error}`}</HelpText>}
-        {!error && devices.length === 0 && <HelpText>{t`Plug one in by USB — it appears here straight away.`}</HelpText>}
-        {devices.map(d => {
-          const listening = listenMode === 'all' || selected.includes(d.key)
-          return (
-            // the tick box has a column of its own, before the light, so it never sits over the name
-            <div key={d.key} style={{ display: 'grid', gridTemplateColumns: picking ? 'auto auto minmax(0, 1fr)' : 'auto minmax(0, 1fr)', alignItems: 'center', columnGap: 8, minHeight: 30,
-              fontSize: 'var(--text-xs)', fontFamily: 'var(--font-ui)' }}>
-              {picking && <input type="checkbox" checked={selected.includes(d.key)} onChange={() => toggle(d.key)} aria-label={t`Listen: ${d.name}`} style={{ accentColor: 'var(--text-amber)', cursor: 'pointer', margin: 0 }} />}
-              <ActivityLight at={activity[d.key]} connected={d.connected} />
-              <span style={{ minWidth: 0, display: 'grid' }}>
-                <span style={{ display: 'flex', minWidth: 0 }}>
-                  <MarqueeText name={d.name} spanStyle={{ color: d.connected ? (d.key === active ? 'var(--text-amber)' : 'var(--text-default)') : 'var(--text-muted)', fontWeight: d.key === active ? 600 : 400 }} />
-                </span>
-                <span style={{ fontSize: 9, color: 'var(--text-muted)', lineHeight: 1.3, display: 'flex', flexWrap: 'wrap', columnGap: 4 }}>
-                  <span>{!d.connected ? t`unplugged` : d.key === active ? t`playing` : listening ? t`ready` : t`not listened to`}</span>
-                  {d.virtual && <span>· virtual port</span>}
-                  {!d.virtual && <KeysNote deviceKey={d.key} connected={d.connected} />}
-                  {!d.connected && <span>· <TextLink onClick={() => forgetKeyboard(d.key)}>{t`Forget`}</TextLink></span>}
-                </span>
-              </span>
+      {error && <HelpText>{t`MIDI isn't available: ${error}`}</HelpText>}
+      {!error && devices.length === 0 && <HelpText>{t`Plug one in by USB — it appears here straight away.`}</HelpText>}
+      {devices.map(d => {
+        const listening = !picking || selected.includes(d.key)
+        const playing = d.connected && d.key === active
+        const name = <span className="settings-device-name" data-playing={playing || undefined}>
+          <ActivityLight deviceKey={d.key} connected={d.connected} />
+          <strong>{d.name}</strong>
+        </span>
+        return (
+          <div className="settings-device" role="group" aria-label={d.name} key={d.key}>
+            {picking ? <label>
+              <input type="checkbox" checked={listening} onChange={() => toggle(d.key)} aria-label={t`Listen: ${d.name}`} />
+              {name}
+            </label> : name}
+            <div className="settings-device-status">
+              {!d.connected ? t`unplugged` : !listening ? t`not listened to` : playing ? t`playing` : t`ready`}
+              {d.virtual && <> · {t`Virtual port`}</>}
             </div>
-          )
-        })}
-      </div>
+            {!d.virtual && <KeysNote deviceKey={d.key} connected={d.connected} />}
+            {!d.connected && <button onClick={() => forgetKeyboard(d.key)}>{t`Forget`}</button>}
+          </div>
+        )
+      })}
+      <label className="settings-computer-input">
+        {t`Computer keyboard`}
+        <Switch value={enabled} label={t`Computer keyboard`} onChange={enabled => useComputerPiano.setState({ enabled })} />
+      </label>
+      {enabled && <>
+        <div className="settings-octaves">
+          <button disabled={octave <= 0} onClick={() => useComputerPiano.setState({ octave: octave - 1 })}>{t`Lower octave`}</button>
+          <output>C{octave}</output>
+          <button disabled={octave >= 7} onClick={() => useComputerPiano.setState({ octave: octave + 1 })}>{t`Raise octave`}</button>
+        </div>
+        <ComputerLayout />
+      </>}
     </div>
   )
 }
 
-// A small underlined action under a keyboard's name
-function TextLink({ onClick, children }: { onClick: () => void; children: ReactNode }) {
-  return (
-    <button onClick={onClick}
-      style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 9, fontFamily: 'var(--font-ui)', color: 'var(--text-inactive)', textDecoration: 'underline', textUnderlineOffset: 2 }}
-      onMouseEnter={e => e.currentTarget.style.color = 'var(--text-amber)'}
-      onMouseLeave={e => e.currentTarget.style.color = 'var(--text-inactive)'}>
-      {children}
-    </button>
-  )
-}
-
-// "· 61 keys, C2–C7 · Measure again" under a keyboard's name — the range the
-// player showed Praxiano (KeyboardRangePrompt), which sizes the on-screen keyboard
 function KeysNote({ deviceKey, connected }: { deviceKey: string; connected: boolean }) {
-  useMidiSettings(s => s.keyRanges); useMidiSettings(s => s.simRanges); useMidiSettings(s => s.devices)
   const naming = useStore(s => s.noteNaming)
   const acc = useStore(s => s.accidentals)
-  const r = rangeOf(deviceKey)
-  const link = (label: string) => <TextLink onClick={() => measureKeyboardRange(deviceKey)}>{label}</TextLink>
-  return (
-    <>
-      {r && <span>· {t`${keyCount(r)} keys, ${rangeLabel(r, naming, acc)}`}</span>}
-      {connected && <span>· {link(r ? t`Measure again` : t`Measure keys`)}</span>}
-      {connected && r && keyCount(r) <= 49 && <>
-        {r.low >= 12 && <TextLink onClick={() => shiftMidiRange(deviceKey, -1)}>{t`Controller octave down`}</TextLink>}
-        {r.high <= 115 && <TextLink onClick={() => shiftMidiRange(deviceKey, 1)}>{t`Controller octave up`}</TextLink>}
+  const r = useMidiSettings(() => rangeOf(deviceKey))
+  return <>
+    {r && <span>{t`${keyCount(r)} keys, ${rangeLabel(r, naming, acc)}`}</span>}
+    {connected && <div className="settings-device-actions">
+      <button onClick={() => measureKeyboardRange(deviceKey)}>{r ? t`Measure again` : t`Measure keys`}</button>
+      {r && keyCount(r) <= 49 && <>
+        <button disabled={r.low < 12} aria-label={t`Controller octave down`} onClick={() => shiftMidiRange(deviceKey, -1)}>{t`Octave −`}</button>
+        <button disabled={r.high > 115} aria-label={t`Controller octave up`} onClick={() => shiftMidiRange(deviceKey, 1)}>{t`Octave +`}</button>
       </>}
-    </>
-  )
+    </div>}
+  </>
 }
 
 // ── Reconnect automatically ──────────────────────────────────────────────────
@@ -292,9 +277,7 @@ function KeyLightsControl() {
         const setup = lightSetupFor(d.key)
         return (
           <div key={d.key} style={{ display: 'grid', rowGap: 6 }}>
-            <span style={{ display: 'flex', minWidth: 0, fontSize: 'var(--text-xs)', fontFamily: 'var(--font-ui)' }}>
-              <MarqueeText name={d.name} spanStyle={{ color: 'var(--text-default)' }} />
-            </span>
+            <strong className="settings-device-name">{d.name}</strong>
             <SettingsDropdown value={choiceOf(setup)} options={modes} onChange={(c) => setLightSetup(d.key, setupForChoice(c, setup))} />
             {choiceOf(setup) === 'notes' && (
               <Stepper label={t`Channel`} value={setup.channel} min={1} max={16} step={1} format={v => String(v)}
@@ -314,7 +297,7 @@ function KeyLightsExtra() {
   const on = useMidiSettings(s => s.keyLightsEnabled)
   if (!on) return null
   return (
-    <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', columnGap: 16, alignItems: 'start' }}>
+    <div className="settings-stack-small" style={{ marginTop: 12, display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', columnGap: 16, alignItems: 'start' }}>
       <div style={{ minWidth: 0 }}>
         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-faint)', lineHeight: 1.5, fontFamily: 'var(--font-ui)', fontStyle: 'italic', marginBottom: 10 }}>
           {t`The menu under each plugged-in keyboard sets how Praxiano switches its lights on. Pick the one for your keyboard, then press Try it to check.`}
@@ -347,7 +330,7 @@ function SimLitKeys({ low, high, lit }: { low: number; high: number; lit: Map<nu
         const black = isBlackKey(n)
         const c = lit.get(n)
         return (
-          <div key={n} title={String(n)} style={{
+          <div key={n} data-hint={String(n)} style={{
             position: 'absolute', left: `${k.x * 100}%`, width: `${k.width * 100}%`, top: 0, height: black ? '60%' : '100%', zIndex: black ? 1 : 0,
             boxSizing: 'border-box', borderRight: black ? 'none' : '1px solid var(--key-white-border)',
             background: c ? `rgb(${c[0]}, ${c[1]}, ${c[2]})` : black ? 'var(--border-row)' : 'var(--key-white-bg)',
@@ -378,7 +361,7 @@ export function KeyLightsTestPanel() {
   return (
     <div style={{ marginTop: 12, padding: 8, border: '1px dashed var(--border2)', borderRadius: 4 }}>
       <div style={{ fontSize: 9, fontWeight: 600, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 6 }}>Key lights · simulated keyboards, session only</div>
-      {!useMidiSettings.getState().keyLightsEnabled && <div style={{ fontSize: 9, color: 'var(--text-amber)', marginBottom: 6 }}>Key lights are switched off: turn them on under MIDI Keyboard › Key lights first.</div>}
+      {!useMidiSettings.getState().keyLightsEnabled && <div style={{ fontSize: 12, color: 'var(--text-amber)', marginBottom: 6 }}>Key lights are switched off: turn them on under MIDI Keyboard › Key lights first.</div>}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 6 }}>
         {sim.models.map(m => btn(m.key === 'partykeys' ? 'PartyKeys' : m.key === 's88' ? 'S88 MK3' : m.key === 'mpk' ? 'MPK mini' : m.key === 'loopmidi' ? 'loopMIDI' : 'Launchkey', () => setTarget(m.key), true, target === m.key))}
       </div>
@@ -395,7 +378,7 @@ export function KeyLightsTestPanel() {
         {btn('Try it', tryKeyLights, plugged)}
       </div>
       {plugged && <SimLitKeys low={model.low ?? 21} high={model.high ?? 108} lit={lit} />}
-      <div style={{ fontFamily: 'var(--font-mono)', fontSize: 9, color: 'var(--text-muted)', lineHeight: 1.5, minHeight: 40, wordBreak: 'break-all' }}>
+      <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.5, minHeight: 40, wordBreak: 'break-all' }}>
         {sent.length ? sent.map((s, i) => <div key={i}>{s}</div>) : 'Nothing sent yet.'}
       </div>
     </div>
@@ -598,7 +581,7 @@ function PedalsControl() {
         <SwitchRow key={k} label={label} value={controls[k]} dim={!detected[k]}
           onChange={v => set({ controls: { ...controls, [k]: v } })}
           note={
-            <span style={{ fontSize: 9, color: k === 'sustain' && sustainDown ? 'var(--text-amber)' : 'var(--text-muted)' }}>
+            <span style={{ fontSize: 12, color: k === 'sustain' && sustainDown ? 'var(--text-amber)' : 'var(--text-muted)' }}>
               {k === 'sustain' && sustainDown ? t`· down` : detected[k] ? t`· detected` : t`· not detected`}
             </span>
           } />

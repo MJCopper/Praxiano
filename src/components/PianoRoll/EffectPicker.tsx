@@ -27,6 +27,7 @@ export function EffectPicker() {
   return (
     <select
       aria-label={t`Pattern`}
+      data-hint={enabled ? HIT_EFFECT_DESCRIPTIONS[pattern] : undefined}
       value={enabled ? pattern : 'off'}
       onChange={e => {
         const value = e.currentTarget.value
@@ -36,33 +37,32 @@ export function EffectPicker() {
     >
       {!enabled && <option value="off">{t`Off`}</option>}
       {(Object.keys(names) as HitEffectPattern[]).map(p => (
-        <option key={p} value={p} title={HIT_EFFECT_DESCRIPTIONS[p]}>{names[p]}</option>
+        <option key={p} value={p} aria-description={HIT_EFFECT_DESCRIPTIONS[p]}>{names[p]}</option>
       ))}
     </select>
   )
 }
 
+const presets = [
+  {name:t`Classic`, hitEffectPattern:'neonGlow', hitEffectBloomIntensity:0.7, hitEffectBloomSpread:2, hitEffectBloomThreshold:0.6},
+  {name:t`Neon Mist`, hitEffectPattern:'neonMist', hitEffectBloomIntensity:1.5, hitEffectBloomSpread:4, hitEffectBloomThreshold:0.4},
+  {name:t`Cinematic`, hitEffectPattern:'neonMist', hitEffectBloomIntensity:2.4, hitEffectBloomSpread:7, hitEffectBloomThreshold:0.25},
+] as const
+
 export function VisualPresets() {
-  const enabled = useStore(s => s.hitEffectsEnabled)
-  const pattern = useStore(s => s.hitEffectPattern)
-  const intensity = useStore(s => s.hitEffectBloomIntensity)
-  const spread = useStore(s => s.hitEffectBloomSpread)
-  const threshold = useStore(s => s.hitEffectBloomThreshold)
-  const presets = [
-    {name:t`Classic`, hitEffectPattern:'neonGlow', hitEffectBloomIntensity:0.7, hitEffectBloomSpread:2, hitEffectBloomThreshold:0.6},
-    {name:t`Neon Mist`, hitEffectPattern:'neonMist', hitEffectBloomIntensity:1.5, hitEffectBloomSpread:4, hitEffectBloomThreshold:0.4},
-    {name:t`Cinematic`, hitEffectPattern:'neonMist', hitEffectBloomIntensity:2.4, hitEffectBloomSpread:7, hitEffectBloomThreshold:0.25},
-  ] as const
-  const selected = presets.findIndex(p => p.hitEffectPattern === pattern && p.hitEffectBloomIntensity === intensity && p.hitEffectBloomSpread === spread && p.hitEffectBloomThreshold === threshold)
+  // Editing a custom slider only changes this control when the preset changes.
+  const selected = useStore(s => !s.hitEffectsEnabled ? 'off' : presets.findIndex(p =>
+    p.hitEffectPattern === s.hitEffectPattern && p.hitEffectBloomIntensity === s.hitEffectBloomIntensity &&
+    p.hitEffectBloomSpread === s.hitEffectBloomSpread && p.hitEffectBloomThreshold === s.hitEffectBloomThreshold))
   return <label className="visual-field">{t`Visual preset`}
-    <select value={!enabled ? 'off' : selected} onChange={e => {
+    <select value={selected} onChange={e => {
       if (e.target.value === 'off') return useStore.getState().setHitEffectsEnabled(false)
       const {name, ...settings} = presets[Number(e.target.value)]
       useStore.setState({...settings, hitEffectsEnabled:true})
     }}>
       <option value="off">{t`Minimal`}</option>
       {presets.map((p,i) => <option key={i} value={i}>{p.name}</option>)}
-      {enabled && selected < 0 && <option value={-1} disabled>{t`Custom`}</option>}
+      {selected === -1 && <option value={-1} disabled>{t`Custom`}</option>}
     </select>
   </label>
 }

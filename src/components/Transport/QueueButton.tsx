@@ -1,6 +1,5 @@
 import { PlaylistViews, PlaylistSearch, usePlaylistSearch } from './PlaylistControls'
 import './playlist.css'
-import { ToolbarLabel } from './ToolbarLabel'
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { ListOrdered, ChevronUp, ChevronDown, X, Settings2, Sparkles, GraduationCap } from 'lucide-react'
@@ -141,7 +140,7 @@ const SONG_CURRENT: CSSProperties = { ...SONG, fontWeight: 700 }
 const norm = (p: string | undefined) => (p ?? '').replace(/\\/g, '/').toLowerCase()
 
 // `practice`: practice mode's header look (icon + PLAYLIST), same list
-export function QueueButton() {
+export function QueueButton({ beforeOpenSong }: { beforeOpenSong?: () => void } = {}) {
   const practice = usePracticing()
   // practice mode: the songs its tab shows; in the top bar the whole playlist,
   // so a song added to the other tab still counts
@@ -216,25 +215,16 @@ Click to edit.`} placement="bottom" disabled={!!open || queued}>
           onDragOver={e => { if (getLibraryDragPaths()) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setDragOver(true) } }}
           onDragLeave={() => setDragOver(false)}
           onDrop={e => { e.preventDefault(); setDragOver(false); takeLibraryDrop() }}
-          style={{
-            display: 'flex', alignItems: 'center', gap: 6, height: 'var(--button-height)', padding: '0 var(--space-2)',
-            background: dragOver ? 'var(--accent-amber-subtle)' : 'none',
-            border: dragOver ? '1px dashed var(--text-amber)' : '1px solid transparent', borderRadius: 'var(--radius-md)',
-            cursor: 'pointer', flexShrink: 0, color: 'var(--text-default)',
-          }}>
-          <span style={{ display: 'grid', justifyItems: 'center', gap: 5 }}>
-            <span style={{ display: 'flex', gap: 4, alignItems: 'center', color: active || count ? 'var(--text-amber)' : 'var(--text-default)' }}>
-              <ListOrdered size={20} strokeWidth={1.5} />
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>{count}</span>
-            </span>
-            <ToolbarLabel>{t`Playlist`}</ToolbarLabel>
-          </span>
+          style={dragOver ? { background: 'var(--accent-amber-subtle)', border: '1px dashed var(--text-amber)' } : undefined}>
+          <ListOrdered size={19} />
+          {t`Playlist`}
+          <small style={{ marginLeft: 'auto', color: active || count ? 'var(--text-amber)' : 'var(--text-muted)' }}>{count}</small>
         </button>
       </Tooltip>
       {card && queued && !open && btnRef.current && createPortal(
         <QueuedSongCard anchor={btnRef.current.getBoundingClientRect()} onEnter={showCard} onLeave={leaveCard} onDone={() => setCard(false)} practice={practice} />,
-        document.body)}
-      {open && createPortal(<QueuePanel panelRef={panelRef} x={open.x} y={open.y} onClose={() => setOpen(null)} />, document.body)}
+        btnRef.current?.closest('dialog') ?? document.body)}
+      {open && createPortal(<QueuePanel beforeOpenSong={beforeOpenSong} panelRef={panelRef} x={open.x} y={open.y} onClose={() => setOpen(null)} />, btnRef.current?.closest('dialog') ?? document.body)}
     </>
   )
 }
@@ -282,7 +272,7 @@ function QueuedSongCard({ anchor, onEnter, onLeave, onDone, practice = false }: 
   )
 }
 
-function QueuePanel({ panelRef, x, y, onClose }: { panelRef: React.RefObject<HTMLDivElement | null>; x: number; y: number; onClose: () => void }) {
+function QueuePanel({ panelRef, x, y, onClose, beforeOpenSong }: { beforeOpenSong?: () => void; panelRef: React.RefObject<HTMLDivElement | null>; x: number; y: number; onClose: () => void }) {
   const practice = usePracticing()
   const queue = useStore(s => s.queue)
   const openPath = useStore(s => (s.midi as any)?._filePath as string | undefined)
@@ -361,10 +351,10 @@ function QueuePanel({ panelRef, x, y, onClose }: { panelRef: React.RefObject<HTM
       } as React.CSSProperties}>
       <div {...dragProps} className="playlist-header">
         <DragGrip />
-        <PlaylistSearch search={search} beforeOpen={onClose} />
-        <button aria-label={t`Previous song`} title={t`Previous song`} disabled={!hasPrev} onClick={() => step(-1)}><ChevronUp size={18} /></button>
-        <button aria-label={t`Next song`} title={t`Next song`} disabled={!hasNext} onClick={() => step(1)}><ChevronDown size={18} /></button>
-        <button aria-label={t`Close playlist`} onClick={onClose}><X size={18}/></button>
+        <PlaylistSearch search={search} beforeOpen={() => { onClose(); beforeOpenSong?.() }} />
+        <button aria-label={t`Previous song`} data-hint={t`Previous song`} disabled={!hasPrev} onClick={() => step(-1)}><ChevronUp size={18} /></button>
+        <button aria-label={t`Next song`} data-hint={t`Next song`} disabled={!hasNext} onClick={() => step(1)}><ChevronDown size={18} /></button>
+        <button data-close-playlist aria-label={t`Close playlist`} onClick={onClose}><X size={18}/></button>
       </div>
       <PlaylistViews view={view} />
 
@@ -385,7 +375,7 @@ function QueuePanel({ panelRef, x, y, onClose }: { panelRef: React.RefObject<HTM
           const isOpen = current && norm(path) === norm(openPath)
           return (
             <div key={path} ref={current ? selected : undefined} className="playlist-entry"
-              onClick={() => { onClose(); void openQueueAt(i, false) }}
+              onClick={() => { onClose(); beforeOpenSong?.(); void openQueueAt(i, false) }}
               draggable
               onDragStart={e => { setDragFrom(i); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', path) }}
               onDragEnd={finishDrag}
@@ -406,11 +396,11 @@ function QueuePanel({ panelRef, x, y, onClose }: { panelRef: React.RefObject<HTM
                   <span style={{ display: 'flex' }}><GraduationCap size={14} aria-label={t`Lesson`} style={{ color: 'var(--text-amber)' }} /></span>
                 </Tooltip>
               )}
-              <button className="playlist-song" title={path} aria-current={isOpen?'true':undefined}>
+              <button className="playlist-song" data-hint={path} aria-current={isOpen?'true':undefined}>
                 <LibrarySongName path={path} name={libraryDisplayName(path.split(/[\\/]/).pop() ?? path, songFirst)} spanStyle={isOpen ? SONG_CURRENT : SONG} />
               </button>
               <Tooltip title={t`Remove from queue`} oneLine>
-                <button aria-label={t`Remove from queue`} title={path} onClick={e => { e.stopPropagation(); useStore.getState().queueRemove(path) }}
+                <button aria-label={t`Remove from queue`} data-hint={path} onClick={e => { e.stopPropagation(); useStore.getState().queueRemove(path) }}
                   style={{ display: 'flex', padding: 2, border: 'none', background: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
                   onMouseEnter={e => { e.currentTarget.style.color = 'var(--text-amber)' }}
                   onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-muted)' }}>

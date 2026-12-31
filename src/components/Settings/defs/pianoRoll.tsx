@@ -1,3 +1,4 @@
+import { SettingsSection } from '../SettingsSection'
 import { graphicsModes } from '../../../utils/graphicsQuality'
 import { MAX_PLAYBAR_DISTANCE } from '../../../utils/rollGeometry'
 import { PlayerControls } from '../PlayerControls'
@@ -5,10 +6,9 @@ import { changeLayout, useLayoutChoice } from '../../Workspace/pianoLayout'
 import { LiveStaff } from '../../Workspace/MusicalInfo'
 import { SlidersHorizontal, Music2 } from 'lucide-react'
 import type { CSSProperties } from 'react'
-import { ZoomIn, Grid3x3, Minus, Sparkles, Undo2 } from 'lucide-react'
+import { ZoomIn, Grid3x3, Minus, Sparkles } from 'lucide-react'
 import { useStore } from '../../../store'
 import { VisualPresets, EffectPicker, HIT_EFFECT_DESCRIPTIONS } from '../../PianoRoll/EffectPicker'
-import Tooltip from '../../Tooltip'
 import { Switch, OptionBtn, RollZoomStepper, GlanceLine, HitEffectColorSwatch } from '../controls'
 import type { SettingDef } from '../types'
 import { t } from '../../../utils/i18n'
@@ -31,14 +31,12 @@ function Slider({ label, value, min, max, step, onChange, digits, unit = '' }: {
   return (
     <div className="visual-field visual-slider">
       <div>{label}<span>{value.toFixed(digits)}{unit}</span></div>
-      <Tooltip title={t`Drag to change`} oneLine wrapperStyle={{ display: 'block', width: '100%' }}>
-        <input
-          type="range" aria-label={label} aria-valuetext={unit ? value + unit : undefined} min={min} max={max} step={step} value={value}
-          onChange={e => onChange(Number(e.target.value))}
-          className="praxiano-slider-amber"
-          style={{ '--fill': `${((value - min) / (max - min)) * 100}%` } as CSSProperties}
-        />
-      </Tooltip>
+      <input
+        type="range" aria-label={label} aria-valuetext={unit ? value + unit : undefined} min={min} max={max} step={step} value={value}
+        onChange={e => onChange(Number(e.target.value))}
+        className="praxiano-slider-amber"
+        style={{ '--fill': `${((value - min) / (max - min)) * 100}%` } as CSSProperties}
+      />
     </div>
   )
 }
@@ -47,13 +45,7 @@ function VisualEffectsExtra() {
   const on = useStore(s => s.hitEffectsEnabled)
   const scope = useStore(s => s.hitEffectScope)
   const setScope = useStore(s => s.setHitEffectScope)
-  const color = useStore(s => s.hitEffectColor)
-  const setColor = useStore(s => s.setHitEffectColor)
   const pattern = useStore(s => s.hitEffectPattern)
-  const intensity = useStore(s => s.hitEffectBloomIntensity)
-  const spread = useStore(s => s.hitEffectBloomSpread)
-  const threshold = useStore(s => s.hitEffectBloomThreshold)
-  const st = useStore.getState()
   return (
     <div className="visual-effects">
       <div className="visual-options">
@@ -66,25 +58,28 @@ function VisualEffectsExtra() {
           </select>
         </label>}
       </div>
-      {on && <>
-        <div className="visual-detail">
-          <span>{HIT_EFFECT_DESCRIPTIONS[pattern]}</span>
-          <div className="visual-color">
-            <HitEffectColorSwatch color={color} onChange={setColor} />
-            {color && <button aria-label={t`Use track colors`} title={t`Use track colors`} onClick={() => setColor(null)}>
-              <Undo2 size={15} />
-            </button>}
-          </div>
-        </div>
-        <div className="visual-options">
-          <Slider label={t`Intensity`} value={intensity} min={0} max={4} step={0.1} digits={1} onChange={st.setHitEffectBloomIntensity} />
-          <Slider label={t`Spread`} value={spread} min={0} max={12} step={0.5} digits={1} onChange={st.setHitEffectBloomSpread} />
-          <Slider label={t`Threshold`} value={threshold} min={0} max={1} step={0.05} digits={2} onChange={st.setHitEffectBloomThreshold} />
-        </div>
-        <div className="visual-hint">{t`Lower the threshold for more glow. Raise it to highlight only the brightest areas.`}</div>
-      </>}
+      {on && <div className="visual-hint">{HIT_EFFECT_DESCRIPTIONS[pattern]}</div>}
+      {on && <SettingsSection title={t`Glow and colour`}>
+        <HitEffectColorSwatch />
+        <GlowSliders />
+      </SettingsSection>}
     </div>
   )
+}
+
+function GlowSliders() {
+  const intensity = useStore(s => s.hitEffectBloomIntensity)
+  const spread = useStore(s => s.hitEffectBloomSpread)
+  const threshold = useStore(s => s.hitEffectBloomThreshold)
+  const st = useStore.getState()
+  return <>
+    <div className="visual-options">
+      <Slider label={t`Intensity`} value={intensity} min={0} max={4} step={0.1} digits={1} onChange={st.setHitEffectBloomIntensity} />
+      <Slider label={t`Spread`} value={spread} min={0} max={12} step={0.5} digits={1} onChange={st.setHitEffectBloomSpread} />
+      <Slider label={t`Threshold`} value={threshold} min={0} max={1} step={0.05} digits={2} onChange={st.setHitEffectBloomThreshold} />
+    </div>
+    <div className="visual-hint">{t`Lower the threshold for more glow. Raise it to highlight only the brightest areas.`}</div>
+  </>
 }
 
 function InfoOptions() {

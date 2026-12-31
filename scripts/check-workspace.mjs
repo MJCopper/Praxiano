@@ -41,6 +41,8 @@ const {useCourse,blank}=await import('/src/store/curriculum')
 window.largeLibrary=()=>{
  const previous=useCourse.getState()
  const items=Array.from({length:5000},(_,index)=>blank('Pop/Artist - Study '+Math.floor(index/2)+' - '+(index%2?'Easy':'Simple')+'.mid'))
+ items[0].progress.last=100
+ items[5].progress.last=200
  window.restoreSmallLibrary=()=>useCourse.setState(previous)
  useCourse.setState({items,ready:true,busy:false,offset:0,search:''})
 }
@@ -83,6 +85,8 @@ window.testRevisit=()=>{
 window.revisited=()=>usePractice.getState().hand==='R'&&usePractice.getState().waitOn&&useStore.getState().currentTime===1&&useStore.getState().loopEnd===3
 window.testSession=()=>{useTraining.setState({open:false});usePractice.setState({active:true});const takes=madeUpWeeks();showCardFor(takes[0]);openProgress(takes)}
 window.testSong=()=>useStore.setState({midi:{fileName:'Test.mid',_filePath:'Test.mid',duration:20,tracks:[{index:0,notes:[{time:0,midi:60},{time:1,midi:64}]}]},tracks:[{index:0,muted:false,isDrum:false}]})
+const {showQuickPractice}=await import('/src/components/Workspace/CoachSlot')
+window.openQuickPractice=()=>showQuickPractice(true)
 const {PracticeFeedback}=await import('/src/components/Practice/PracticeFeedback')
 const {useFeedback}=await import('/src/practice/roundFeedback')
 const {useMidiSettings}=await import('/src/store/midiSettings')
@@ -93,12 +97,13 @@ window.testSize=keyboardSize=>useStore.setState({keyboardSize})
 const {useListen}=await import('/src/practice/listen')
 window.testRange=()=>useListen.setState({reach:{low:48,high:72,L:{below:2,above:0},R:{below:0,above:1}}})
 window.testHand=onlyHand=>usePractice.setState({onlyHand})
-window.testCoach=()=>{useStore.setState({tracks:[
+window.guideMix=()=>useStore.getState().tracks.map(t=>t.muted)
+window.testCoach=()=>{useStore.setState({practiceMix:new Map(),tracks:[
 {index:0,practicePart:true,practiceHand:'R',muted:false},
 {index:1,trackName:'Organ',group:'organ',program:16,muted:false},
 {index:2,trackName:'Strings'.repeat(12),group:'strings',program:48,muted:false},
 {index:3,isDrum:true,muted:false},{index:4,practicePart:true,practiceHand:'L',muted:false}
-]});usePractice.setState({songReady:true,trial:false,onlyHand:null});useFeedback.setState({round:{...madeUpWeeks()[0],trial:true,end:'end'}})}
+]});usePractice.setState({songReady:true,trial:false,onlyHand:null,hand:'B',hearMine:false});useFeedback.setState({round:{...madeUpWeeks()[0],trial:true,end:'end'}})}
 const {default:FirstLessonNotice}=await import('/src/components/Practice/FirstLessonNotice')
 const {default:PracticePickSong}=await import('/src/components/Practice/PracticePickSong')
 window.pickerLibrary=()=>useStore.getState().settingsPanelOpen
@@ -191,7 +196,7 @@ const picker=usePractice(s=>s.active&&!s.songReady&&s.notReady==="no-piano")
 const ready=usePractice(s=>s.songReady)
 const view=usePractice(s=>s.view)
 const open=useTraining(s=>s.open)
-return <>{picker&&<PracticePickSong/>}<FirstLessonNotice/>{ready&&<PracticeFeedback pdf={false}/>}<SessionPanel/><TrainingPanel/>{!open&&<><PlayerNavigation/><PlayerMenu/><div style={{position:'relative',height:120}}>{['letters','video','keyboard'].includes(view)&&<ReferenceView view={view}/>}</div></>}</>
+return <>{picker&&<PracticePickSong/>}<FirstLessonNotice/>{ready&&<PracticeFeedback pdf={false}/>}<SessionPanel/><div style={{display:'flex',flexDirection:'column',height:open?'100dvh':'auto'}}><PlayerNavigation/>{open&&<div style={{position:'relative',flex:1}}><TrainingPanel/></div>}</div>{!open&&<><PlayerMenu/><div style={{position:'relative',height:120}}>{['letters','video','keyboard'].includes(view)&&<ReferenceView view={view}/>}</div></>}</>
 }
 createRoot(document.getElementById('root')).render(<Fixture/>)
 `
@@ -255,7 +260,12 @@ try {
   })
   await page.goto('https://praxiano.test/')
   page.setDefaultTimeout(10000)
-  const click = async (name) => page.getByRole('button', { name, exact: true }).first().click()
+  const click = async (name) => {
+    const button = page.getByRole('button', { name, exact: true }).first()
+    if (['Play','Home','Library','Progress','Exercises','Studio'].includes(name) && !await button.count())
+      await page.locator('[data-player-menu]').click()
+    await button.click()
+  }
   await page.getByRole('navigation').waitFor()
   const audit = async (label) => {
     for (const width of [320, 568, 812, 1024, 1440]) {
@@ -295,7 +305,15 @@ try {
   await page.getByText('31–60 / 2500', { exact: true }).waitFor()
   await page.getByRole('searchbox', { name: 'Search lessons' }).fill('Study 2499')
   await page.waitForFunction(() => document.querySelectorAll('.pf-song-actions').length === 2)
+  await page.getByRole('searchbox', { name: 'Search lessons' }).fill('')
+  await click('Filters')
+  await page.getByRole('checkbox', { name: 'Recently practised' }).check()
+  await page.waitForFunction(() => document.querySelectorAll('.pf-song-actions').length === 2)
+  const titles = await page.locator('.course').innerText()
+  if (!titles.includes('Study 2') || !titles.includes('Study 0') || titles.indexOf('Study 2') > titles.indexOf('Study 0'))
+    throw Error('Recently practised order')
   await page.evaluate(() => window.restoreSmallLibrary())
+  await click('Filters')
   console.log('5,000 arrangements, grouping, paging and search passed')
   await click('Simple · New')
   await audit('Practice')
@@ -343,14 +361,14 @@ try {
   await aboveFold('Start exercise')
   await audit('exercises')
   await click('Start exercise')
-  const settings = page.getByRole('button', { name: 'Exercise settings', exact: true })
+  const settings = page.getByRole('button', { name: 'Exercise options', exact: true })
   if ((await settings.getAttribute('aria-expanded')) !== 'false')
     throw Error('Round started with settings open')
   await settings.click()
   await page.getByRole('combobox', { name: 'Hand used for training' }).waitFor()
   await settings.click()
   await audit('playing')
-  await click('Back')
+  await click('Exercises')
   await page.getByRole('button', { name: 'Start exercise', exact: true }).waitFor()
   await click('Studio')
   await audit('Studio')
@@ -363,13 +381,12 @@ try {
   await page.getByRole('spinbutton', { name: 'First bar' }).waitFor()
   await page.getByText('These chords already fit the selected limit.', { exact: true }).waitFor()
   await audit('Lesson creation')
-  await click('Back')
+  await click('Studio')
   await click('Transcribe to MIDI')
   await page.getByText('Scan a printed score · experimental', { exact: true }).click()
   await page.getByText('Keyboard video to MIDI · experimental', { exact: true }).click()
   await page.getByLabel('Audio file', { exact: true }).waitFor()
   await audit('Transcription')
-  await click('Back')
   await click('Progress')
   await page.waitForTimeout(400)
   await audit('progress')
@@ -397,13 +414,15 @@ try {
   await click('Play')
   await page.evaluate(() => window.testSong())
   for (const name of ['Letter notes', 'Keyboard only', 'Video reference', 'Waterfall']) {
-    await page.getByTitle('Menu').click()
+    await page.locator('[data-player-menu]').click()
+    await page.locator('[data-menu-page=view]').click()
     await click(name)
     if (name === 'Letter notes') await page.locator('.ws-letters').waitFor()
     if (name === 'Video reference') await page.locator('.ws-video').waitFor()
   }
-  await page.getByTitle('Menu').click()
+  await page.locator('[data-player-menu]').click()
   const menu = page.locator('dialog.ws-player-menu')
+  await page.locator('[data-menu-page=view]').click()
   const playbar = menu.getByRole('checkbox', { name: 'Playbar', exact: true })
   const dim = menu.getByRole('checkbox', { name: 'Dim below playbar' })
   await page.evaluate(() => window.testSize(88))
@@ -452,19 +471,21 @@ try {
     if (!accessible) throw Error('Player menu controls unreachable at ' + width)
   }
   await page.keyboard.press('Escape')
+  await menu.locator('[data-menu-page=view]').waitFor()
+  await page.keyboard.press('Escape')
   await menu.waitFor({ state: 'hidden' })
-  await page.getByTitle('View', { exact: true }).click()
-  await menu.getByRole('group', { name: 'View' }).waitFor()
+  await page.locator('[data-player-menu]').click()
+  await menu.locator('[data-menu-page=view]').waitFor()
   if (await menu.getByRole('group', { name: 'Navigation' }).count())
     throw Error('View duplicates full navigation')
   await page.keyboard.press('Escape')
   await page.setViewportSize({ width: 812, height: 375 })
-  await page.getByTitle('Menu').click()
+  await page.locator('[data-player-menu]').click()
   await click('Home')
   await page.getByRole('navigation').waitFor()
   console.log('Player navigation passed')
   await page.evaluate(() => window.testSession())
-  const sessionPanel = page.locator('[data-session-panel]')
+  const sessionPanel = page.getByRole('dialog', { name: 'Practice Review', exact: true })
   await sessionPanel.getByRole('button', { name: 'Right hand', exact: true }).click()
   await sessionPanel.getByRole('button', { name: 'Wait', exact: true }).click()
   await sessionPanel.getByRole('button', { name: 'Continuous' }).click()
@@ -555,7 +576,7 @@ try {
   await page.evaluate(() => window.testCoach())
   const coach = page.locator('.practice-coach')
   await coach.getByRole('button', { name: 'Dismiss' }).click()
-  await coach.getByRole('button', { name: 'Quick practice' }).click()
+  await page.evaluate(() => window.openQuickPractice())
   const modes = coach.locator('.practice-modes')
   await modes.getByRole('button', { name: 'Spotlight', exact: true }).click()
   for (const name of ['Maestro', 'Virtuoso', 'Apprentice']) {
@@ -580,7 +601,18 @@ try {
   }
   await modes.getByRole('button', { name: 'Play along', exact: true }).click()
   await modes.getByRole('button', { name: 'Wait', exact: true }).waitFor()
-  console.log('Practice modes passed')
+  const waitButton = modes.getByRole('button', { name: 'Wait', exact: true })
+  const wasWaiting = await waitButton.getAttribute('aria-pressed') === 'true'
+  if (wasWaiting) await waitButton.click()
+  const guideAudio = modes.getByRole('checkbox', { name: /Guide audio/ })
+  await guideAudio.check()
+  await page.waitForFunction(() => window.guideMix().every(muted => !muted))
+  await guideAudio.uncheck()
+  await page.waitForFunction(() => window.guideMix().join() === 'true,false,false,false,true')
+  await waitButton.click()
+  await guideAudio.waitFor({ state: 'hidden' })
+  if (!wasWaiting) await waitButton.click()
+  console.log('Practice modes and guide audio passed')
   const mix = coach.locator('.practice-mixer')
   await mix.locator('summary').click()
   await mix.getByRole('button', { name: 'Focus', exact: true }).click()
@@ -679,23 +711,23 @@ try {
           el.getBoundingClientRect().right <= innerWidth &&
           el.clientWidth >= 250,
       )
-    if (!fits) throw Error('Quick practice overflow at ' + width)
+    if (!fits) throw Error('Practice Controls overflow at ' + width)
   }
   await coach.getByRole('button', { name: 'Close', exact: true }).click()
-  await coach.getByRole('button', { name: 'Quick practice' }).click()
+  await page.evaluate(() => window.openQuickPractice())
   await coach.getByText('Fingering and hand guides', { exact: true }).click()
   await fingers.getByRole('button', { name: 'Right hand guide', pressed: true }).waitFor()
   await fingers.getByText('300 ms', { exact: true }).waitFor()
   await coach.getByRole('button', { name: 'Close', exact: true }).click()
-  await coach.getByRole('button', { name: 'Quick practice' }).click()
+  await page.evaluate(() => window.openQuickPractice())
   await coach.getByText('Input · Every keyboard', { exact: true }).click()
   await inputs.getByRole('button', { name: 'Studio 49' }).click()
-  await coach.getByRole('button', { name: 'Quick practice' }).click()
+  await page.evaluate(() => window.openQuickPractice())
   await coach.getByText('Input · Studio 49', { exact: true }).click()
   await inputs.getByRole('button', { name: 'Studio 49', pressed: true }).waitFor()
   await inputs.getByRole('button', { name: 'Every keyboard' }).click()
   console.log('Practice inputs passed')
-  console.log('Quick practice passed')
+  console.log('Practice Controls passed')
   await page.evaluate(() => window.testNotice())
   const notice = page.getByRole('dialog', { name: 'A lesson Praxiano arranged' })
   await notice.waitFor()

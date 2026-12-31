@@ -221,7 +221,7 @@ function TourOverlay({ id }: { id: TourId }) {
                 <ChevronRight size={14} />
               </button>
             </div>
-            <button onClick={() => nav.current.close()} aria-label={t`Close the tour (Esc)`} title={t`Close (Esc)`}
+            <button onClick={() => nav.current.close()} aria-label={t`Close the tour (Esc)`} data-hint={t`Close (Esc)`}
               style={{ ...iconBtn, justifySelf: 'end', border: 'none', color: 'var(--text-faint)', padding: '0 2px' }}>
               <span style={{ fontSize: 10, fontFamily: 'var(--font-mono)' }}>Esc</span><X size={14} />
             </button>

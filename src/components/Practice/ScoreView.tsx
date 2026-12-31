@@ -252,8 +252,8 @@ export default function ScoreView({ practicing, split }: { practicing: boolean; 
     <div style={{ position: 'absolute', inset: 0, color: PAGE.ink, background: PAGE.paper, display: 'flex', flexDirection: 'column', zIndex: 5 }}>
       <style>{`.score-sheet svg text { fill: ${colours.ink}; } .score-now path, .score-now rect, .score-now text { fill: ${playheadColour} !important; stroke: ${playheadColour} !important; }`}</style>
       <div className="score-controls">
-        <button aria-label={t`Score tools`} title={t`Score tools`} aria-expanded={tools} onClick={()=>setTools(!tools)}><Settings2 size={17}/></button>
-        {practicing && <button aria-label={t`Edit fingers`} title={t`Edit fingers`} aria-pressed={!tools && fingerAt!==undefined}
+        <button aria-label={t`Score tools`} data-hint={t`Score tools`} aria-expanded={tools} onClick={()=>setTools(!tools)}><Settings2 size={17}/></button>
+        {practicing && <button aria-label={t`Edit fingers`} data-hint={t`Edit fingers`} aria-pressed={!tools && fingerAt!==undefined}
           onClick={() => { setTools(false); setFingerAt(fingerAt ?? holdAt ?? useStore.getState().currentTime) }}><Hand size={17}/></button>}
         <ScoreZoom value={zoom} change={setZoom}/>
         <select aria-label={t`Score labels`} value={options.labels ?? 'off'}
@@ -279,7 +279,7 @@ export default function ScoreView({ practicing, split }: { practicing: boolean; 
       <div style={{display:'flex',flex:1,minHeight:0}}>
       {reference && <ScoreReference state={referenceState} />}
       <div ref={box} className="score-sheet" data-score-sheet
-        title={t`Tap a note to seek. Drag across bars to loop.`}
+        data-hint={t`Tap a note to seek. Drag across bars to loop.`}
         onPointerDown={e => {
           if (e.button !== 0 || !e.isPrimary || reviewing()) return
           const start = locate(e.clientX, e.clientY)

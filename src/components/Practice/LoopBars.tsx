@@ -3,7 +3,8 @@ import { Repeat, X } from 'lucide-react'
 import { useStore } from '../../store'
 import { usePlayback } from '../../hooks/usePlayback'
 import { t } from '../../utils/i18n'
-import { TBtn } from '../Transport/TopBar'
+import { IconAction } from '../Workspace/Controls'
+import Tooltip from '../Tooltip'
 import { PracticeNumber } from './PracticeNumber'
 import { BarPop, PopItem, PopDivider, popHeading } from './practiceBar'
 import { barAt, barsOfLoop, loopOfBars } from '../../practice/loopBars'
@@ -55,17 +56,19 @@ export default function LoopBars({ disabled }: { disabled?: boolean }) {
   return (
     <>
       <span ref={btnRef} style={{ display: 'flex' }}>
-        <TBtn
-          label={t`Loop`}
-          pressed={looping}
-          onClick={() => (open ? setOpen(false) : openPop())}
-          disabled={disabled || !midi}
-          active={active && hasLoop}
-          title={title}
-          description={t`Click to choose the bars that go round.`}
-        >
-          <Repeat size={15} strokeWidth={1.5} />
-        </TBtn>
+        <Tooltip title={title} description={t`Click to choose the bars that go round.`} placement="bottom">
+          <IconAction
+            label={t`Loop`}
+            aria-label={title}
+            aria-pressed={looping}
+            aria-expanded={open}
+            aria-haspopup="menu"
+            onClick={() => (open ? setOpen(false) : openPop())}
+            disabled={disabled || !midi}
+          >
+            <Repeat />
+          </IconAction>
+        </Tooltip>
       </span>
       {open && (
         <BarPop anchor={btnRef.current} width={340} onClose={() => setOpen(false)} label={t`Loop`}>

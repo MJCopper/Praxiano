@@ -36,6 +36,6 @@ interface PracticeUi {
 
 
 export const usePractice = create<PracticeUi>(() => ({
-  tempoRule:null, lesson: null, autoAdvance: false, fadeFingers: false, expandLoop: false, strictRounds:false, cleanRounds: 2, retry: 'continue', guidedHand: null, active: false, way: 'practise', hand: 'B', waitOn: true, level: 1, view: 'roll', hearMine: true, ramp: false, onlyHand: null,
+  tempoRule:null, lesson: null, autoAdvance: false, fadeFingers: false, expandLoop: false, strictRounds:false, cleanRounds: 2, retry: 'continue', guidedHand: null, active: false, way: 'practise', hand: 'B', waitOn: true, level: 1, view: 'roll', hearMine: false, ramp: false, onlyHand: null,
   songReady: false, notReady: null, trial: false, trialCard: false,
 }))

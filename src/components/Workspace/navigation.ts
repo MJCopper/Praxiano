@@ -10,10 +10,18 @@ let suspended: ReturnType<typeof PianoEngine.suspend>
 export function showPlayer(restore = true) {
   const saved = suspended
   suspended = undefined
-  trail.length = 0
   const open = useTraining.getState().open
   closeTraining()
   if (open && restore && saved) PianoEngine.restore(saved)
+}
+
+function suspendPlayer() {
+  const s = useStore.getState()
+  suspended = PianoEngine.suspend()
+  s.setChordExplorerOpen(false)
+  s.setScaleExplorerOpen(false)
+  s.setSettingsPanelOpen(false)
+  s.setMixerOpen(false)
 }
 
 export function visit(page: Destination, tool = '', root = false) {
@@ -46,19 +54,20 @@ export function visit(page: Destination, tool = '', root = false) {
     })
     if (trail.length > 16) trail.shift()
   }
-  if (fresh) {
-    const s = useStore.getState()
-    suspended = PianoEngine.suspend()
-    s.setChordExplorerOpen(false)
-    s.setScaleExplorerOpen(false)
-    s.setSettingsPanelOpen(false)
-    s.setMixerOpen(false)
-  }
+  if (fresh) suspendPlayer()
   useCourse.setState({ page, tool, drillBar: 0 })
   useTraining.setState({ open: true, started: false, calibrating: false })
 }
 export function goBack() {
-  const { started, calibrating } = useTraining.getState()
+  const { open, started, calibrating } = useTraining.getState()
+  if (!open) {
+    if (PianoEngine.current().name === 'practice') return PianoEngine.playMode()
+    // The course store keeps the last page, selection and filters while playing.
+    // Reopen it without pushing a new visit or discarding its existing trail.
+    suspendPlayer()
+    useTraining.setState({ open: true, started: false, calibrating: false })
+    return
+  }
   if (calibrating) return useTraining.setState({ calibrating: false })
   if (started) return useTraining.setState({ started: false })
   const { page, tool, drillBar } = useCourse.getState()

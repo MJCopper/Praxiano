@@ -6,7 +6,7 @@ export function runCatalogTest(): number {
   let pass = 0, fail = 0
   const check = (c: boolean, m: string) => { c ? pass++ : (fail++, console.error('FAIL:', m)) }
 
-  // 1. 14 groups in order, each with intro + GitHub manual link
+  // 1. 15 groups in order, each with intro + GitHub manual link
   check(GROUPS.map(g => g.id).join() === 'audio,controls,piano-roll,midi,sync,midi-files-library,playback-editing,practice,editing,notation,keyboard,appearance,language,reset,devtools', 'group order')
   check(GROUPS.every(g => g.intro.length > 5 && g.intro.length <= 40 && !g.intro.includes('Praxiano') && g.manualUrl.startsWith('https://github.com/MJCopper/Praxiano/tree/HEAD/docs')), 'short heading (no "Praxiano") + manual url on every group')
 
@@ -14,12 +14,14 @@ export function runCatalogTest(): number {
   const ids = SETTINGS.map(s => s.id)
   check(new Set(ids).size === ids.length, 'unique setting ids')
   const count = (g: string) => SETTINGS.filter(s => s.group === g).length
-  check([5, 1, 8, 11, 1, 5, 10, 27, 4, 5, 4, 6, 5, 1, 23].join() === GROUPS.map(g => count(g.id)).join(), `group sizes ${GROUPS.map(g => count(g.id))}`)
+  check([5, 1, 8, 11, 1, 5, 10, 27, 4, 5, 4, 7, 5, 1, 23].join() === GROUPS.map(g => count(g.id)).join(), `group sizes ${GROUPS.map(g => count(g.id))}`)
   check(SETTINGS.every(s => s.name && s.summary && s.description), 'name/summary/description on every setting')
   check(SETTINGS.every(s => s.summary.split('\n').length <= 2 && s.summary.length <= 90), 'summaries are short (one line, or two at most)')
 
   // 2b. a tabbed group's tabs hold each of its settings exactly once
   for (const g of GROUPS.filter(g => g.tabs)) {
+    const keys = g.tabs!.map(tab => tab.key)
+    check(keys.every(Boolean) && new Set(keys).size === keys.length, `${g.id} has distinct search destinations`)
     const inTabs = g.tabs!.flatMap(tb => [...tb.ids, ...(tb.wide ?? [])])
     const own = SETTINGS.filter(s => s.group === g.id).map(s => s.id)
     check(inTabs.length === own.length && own.every(id => inTabs.includes(id)), `${g.id} tabs cover its settings once`)

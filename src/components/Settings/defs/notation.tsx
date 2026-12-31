@@ -1,4 +1,4 @@
-import { Languages, Hash, Radar, ScanEye, Type, ToggleLeft, ToggleRight } from 'lucide-react'
+import { Languages, Hash, Radar, ScanEye, Type } from 'lucide-react'
 import { useStore } from '../../../store'
 import { t } from '../../../utils/i18n'
 import type { NoteNaming } from '../../../types'
@@ -103,23 +103,11 @@ function SargamExtra() {
 function AccidentalsControl() {
   const accidentals = useStore(s => s.accidentals)
   const setAccidentals = useStore(s => s.setAccidentals)
-  const side = (active: boolean) => ({
-    cursor: 'pointer', fontSize: 'var(--text-xs)', fontFamily: 'var(--font-ui)', fontWeight: 600,
-    color: active ? 'var(--text-amber)' : 'var(--text-inactive)',
-  })
-  const surface = useSurface()
   return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: surface === 'window' ? 'flex-start' : 'center', gap: 20 }}>
-      <span onClick={() => setAccidentals('flat')} style={side(accidentals === 'flat')}><span style={{ fontSize: 'calc(var(--text-xs) * 1.5)' }}>♭</span> {t`Flats`}</span>
-      <button
-        onClick={() => setAccidentals(accidentals === 'flat' ? 'sharp' : 'flat')}
-        aria-label={t`Sharps or flats`}
-        style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, display: 'flex', alignItems: 'center', color: 'var(--text-amber)' }}
-      >
-        {accidentals === 'flat' ? <ToggleLeft size={16} strokeWidth={1.5} /> : <ToggleRight size={16} strokeWidth={1.5} />}
-      </button>
-      <span onClick={() => setAccidentals('sharp')} style={side(accidentals === 'sharp')}><span style={{ fontSize: 'calc(var(--text-xs) * 1.5)' }}>♯</span> {t`Sharps`}</span>
-    </div>
+    <ButtonRow>
+      <OptionBtn active={accidentals === 'flat'} onClick={() => setAccidentals('flat')}>♭ {t`Flats`}</OptionBtn>
+      <OptionBtn active={accidentals === 'sharp'} onClick={() => setAccidentals('sharp')}>♯ {t`Sharps`}</OptionBtn>
+    </ButtonRow>
   )
 }
 function AccidentalsGlance() {
@@ -169,7 +157,7 @@ function ChordTrackingExtra() {
   return (
     <>
       <SubLabel>{t`Follow`}</SubLabel>
-      <div style={surface === 'window'
+      <div className="settings-stack-small" style={surface === 'window'
         ? { display: 'grid', gridTemplateColumns: 'auto minmax(0, 260px)', columnGap: 'var(--space-2)', alignItems: 'center' }
         : undefined}>
       <div style={{ marginBottom: surface === 'window' ? 0 : 6 }}>

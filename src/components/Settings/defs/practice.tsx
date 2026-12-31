@@ -4,7 +4,7 @@ import {LearningPreferences} from '../../Workspace/LearningPreferences'
 import { isAndroidApp } from '../../../platform/android/runtime'
 import { useEffect, useState } from 'react'
 import { openLessonArranger, useArrangerPretend, type ArrangerPretend } from '../../../practice/arrangerHands'
-import { BookOpen, PanelLeftClose, Hand, Activity, Expand, StepForward, MessageSquareText, Minus, Music, Piano, HandMetal, Numbers, Tag } from 'lucide-react'
+import { BookOpen, PanelLeftClose, Hand, Activity, Maximize2, StepForward, MessageSquareText, Minus, Music, Piano, HandMetal, Numbers, Tag } from 'lucide-react'
 import { useStore } from '../../../store'
 import { Switch, InlineIcon, OptionBtn, FingerStepper } from '../controls'
 import { useDevPractice, pluggedSim, type PianistStyle } from '../../../practice/devPlay'
@@ -387,7 +387,7 @@ export const PRACTICE_DEFS: SettingDef[] = [
   {
     id: 'closePanels', icon: PanelLeftClose, kind: 'switch',
     Control: () => { const v = useStore(s => s.autoCollapseDrawers); return <Switch value={v} onChange={useStore.getState().setAutoCollapseDrawers} label={t`Close panels on playback`} /> },
-    Description: () => <>{t`Automatically hide side panels during playback to maximize the piano roll view. For full-screen view click`} <InlineIcon><Expand size={10} /></InlineIcon> {t`to enter presentation mode.`}</>,
+    Description: () => <>{t`Automatically hide side panels during playback to maximize the piano roll view. Select`} <InlineIcon><Maximize2 size={10} /></InlineIcon> {t`to enter fullscreen.`}</>,
   },
   {
     id: 'handTags', icon: Tag, kind: 'switch',

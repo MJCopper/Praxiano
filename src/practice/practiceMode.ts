@@ -47,7 +47,7 @@ usePractice.subscribe((state, previous) => {
 // playing, hands, waiting, your part heard or not, the level, the view, what
 // you hear of the band) is kept: from song to song and from one day to the next.
 interface Choices { way: PracticeWay; hand: PracticeHand; waitOn: boolean; hearMine: boolean; level: 1 | 2 | 3; view: PracticeView; band: BandPreset }
-const FIRST_CHOICES: Choices = { way: 'practise', hand: 'B', waitOn: true, hearMine: true, level: 1, view: 'roll', band: 'band' }
+const FIRST_CHOICES: Choices = { way: 'practise', hand: 'B', waitOn: true, hearMine: false, level: 1, view: 'roll', band: 'band' }
 let choices: Choices = { ...FIRST_CHOICES }
 let choicesLoaded = false
 void window.electronAPI?.getPrefs?.(['practiceChoices']).then((p: any) => {
@@ -133,7 +133,7 @@ export function practiceGate(): { ok: true; hands: Record<number, 'L' | 'R'>; on
 // What practice mode changes outside the tracks, put back on leaving
 // (tempo, key and metronome too: changed in a session, they're only for the session)
 let before: {
-  keyboardSize: KeyboardSize; keyboardOctave: number; keyboardMode: 'docked' | 'floating'; focus: boolean; presentation: boolean
+  keyboardSize: KeyboardSize; keyboardOctave: number; keyboardMode: 'docked' | 'floating'; focus: boolean
   bpm: number; key: DetectedKey | null; metronome: boolean
 } | null = null
 
@@ -159,7 +159,7 @@ export function enterPractice(trying = false): boolean {
   if (s.playbackState === 'playing') useStore.setState({ playbackState: 'paused' })
   songAtStart = s.midi
   before = {
-    keyboardSize: s.keyboardSize, keyboardOctave: s.keyboardOctave, keyboardMode: s.keyboardMode, focus: s.focusActive, presentation: s.presentationMode,
+    keyboardSize: s.keyboardSize, keyboardOctave: s.keyboardOctave, keyboardMode: s.keyboardMode, focus: s.focusActive,
     bpm: s.bpm, key: s.detectedKey, metronome: s.metronomeEnabled,
   }
   if (s.focusActive) s.setTrackMuteFilter(false)
@@ -168,7 +168,6 @@ export function enterPractice(trying = false): boolean {
   s.setScaleExplorerOpen(false)
   s.setMixerOpen(false)
   s.setMidiEditorOpen(false)
-  if (s.presentationMode) s.setPresentationMode(false)
   if (s.keyboardMode !== 'docked') s.setKeyboardMode('docked')
   // Small touch screens keep the keyboard range the player can reach.
   // Keep the selected controller range when switching modes.
@@ -208,7 +207,6 @@ export function leavePractice(): void {
   const now = useStore.getState().midi
   if (now === songAtStart || sameSongSwap(now, songAtStart as typeof now)) useStore.setState({ bpm: b.bpm, detectedKey: b.key })
   if (b.keyboardMode !== useStore.getState().keyboardMode) useStore.getState().setKeyboardMode(b.keyboardMode)
-  if (b.presentation) useStore.getState().setPresentationMode(true)
   if (b.focus && useStore.getState().midi) useStore.getState().setTrackMuteFilter(true)
 }
 

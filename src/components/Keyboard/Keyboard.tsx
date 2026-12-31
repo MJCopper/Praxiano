@@ -1,3 +1,4 @@
+import { useFullscreen } from '../Workspace/fullscreen'
 import { usePianoMode } from '../../piano/usePianoTransport'
 import { blackKeyHeight, registerKeys } from './keyboardGeometry'
 import { create } from 'zustand'
@@ -17,7 +18,7 @@ import { getNoteLabel, getNoteName, noteLabelText, resolveSa } from '../../utils
 import { detectChord, detectChordWithInversion, inversionForKnownChord, formatInversionDisplay, localizeChord, ordinalSuffix, buildCompactVoicing } from '../../utils/chordDetection'
 import { buildKeyLayoutView, keyLightBounds } from '../../utils/keyLayout'
 import { InfoStrip } from '../Workspace/MusicalInfo'
-import { useLayoutChoice, usePianoLayout } from '../Workspace/pianoLayout'
+import { useLayoutChoice } from '../Workspace/pianoLayout'
 import { livePalette, keyLight } from '../../piano/noteVisuals'
 import { HAND_LH_CSS as HAND_LH, HAND_RH_CSS as HAND_RH } from '../../utils/handColors'
 import { startKeyView, targetRange, foldRange, foldIntoRange, keyHeightFor, labelScaleFor } from '../../utils/keyView'
@@ -239,12 +240,11 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
     keyLight(colour, black, defaultOrange, defaultBlue), [defaultOrange, defaultBlue])
   const keyEffects = useStore(s => s.hitEffectsEnabled)
   const { info } = useLayoutChoice()
-  const focused = usePianoLayout(s => s.focus)
-  const presentationMode = useStore(s => s.presentationMode)
+  const showInfo = useFullscreen(s => !s.active || s.options.info)
   const midi = useStore(s => s.midi)
   const mode = usePianoMode()
   const practicing = mode.feedback === 'matched'
-  const showChords = !presentationMode && !focused && info === 'chords' && !practicing
+  const showChords = showInfo && info === 'chords' && !practicing
   const hideNames=useMentor(s=>s.memory&&s.stage>=2)
   const savedNaming=useStore(s=>s.noteNaming)
   const noteNaming=hideNames?'hidden':savedNaming
@@ -817,6 +817,7 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
   const chordName = (
     <div
       data-tour="chord-name"
+      data-empty={!explorerDisplay && !heldChordEvent && !displayedChord || undefined}
       onContextMenu={handleChordContextMenu}
       ref={showChordTooltip && !explorerDisplay ? chordTooltip.ref : undefined}
       onMouseEnter={showChordTooltip && !explorerDisplay ? chordTooltip.onMouseEnter : undefined}
@@ -1050,9 +1051,7 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
   }
   return (
     <div data-tour="keyboard" style={{ display: 'flex', flexDirection: 'column' }}>
-      {/* ── Chord bar — hidden in Presentation Mode; fixed 36px so toggling the
-          prompter never shifts the row above it ── */}
-      {!presentationMode && <InfoStrip/>}
+      {showInfo && <InfoStrip/>}
       {showChords && (chordSlot && !chordPrompterOpen ? createPortal(chordName, chordSlot) : <div data-keyboard-header style={{
         height: 36,
         background: 'var(--bg-modal-header)',

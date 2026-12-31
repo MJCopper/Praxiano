@@ -1,3 +1,4 @@
+import { useFullscreen } from '../../components/Workspace/fullscreen'
 import { registerPlugin, SystemBars } from '@capacitor/core'
 import { create } from 'zustand'
 
@@ -11,11 +12,9 @@ type Orientation = 'system' | 'landscape'
 type Panel = 'tracks' | null
 
 export const useAndroidWindow = create<{
-  fullscreen: boolean
   orientation: Orientation
   panel: Panel
 }>(() => ({
-  fullscreen: false,
   orientation: 'system',
   panel: null,
 }))
@@ -33,17 +32,13 @@ export function setAndroidKeepScreenOn(enabled: boolean) {
   return windowControls.setKeepScreenOn({ enabled })
 }
 
-export function setAndroidFullscreen(fullscreen: boolean) {
-  useAndroidWindow.setState({ fullscreen, panel: null })
-}
-
 let dialogs = 0
 let queue = Promise.resolve()
 
 export function syncAndroidBars() {
   queue = queue.catch(console.error).then(() => {
     const editingText = document.activeElement?.matches('input:not([type="range"]), textarea, [contenteditable="true"]')
-    return useAndroidWindow.getState().fullscreen && !dialogs && !editingText && !document.hidden
+    return useFullscreen.getState().active && !dialogs && !editingText && !document.hidden
       ? SystemBars.hide()
       : SystemBars.show()
   })

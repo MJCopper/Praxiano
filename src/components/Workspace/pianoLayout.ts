@@ -27,13 +27,9 @@ function size(): Size {
 export const usePianoLayout = create<{
   layouts: Record<Size, Layout>
   size: Size
-  focus: boolean
-  advanced: boolean
 }>(() => ({
   layouts: defaults(),
   size: typeof window === 'undefined' ? 'desktop' : size(),
-  focus: false,
-  advanced: false,
 }))
 export function currentLayout() {
   const s = usePianoLayout.getState()
@@ -47,7 +43,7 @@ export function changeLayout(patch: Partial<Layout>, reset = false) {
   const { layouts, size } = usePianoLayout.getState()
   const next = { ...layouts, [size]: reset ? initial : { ...layouts[size], ...patch } }
   changed = true
-  usePianoLayout.setState({ layouts: next, ...(reset ? { focus: false, advanced: false } : {}) })
+  usePianoLayout.setState({ layouts: next })
   void window.electronAPI?.setPrefs?.({ pianoLayout: next })?.catch(console.error)
 }
 export function useRestoreLayout() {
@@ -55,7 +51,7 @@ export function useRestoreLayout() {
     void restoreInstrument().catch(console.error)
     function resize() {
       const next = size()
-      if (next !== usePianoLayout.getState().size) usePianoLayout.setState({ size: next, advanced: false })
+      if (next !== usePianoLayout.getState().size) usePianoLayout.setState({ size: next })
     }
     window.addEventListener('resize', resize)
     resize()

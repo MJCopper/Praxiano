@@ -38,7 +38,7 @@ export function Toggle({
   title?: string
 }) {
   return (
-    <label className="ws-toggle" title={title}>
+    <label className="ws-toggle" data-hint={title}>
       <input type="checkbox" checked={checked} onChange={(event) => onValue(event.currentTarget.checked)} />
       {label}
     </label>

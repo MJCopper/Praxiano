@@ -443,7 +443,6 @@ button, input, select, textarea {
 --status-error-border: #c0392b66; /* ~40% — NoteEditorToolbar "Discard" close-confirm button border */
 --state-hover-border-white: #ffffff59; /* ~35% — MidiEditor color-swatch hover border */
 --state-hover-overlay-white: #ffffff0d; /* ~5% — NoteEditorToolbar quantize-item hover overlay */
---pianoroll-key-row: #020305;       /* PianoRoll canvas — white-key row shading */
 --pianoroll-octave-divider: #232933; /* PianoRoll canvas — octave divider line */
 --pianoroll-barline: #1e1e38;       /* PianoRoll canvas — bar-line marker */
 --pianoroll-tooltip-bg: #1e1e2e;    /* PianoRoll edit-mode note-name tooltip background */
@@ -759,7 +758,7 @@ textarea:focus-visible,
 @media (prefers-reduced-motion: reduce) {
   .praxiano-wait-pulse { animation: none; opacity: .8 }
 }
-/* practice mode: HOW IT WENT while there are words not read yet (AdvancedToolbar) */
+/* practice mode: HOW IT WENT while there are words not read yet */
 @keyframes praxiano-soft-pulse { 0%, 100% { opacity: 1 } 50% { opacity: 0.35 } }
 .praxiano-soft-pulse { animation: praxiano-soft-pulse 2.4s ease-in-out infinite }
 @media (prefers-reduced-motion: reduce) { .praxiano-soft-pulse { animation: none } }
@@ -831,13 +830,6 @@ textarea:focus-visible,
 }
 
 
-[data-advanced-toolbar]:not([data-advanced-toolbar="practice"], [data-mobile-practice-controls]) .practice-toolbar {
-  grid-template-columns: minmax(0, 1fr) clamp(280px, 32vw, 400px) minmax(0, 1fr);
-  padding-bottom: 12px;
-}
-.practice-toolbar-center { min-width: 0; }
-.practice-toolbar-right-scroll > * { flex-shrink: 0; }
-
 .toolbar-label {
   display: block;
   max-width: 90px;
@@ -869,10 +861,14 @@ textarea:focus-visible,
   cursor: pointer;
 }
 
-:is(.toolbar-icon-action, .android-transport-actions > button) > .toolbar-label {
-  line-height: 12px;
-  text-align: center;
-  flex: none;
+/* Keep icon names accessible without reserving a caption row. */
+:is(.pf-bar, [data-practice-strip], .android-transport-actions) button .toolbar-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 :is(.toolbar-icon-action, .android-transport-actions > button) > svg,
 .toolbar-icon-action > span:first-child:has(> svg) {
@@ -898,78 +894,19 @@ textarea:focus-visible,
   gap: 1px;
 }
 
-.practice-toolbar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 242px minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-  padding: 4px 16px;
-  box-sizing: border-box;
-}
-
-.practice-toolbar-left,
-.practice-toolbar-right,
-.practice-toolbar-right-scroll {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-
-.practice-toolbar-left,
-.practice-toolbar-right-scroll { overflow-x: auto; }
-.practice-toolbar-right-scroll > :first-child { margin-inline-start: auto; }
-.practice-toolbar-right-scroll { gap: 3px; flex: 1 1 auto; }
-.practice-toolbar-right { gap: 4px; }
-
-.practice-toolbar-center {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-}
-
-.practice-toolbar-song {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: var(--text-sm)/1.2 var(--font-ui);
-  color: var(--text-default);
-}
-
-.practice-toolbar-playback { display: grid; align-items: center; }
-.practice-transport-group { display: flex; align-items: center; }
-.practice-transport-group:first-child { justify-content: flex-end; }
-.practice-toolbar-time {
-  flex: 0 0 auto;
-  white-space: nowrap;
-  font: 11px/1 var(--font-mono);
-  color: var(--text-muted);
-}
-
 .toolbar-step { touch-action: none; }
-.toolbar-compact-endpoint .toolbar-label { max-width: 60px; }
-.practice-toolbar-song-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: center;
-  gap: 8px;
-  max-width: 100%;
+[data-idle-player]:not([data-fullscreen-player]) > :is(.ws-player-nav,.pf-bar,.android-transport) { display:none !important }
+[data-fullscreen-player] { position: relative; }
+[data-fullscreen-player="overlay"] > :is(.pf-bar,.android-transport) {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 40;
+  background: var(--bg-deep);
 }
-
-.toolbar-reset {
-  display: grid;
-  place-items: center;
-  width: 16px;
-  height: 18px;
-  padding: 0;
-  color: var(--text-amber);
-  background: none;
-  border: 0;
-  cursor: pointer;
+[data-fullscreen-player][data-idle-player] > :is(.pf-bar,.android-transport) {
+  visibility: hidden;
+  pointer-events: none;
 }
-
-[data-idle-player] > :is(.ws-player-nav,.pf-bar,.android-transport) { display:none !important }
 .pf-info .pf-staff { width: 94px; height: clamp(44px, 9vh, 78px); flex: none; }
 .pf-info:has(.pf-staff) { height:auto; max-height:none; }
 
@@ -988,3 +925,12 @@ textarea:focus-visible,
   --played-key-shadow: inset 0 0 0 1px #ffffff70, inset 0 0 3px var(--key-light);
 }
 [data-keyboard-keys]:has(> [data-shared-keys]) [data-key-glow]::before { content: none; }
+
+.library-optional-actions:not(:empty) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--bg-tile);
+}

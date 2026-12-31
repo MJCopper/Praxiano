@@ -1,4 +1,5 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { LanguageSwitcher } from '../../Transport/LanguageSwitcher'
+import { useEffect, useMemo, useState, type ReactElement, type CSSProperties } from 'react'
 import { Eye, Globe, ListChecks, Languages, CloudDownload } from 'lucide-react'
 import { useStore } from '../../../store'
 import { t, wordsFor } from '../../../utils/i18n'
@@ -46,14 +47,17 @@ function useCheckOnOpen() {
 function useRows(): { rows: LangRow[]; fetchedAt: number | null; offline: boolean } {
   const l = useLatest()
   const updates = useStore(s => s.translationUpdates)
-  const src: ReadySources = {
-    live: l.result?.stats?.length ? l.result.stats : startup.boot?.stats ?? null,
-    bundled: bundledTranslations as Snapshot,
-    remote: l.result?.remote ?? startup.boot?.remote ?? null,
-    seenReady: startup.boot?.seenReady ?? [],
-  }
+  const rows = useMemo(() => {
+    const src: ReadySources = {
+      live: l.result?.stats?.length ? l.result.stats : startup.boot?.stats ?? null,
+      bundled: bundledTranslations as Snapshot,
+      remote: l.result?.remote ?? startup.boot?.remote ?? null,
+      seenReady: startup.boot?.seenReady ?? [],
+    }
+    return buildRows(src, startup.have, updates, startup.counts)
+  }, [l.result, updates])
   return {
-    rows: buildRows(src, startup.have, updates, startup.counts),
+    rows,
     fetchedAt: l.result?.fetchedAt ?? startup.boot?.fetchedAt ?? null,
     offline: l.failed || !!l.result?.offline,
   }
@@ -100,7 +104,7 @@ const linkBtn: CSSProperties = {
 // ── Show language switcher ──
 function ShowSwitcherControl() {
   const on = useStore(s => s.showLanguageSwitcher)
-  return <Switch value={on} onChange={useStore.getState().setShowLanguageSwitcher} label={t`Show language switcher`} />
+  return <><LanguageSwitcher /><Switch value={on} onChange={useStore.getState().setShowLanguageSwitcher} label={t`Show language switcher`} /></>
 }
 
 // ── Follow system language. On: same reload question as the menu. Off: the language
@@ -123,10 +127,10 @@ function FollowSystemControl() {
   return <Switch value={following} onChange={on => void change(on)} label={t`Follow system language`} />
 }
 
-// ── Languages in the menu: three columns, filling down then across ──
+// Languages that are ready to use are always visible.
 function Tick({ checked, disabled, label, onClick }: { checked: boolean; disabled?: boolean; label: string; onClick?: () => void }) {
   return (
-    <button role="checkbox" aria-checked={checked} aria-disabled={disabled} onClick={disabled ? undefined : onClick}
+    <button role="checkbox" aria-checked={checked} disabled={disabled} onClick={disabled ? undefined : onClick}
       style={{ display: 'grid', gridTemplateColumns: '18px minmax(0, 1fr)', alignItems: 'center', gap: 8, padding: '5px 0', background: 'none', border: 'none',
         cursor: disabled ? 'default' : 'pointer', textAlign: 'left', fontFamily: 'var(--font-ui)', fontSize: 'var(--text-xs)',
         color: disabled ? 'var(--text-muted)' : 'var(--text-default)' }}>
@@ -146,17 +150,23 @@ function MenuLanguagesControl() {
     const s = useStore.getState()
     s.setMenuLanguages(s.menuLanguages.includes(code) ? s.menuLanguages.filter(c => c !== code) : [...s.menuLanguages, code])
   }
-  const count = rows.length + 1
-  return (
-    <div style={{ display: 'grid', gridAutoFlow: 'column', gridTemplateRows: `repeat(${Math.ceil(count / 3)}, auto)`, gridAutoColumns: 'minmax(0, 1fr)', columnGap: 16 }}>
-      <Tick checked disabled label={languageName('en')} />
-      {rows.map(r => {
-        const s = tickState(r, ticked, currentLanguage, c => c in startup.have)
-        return <Tick key={r.code} checked={s.checked} disabled={s.disabled} onClick={() => toggle(r.code)}
-          label={s.percent === null ? languageName(r.code) : `${languageName(r.code)} (${s.percent} %)`} />
-      })}
-    </div>
-  )
+  const available = [<Tick key="en" checked disabled label={languageName('en')} />]
+  const unavailable: ReactElement[] = []
+  for (const row of rows) {
+    const state = tickState(row, ticked, currentLanguage, code => code in startup.have)
+    const name = languageName(row.code)
+    const label = state.percent === null ? name : `${name} (${state.percent} %)`
+    const choices = state.disabled ? unavailable : available
+    choices.push(<Tick key={row.code} checked={state.checked} disabled={state.disabled}
+      onClick={() => toggle(row.code)} label={label} />)
+  }
+  return <>
+    <div className="settings-languages">{available}</div>
+    {unavailable.length > 0 && <details className="settings-unavailable">
+      <summary>{t`Languages in progress`} · {unavailable.length}</summary>
+      <div className="settings-languages">{unavailable}</div>
+    </details>}
+  </>
 }
 
 // ── Translations: the table ──
@@ -210,18 +220,18 @@ function TranslationsControl() {
   return (
     <div>
       <NewTextsNote rows={rows} />
-      <div style={{ display: 'grid', gridTemplateColumns: COLUMNS, columnGap: 10, paddingBottom: 6 }}>
+      <div className="translation-head" style={{ display: 'grid', gridTemplateColumns: COLUMNS, columnGap: 10, paddingBottom: 6 }}>
         <div style={headCell}>{t`Language`}</div><div style={headCell}>{t`Translated`}</div><div /><div style={headCell}>{t`Status`}</div>
       </div>
       {rows.map(r => (
-        <div key={r.code} style={{ display: 'grid', gridTemplateColumns: COLUMNS, columnGap: 10, alignItems: 'center', padding: '8px 0', borderTop: '1px solid var(--border-row)' }}>
+        <div key={r.code} className="translation-row" style={{ display: 'grid', gridTemplateColumns: COLUMNS, columnGap: 10, alignItems: 'center', padding: '8px 0', borderTop: '1px solid var(--border-row)' }}>
           <button onClick={() => open(`${WEBLATE}${r.code}/`)} style={{ ...linkBtn, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{languageName(r.code)} ↗</button>
           <div style={{ position: 'relative', height: 8, borderRadius: 4, background: 'var(--border)' }}>
             <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${Math.min(100, r.percent)}%`, borderRadius: 4, background: r.ready ? 'var(--text-amber)' : 'var(--text-inactive)' }} />
             <div style={{ position: 'absolute', left: `${READY_SHARE * 100}%`, top: -4, bottom: -4, width: 2, background: 'var(--text-default)', opacity: 0.55 }} />
           </div>
           <div style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--text-default)' }}>{r.percent} %</div>
-          <div title={statusText(r.status)} style={{ fontSize: 'var(--text-xs)', color: 'var(--text-faint)', fontFamily: 'var(--font-ui)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{statusText(r.status)}</div>
+          <div data-hint={statusText(r.status)} style={{ fontSize: 'var(--text-xs)', color: 'var(--text-faint)', fontFamily: 'var(--font-ui)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{statusText(r.status)}</div>
         </div>
       ))}
       {note && (

@@ -45,13 +45,7 @@
     max-width: calc(100vw - 12px);
     max-height: calc(100dvh - 12px);
   }
-  .praxiano-android [data-android-settings] {
-    inset: 0 !important;
-    width: 100% !important;
-    height: 100% !important;
-    max-width: none !important;
-    max-height: none !important;
-  }
+
 }
 
 
@@ -85,18 +79,18 @@
   .android-library { position: absolute; inset: 0; width: 100%; z-index: 30; }
 }
 @media (max-width: 700px) {
-  .praxiano-android [data-android-settings-frame] { inset: 0 !important; width: 100% !important; height: 100% !important; }
-  .praxiano-android [data-android-settings] { zoom: 1 !important; }
   .praxiano-android [role="tablist"] { overflow-x: auto; }
 }
 .android-octave-controls {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 0;
+  z-index: 8;
   display: inline-flex;
-  justify-content: flex-end;
-  background: var(--bg-deep);
+  background: transparent;
 }
 .android-octave-controls button {
-  min-width: 44px;
-  min-height: 36px;
+  text-shadow: 0 1px 3px #000, 0 0 2px #000;
   background: transparent;
   border: 0;
   color: var(--text-default);
@@ -113,40 +107,36 @@
 .android-transport { position: relative; z-index: 40; }
 .android-transport-actions { gap: 4px; justify-content: flex-start; }
 .android-settings-controls { min-width: 0; width: 100%; }
+.android-library-header { justify-content: space-between; }
 .android-controls-grid {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 248px), 1fr));
+  gap: 8px 16px;
+  padding-top: 12px;
+  margin-top: 12px;
+  border-top: 1px solid var(--border2);
+}
+.android-controls-grid label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
   align-items: center;
   gap: 8px;
-  padding: 6px 12px;
-}
-.android-library-header { justify-content: space-between; }
-.android-controls-grid { flex-wrap: wrap; }
-.android-settings-controls button, .android-player-message button {
-  min-height: 40px;
-  color: inherit;
 }
 .android-controls-grid > button {
-  background: var(--bg-row);
-  border: 1px solid var(--border2);
-  border-radius: 6px;
-  padding: 0 8px;
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: 8px;
 }
-.android-controls-grid label { display: inline-flex; gap: 8px; align-items: center; }
-.android-controls-grid input { width: 4em; }
+.android-controls-grid > button svg { flex: none; }
+.android-player-message button { min-height: 48px; color: inherit; }
 .android-player-message { position: absolute; top: 100%; inset-inline-end: 8px; background: var(--bg-modal); padding: 8px; }
 .android-tracks { border-right: none; border-left: 1px solid var(--border2); }
 .android-tracks button[aria-pressed="true"] { color: var(--text-amber); }
 .android-keyboard-dock { position: relative; flex: none; }
 .android-keyboard-dock > .android-octave-controls {
-  position: absolute;
-  inset-inline-end: 0;
-  top: 0;
+  /* A full-page PDF has no waterfall to anchor to. */
   transform: translateY(-100%);
-  z-index: 8;
-  border-radius: 6px 0 0 0;
 }
 /* Keep touch input within reach without covering the notation. */
 [data-mobile-view="score"] .android-keyboard-dock [data-keyboard-keys] {
@@ -175,41 +165,32 @@
   }
   .android-settings-controls [data-practice-strip] > div { max-width: 100%; flex-wrap: wrap; }
 }
-@media (max-height: 480px) {
-  .praxiano-android [data-android-settings-frame] { inset: 0 !important; width: 100% !important; height: 100% !important; }
-  .praxiano-android [data-android-settings] { width: 100% !important; height: 100% !important; zoom: 1 !important; }
+@media (max-width: 740px), (max-height: 480px) {
+  .praxiano-android [data-android-settings-frame] {
+    inset: var(--visible-top, 0px) 0 auto !important;
+    width: 100% !important;
+    height: var(--visible-height, 100dvh) !important;
+    box-sizing: border-box;
+    padding: var(--safe-area-inset-top, env(safe-area-inset-top, 0px))
+      var(--safe-area-inset-right, env(safe-area-inset-right, 0px))
+      var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))
+      var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+  }
+  .praxiano-android [data-android-settings] {
+    width: 100% !important;
+    height: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    zoom: 1 !important;
+  }
 }
 
 .android-immersive .android-library { position: absolute; inset: 0; width: 100%; z-index: 30; }
-[data-mobile-practice-controls] [data-practice-title],
-[data-mobile-practice-controls] [data-tour="practice-exit"],
-[data-mobile-practice-controls] [data-tour="practice-fix"] { display: none !important; }
-[data-mobile-practice-controls] [data-practice-tools-row] {
-  height: auto !important;
-  display: flex !important;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 4px 12px;
-  padding: 6px 12px !important;
-}
-[data-mobile-practice-controls] [data-practice-tools-left] {
-  flex: 1 1 260px;
-  margin-inline-end: 0 !important;
-}
-[data-mobile-practice-controls] [data-practice-tools-center] {
-  position: static !important;
-  width: auto !important;
-  flex: 1 1 100%;
-  order: 2;
-}
-[data-mobile-practice-controls] [data-practice-tools-center] > span { max-width: 100% !important; }
-[data-mobile-practice-controls] [data-practice-tools-right] { flex-wrap: wrap; }
-
 .android-transport-actions button,
 .android-controls-grid > button,
 .android-octave-controls button { min-width: 44px; min-height: 44px; }
 .android-transport-actions { gap: 0; }
-.android-transport-actions [data-android-fullscreen] { margin-inline-start: auto; }
+.android-transport-actions [data-fullscreen-toggle] { margin-inline-start: auto; }
 .android-song-position { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 0 4px; }
 .android-song-position .android-song-label { display: block; flex: 1 1 180px; }
 .android-song-position input { flex: 1 1 110px; min-width: 64px; min-height: 28px; margin: 0; }
@@ -220,14 +201,6 @@
 .android-library p { margin: 10px 12px; }
 .android-song-title small { display: block; color: var(--text-muted); }
 .android-settings-controls button { min-width: 44px; min-height: 44px; }
-.android-settings-controls [data-practice-tools-left] { flex-wrap: wrap; overflow: visible !important; }
-.android-settings-controls [data-practice-tools-center] > .practice-toolbar-playback {
-  display: flex !important;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-}
-.android-settings-controls .practice-toolbar-song-row:not(:has(button)) { display: none; }
 .praxiano-android [data-practice-picker] { --notice-top: max(80px, env(safe-area-inset-top, 0px)) !important; }
 .praxiano-android [data-practice-picker] button { min-height: 48px; }
 .android-song-edit { flex-wrap: wrap; padding-block: 8px; }
@@ -265,16 +238,6 @@
 }
 
 
-[data-mobile-practice-controls] .practice-toolbar-right-scroll {
-  flex-wrap: wrap;
-  overflow: visible;
-}
-
-[data-mobile-practice-controls] .practice-toolbar-right-scroll > :first-child {
-  margin-inline-start: 0;
-}
-
-.android-settings-controls .toolbar-reset { min-width: 24px; min-height: 30px; color: var(--text-amber); }
 
 @media (max-width: 460px) {
   .android-transport-actions { flex-wrap: wrap; }

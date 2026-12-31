@@ -3,7 +3,7 @@ import { prefKeys } from '../../practice/librarySql'
 import { clientPref, setClientPref } from '../../utils/clientPrefs'
 import { androidStorage as practice } from './storage'
 import { base64ToBytes, bytesToBase64, detectForeignFormat } from '../../utils/foreignFormatImport'
-import { setAndroidFullscreen, withAndroidSystemBars, useAndroidWindow } from './window'
+import { syncAndroidBars, withAndroidSystemBars, useAndroidWindow } from './window'
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { App as AndroidApp } from '@capacitor/app'
 import { Browser } from '@capacitor/browser'
@@ -330,7 +330,8 @@ export async function installAndroidBridge() {
     async i18nDownload() { return 'failed' },
     i18nRememberReady: unsupported, i18nDev: unsupported,
     async setFullScreen(value) {
-      setAndroidFullscreen(value)
+      if (value) useAndroidWindow.setState({ panel: null })
+      await syncAndroidBars()
     },
     onSaveBeforeClose(listener) { updateCloseListener = listener },
     offSaveBeforeClose() { updateCloseListener = undefined },

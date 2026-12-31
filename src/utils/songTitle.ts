@@ -6,8 +6,12 @@ import { isPraxianoVersionBase, stripPraxianoSuffix } from './praxianoVersioning
 // Which version it is goes beside it, in words. ─────────────────────────────
 const noExt = (fileName: string) => fileName.replace(/\.(mid|midi)$/i, '')
 
+export function withoutMidiExtension(fileName: string): string {
+  return fileName.replace(/\.(mid|midi|kar)$/i, '')
+}
+
 export function songTitle(fileName: string): string {
-  return stripPraxianoSuffix(noExt(fileName)).replace(/\.(mid|midi|kar)$/i, '')
+  return withoutMidiExtension(stripPraxianoSuffix(noExt(fileName)))
 }
 
 /** "Simple piano", "Melody on top", "Your version" for a version Praxiano saved; null for the song as it came */

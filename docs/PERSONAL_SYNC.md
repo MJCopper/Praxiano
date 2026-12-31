@@ -29,6 +29,6 @@ Praxiano gives pending changes up to 2.5 seconds to sync when you close the desk
 
 Choose **Sync now** before switching devices. If a song is open, close it to receive pending changes. Use **Sync now** to resolve conflicting marks and checkpoints. Different versions can appear as separate songs with a local suffix.
 
-**Pause** stops automatic transfers. **Disconnect** forgets this connection and keeps your local songs. Removing a downloaded song on Android leaves the server copy in place. **Restore removed downloads** allows those songs to download again.
+**Pause** stops automatic transfers. **Connection → Disconnect** forgets this connection and keeps your local songs. Removing a downloaded song on Android leaves the server copy in place. **Connection → Restore removed downloads** allows those songs to download again.
 
 Sync can bring back local history you've cleared. Keep separate backups and use the server's restore procedure for recovery.

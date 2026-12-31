@@ -21,7 +21,7 @@ function Readout() {
   const r = stats.release
   const idle = !stats.lastActive || performance.now() - stats.lastActive > 1200
   return <div data-frame-meter style={{
-    position: 'absolute', top: 4, left: 4, pointerEvents: 'none', zIndex: 3,
+    position: 'absolute', ...(practice ? { bottom: 4 } : { top: 4 }), left: 4, pointerEvents: 'none', zIndex: 3,
     background: '#000c', color: '#fff', padding: '3px 6px', borderRadius: 4,
     font: '11px/1.35 var(--font-mono)', maxWidth: '95%',
   }}>

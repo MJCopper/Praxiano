@@ -1,25 +1,19 @@
-import { PracticeToggles } from './PracticeToggles'
+import { withoutMidiExtension } from '../../utils/songTitle'
+import { FullscreenButton } from './FullscreenButton'
 import { controlPanel } from '../../piano/mode'
-import AdvancedToolbar from '../Transport/AdvancedToolbar'
+import PlaybackControls, { MasterVolume } from '../Transport/PlaybackControls'
 import PracticeStrip from '../Practice/PracticeStrip'
 import type { ReactNode } from 'react'
 import { usePianoHands, usePianoToolbar, usePianoTransport } from '../../piano/usePianoTransport'
-import { usePlayerView } from './ViewPicker'
-import { selectView } from './playerViews'
-import { ToolbarLabel } from '../Transport/ToolbarLabel'
 import { PianoEngine } from '../../piano/PianoEngine'
 import { FreePlayButton } from './FreePlayButton'
-import { PianoMenu } from '../Keyboard/KeyboardControls'
 import PraxianoLogo from '../PraxianoLogo'
 import { useState } from 'react'
 import {
   Play,
   Pause,
   SkipBack,
-  Maximize2,
-  Minimize2,
   Repeat,
-  PanelTop,
 } from 'lucide-react'
 import { useStore } from '../../store'
 import { usePlayback } from '../../hooks/usePlayback'
@@ -28,16 +22,14 @@ import {
   editLessonFromPractice,
 } from '../../practice/practiceMode'
 import { SongPosition } from './SongPosition'
-import { CoachSlot } from './CoachSlot'
 import LoopBars from '../Practice/LoopBars'
 import { t } from '../../utils/i18n'
 import { ToolbarMetronome } from '../Transport/TopBar'
 import { PracticeModes } from '../Practice/PracticeModes'
 import { toggleSession } from '../Practice/SessionPanel'
-import { PlayerActions } from './PlayerActions'
+import { PlayerMenu } from './PlayerMenu'
 import { PianoSpeed } from './PianoSpeed'
 import { IconAction } from './Controls'
-import { usePianoLayout } from './pianoLayout'
 import './pianoControls.css'
 
 function Hands() {
@@ -55,86 +47,54 @@ function Hands() {
     </select>
   )
 }
-type MobileSlots = { leading: ReactNode; trailing: ReactNode; onClosed: () => void }
+type MobileSlots = { leading: ReactNode; onClosed: () => void }
 
-function MobileViewAction({ usable }: { usable: boolean }) {
-  const { current, views } = usePlayerView()
-  const nextView = current === 'roll' ? 'score' : 'roll'
-  const { icon: ViewIcon, name: viewName } = views[nextView]
-  const { trial } = usePianoToolbar()
-  return <>
-    {usable && !trial && (
-      <button aria-label={viewName} onClick={() => selectView(nextView)}>
-        <ViewIcon size={19} /><ToolbarLabel>{viewName}</ToolbarLabel>
-      </button>
-    )}
-  </>
-}
 
-export function PianoBar({ chordSlotRef, mobile }: {
-  chordSlotRef: (node: HTMLDivElement | null) => void
+export function PianoBar({ mobile }: {
   mobile?: MobileSlots
 }) {
   const { restart, toggleLoop } = usePlayback()
   const { midi, practice, usable, running, canToggle } = usePianoTransport()
   const loop = useStore(s => s.loopRegionActive)
-  const focus = usePianoLayout(s => !mobile && s.focus)
-  const full = !mobile && !focus
-  const chord = !practice && !focus && <div className="pf-chord" ref={chordSlotRef} />
+  const title = midi?.fileName ? withoutMidiExtension(midi.fileName) : undefined
+  const full = !mobile
   const actions = <>
     {mobile ? mobile.leading : <>
-      <span className="pf-logo">
+      <PlayerMenu />
+      <span className="pf-logo" data-hint="Praxiano">
         <PraxianoLogo scale={0.86} />
       </span>
-      {practice && <CoachSlot />}
-      <strong title={midi?.fileName}>{midi?.fileName || (practice ? t`Practice` : t`Free play`)}</strong>
+      <strong data-hint={title || (practice ? t`Practice` : t`Free play`)}>{title || (practice ? t`Practice` : t`Free play`)}</strong>
     </>}
     <FreePlayButton onClosed={mobile?.onClosed} />
-    {full && !practice && <>{chord}<PianoMenu /></>}
     {!mobile && usable && (
       <IconAction
-        label={t`Restart`}
+        label={t`Restart`} hint={loop ? t`Restart the loop` : t`Restart the song`}
         onClick={restart}
       >
         <SkipBack />
       </IconAction>
     )}
     {(usable || (mobile && midi)) && (
-      <IconAction label={running ? t`Pause` : t`Play`} aria-label={running ? t`Pause` : t`Play`}
-        disabled={!canToggle} onClick={PianoEngine.togglePlayback}>
+      <IconAction data-tour={practice ? 'practice-transport' : 'transport'} label={running ? t`Pause` : t`Play`} aria-label={running ? t`Pause` : t`Play`}
+        hint={running ? t`Pause (Space)` : t`Play (Space)`} disabled={!canToggle} onClick={PianoEngine.togglePlayback}>
         {running ? <Pause size={mobile ? 21 : 24} /> : <Play size={mobile ? 21 : 24} />}
       </IconAction>
     )}
     {full && usable && <>
       <SongPosition />
-      <div className="pf-speed"><PianoSpeed /><span>%</span></div>
+      <div className="pf-speed"><PianoSpeed toolbar /><span data-hint={t`Playback speed as a percentage of the original tempo`}>%</span></div>
     </>}
-    {practice && !focus && (mobile || usable) && (
-      <PracticeToggles placement={mobile ? 'mobile' : 'compact'} />
-    )}
-    {mobile ? <>
-      <MobileViewAction usable={usable} />
-      {!practice && <><PianoMenu mobile />{chord}</>}
-      {mobile.trailing}
-    </> : <>
-      {!focus && usable && (practice ? <><Hands /><LoopBars /></> : (
+    {!mobile && usable && (practice ? <LoopBars /> : (
         <IconAction
-          label={t`Loop`}
+          data-tour="loop" label={t`Loop`} hint={loop ? t`Turn off looping` : t`Repeat the song or selected section`}
           aria-pressed={loop}
           onClick={toggleLoop}
         >
           <Repeat />
         </IconAction>
-      ))}
-      {!focus && <PlayerActions compact />}
-      <IconAction
-        label={focus ? t`Restore` : t`Focus`}
-        aria-pressed={focus}
-        onClick={() => usePianoLayout.setState({ focus: !focus })}
-      >
-        {focus ? <Minimize2 /> : <Maximize2 />}
-      </IconAction>
-    </>}
+    ))}
+    <FullscreenButton />
   </>
   return mobile ? (
     <div className="android-transport">
@@ -142,7 +102,7 @@ export function PianoBar({ chordSlotRef, mobile }: {
       {midi && <SongPosition mobile key={midi.fileName} />}
     </div>
   ) : (
-    <div className="pf-bar" data-free={!practice && !midi || undefined} data-focus={focus}>{actions}</div>
+    <div className="pf-bar" data-free={!practice && !midi || undefined}>{actions}</div>
   )
 }
 
@@ -153,18 +113,17 @@ export function PianoControlPanel({ openTracks }: { openTracks?: () => void }) {
   const [choice, choose] = useState<{ mode: string; tab: typeof tabs[number] }>()
   const tab = choice?.mode === mode.name && tabs.includes(choice.tab) ? choice.tab : initial
   const labels = { play: t`Playback`, practice: t`Practice`, editor: t`Editor` }
-  const advanced = mobile && (practice ? tab === 'practice' || !midi : tab === 'play')
+  const touchPanel = mobile && (practice ? tab === 'practice' || !midi : tab === 'play')
   const close = () => useStore.getState().closeSettingsWindow()
   const tracks = () => {
     close()
     if (openTracks) openTracks()
     else useStore.getState().setTrackPanelOpen(true)
   }
-  const volume = useStore((s) => s.masterVolume)
   const { metronome } = usePianoToolbar()
   const s = useStore.getState()
   return (
-    <aside className={advanced ? 'pf-touch-controls' : 'pf-dock'} aria-label={t`Playback controls`}>
+    <aside className={touchPanel ? 'pf-touch-controls' : 'pf-dock'} aria-label={t`Playback controls`}>
       {!!tabs.length && (
         <div className="pf-tabs">
           {tabs.map(id => (
@@ -174,20 +133,10 @@ export function PianoControlPanel({ openTracks }: { openTracks?: () => void }) {
           ))}
         </div>
       )}
-      {advanced && <AdvancedToolbar openTracks={tracks} />}
-      {tab === 'play' && !advanced && (
+      {touchPanel && <PlaybackControls openTracks={tracks} close={close} />}
+      {tab === 'play' && !touchPanel && (
         <>
-          <label>
-            {t`Volume`}
-            <input
-              type="range"
-              min="0"
-              max="1"
-              step=".01"
-              value={volume}
-              onChange={(e) => s.setMasterVolume(e.target.valueAsNumber)}
-            />
-          </label>
+          <MasterVolume />
           {midi && (
             <>
               <SongPosition />
@@ -198,8 +147,8 @@ export function PianoControlPanel({ openTracks }: { openTracks?: () => void }) {
           )}
         </>
       )}
-      {advanced && practice && <PracticeStrip mobileControls onStepStart={close} />}
-      {!advanced && midi && tab === 'practice' &&
+      {touchPanel && practice && <PracticeStrip mobileControls onStepStart={close} />}
+      {!touchPanel && midi && tab === 'practice' &&
         (practice && ready ? (
           <>
             <Hands />
@@ -209,7 +158,7 @@ export function PianoControlPanel({ openTracks }: { openTracks?: () => void }) {
                 close()
                 toggleSession()
               }}
-            >{t`Session`}</button>
+            >{t`Practice Review`}</button>
           </>
         ) : (
           <p>{t`Choose Practice in the navigation bar to start practising.`}</p>
@@ -230,21 +179,12 @@ export function PianoControlPanel({ openTracks }: { openTracks?: () => void }) {
           <button onClick={tracks}>{t`Tracks`}</button>
         </>
       )}
-      {!advanced && midi && (
+      {!touchPanel && midi && (
         <ToolbarMetronome
           unavailable={!metronome ? t`Unavailable in this mode` : undefined}
         />
       )}
 
-      {!mobile && <button
-        onClick={() => {
-          close()
-          usePianoLayout.setState({ advanced: true })
-        }}
-      >
-        <PanelTop />
-        {t`Full toolbar`}
-      </button>}
     </aside>
   )
 }

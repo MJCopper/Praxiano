@@ -1,18 +1,15 @@
-import { usePracticing } from '../../piano/usePianoTransport'
-import { SyncIndicator } from '../../sync/SyncPanel'
+import { PlayerMenu } from './PlayerMenu'
 import { useSongEditor } from '../TrackPanel/TrackPanel'
 import { Instruments } from './Instruments'
 import { useTraining } from '../../practice/training'
-import { usePlayerNavBottom } from './playerNavBottom'
-import { destinations } from './destinations'
+import { setPlayerMenuSlot, useFullscreenSlot, usePlayerNavBottom } from './playerNavBottom'
+import { destinations, useDestination } from './destinations'
 import { useSheet } from '../Practice/SheetPanel'
 import { lazy, Suspense, useState, useLayoutEffect, useRef } from 'react'
 const ExportAudio = lazy(() => import('../ExportAudioDialog'))
 import { studioTools, StudioSong, ToolAction, type StudioTool } from './StudioTools'
 import {
   Ear, BookOpen,
-  Settings,
-  ArrowLeft,
   FileMusic,
   ListTree,
   AudioLines,
@@ -28,22 +25,18 @@ import { t } from '../../utils/i18n'
 import { isAndroidApp } from '../../platform/android/runtime'
 import { patterns, type Exercise } from '../../practice/training'
 import { Action, Card } from './Controls'
-import { goBack, visit, showPlayer } from './navigation'
+import { visit, showPlayer } from './navigation'
 
-export function Navigation({ player = false }: { player?: boolean }) {
-  const active = usePracticing()
-  const page = useCourse((s) => s.page)
-  const tool = useCourse((s) => s.tool)
+function Navigation({ player }: { player: boolean }) {
+  const current = useDestination()
+  const links = destinations()
   return (
     <nav className="training-nav ws-navigation app-no-drag" aria-label={t`Navigation`}>
-      {player ? (
-        <span />
-      ) : (
-        <Action aria-label={t`Back`} onClick={goBack}>
-          <ArrowLeft size={18} />
-        </Action>
-      )}
-      {destinations().map(([id, name, Icon], index) => (
+      {player ? <span className="ws-menu-slot" ref={setPlayerMenuSlot} /> : <>
+        <PlayerMenu browsing />
+        <strong className="ws-current-screen">{links.find(([id]) => id === current)?.[1]}</strong>
+      </>}
+      {links.map(([id, name, Icon], index) => (
         <Action
           key={id}
           aria-label={name}
@@ -55,34 +48,14 @@ export function Navigation({ player = false }: { player?: boolean }) {
                 : undefined
           }
           aria-keyshortcuts={`Alt+${index + 1}${index ? ' F' + (index+1) : ''}`}
-          title={isAndroidApp ? name : `${name} (${index ? 'F' + (index+1) + ' · ' : ''}Alt+${index + 1})`}
-          aria-current={
-            (player
-              ? active
-                ? 'practise'
-                : 'play'
-              : tool
-                ? 'studio'
-                : page === 'practice'
-                  ? 'learn'
-                  : page) === id
-              ? 'page'
-              : undefined
-          }
+          data-hint={isAndroidApp ? name : `${name} (${index ? 'F' + (index+1) + ' · ' : ''}Alt+${index + 1})`}
+          aria-current={current === id ? 'page' : undefined}
           onClick={() => visit(id)}
         >
           <Icon size={18} />
           <span>{name}</span>
         </Action>
       ))}
-      <Action
-        aria-label={t`Settings`}
-        aria-keyshortcuts="F8 Control+," title={isAndroidApp ? t`Settings` : t`Settings (F8 · Ctrl+,)`}
-        onClick={() => useStore.getState().openSettingsWindow()}
-      >
-        <Settings size={18} />
-      </Action>
-      <SyncIndicator />
     </nav>
   )
 }
@@ -95,18 +68,22 @@ export function PlayerNavigation({
   captionInset?: number
 }) {
   const host = useRef<HTMLDivElement>(null)
+  const fullscreenSlot = useRef<HTMLDivElement>(null)
   const browsing = useTraining((s) => s.open)
   useLayoutEffect(() => {
     const bar = host.current
     if (!bar) return
     const content = body?.current
     // Practice overlays still need to clear the transport below the navigation.
-    const update = () =>
+    const destination = bar.querySelector<HTMLElement>('[aria-keyshortcuts]')
+    const update = () => {
+      useFullscreenSlot.setState(bar.offsetHeight ? fullscreenSlot.current : null, true)
       usePlayerNavBottom.setState(
-        bar.offsetHeight
+        destination?.offsetHeight
           ? Math.ceil(content ? content.getBoundingClientRect().top : bar.getBoundingClientRect().bottom)
           : 0,
       )
+    }
     const observer = new ResizeObserver(update)
     observer.observe(bar)
     if (content) observer.observe(content)
@@ -115,16 +92,19 @@ export function PlayerNavigation({
     return () => {
       observer.disconnect()
       window.removeEventListener('resize', update)
+      useFullscreenSlot.setState(null, true)
       usePlayerNavBottom.setState(0)
     }
-  }, [body])
+  }, [body, browsing])
   return (
     <div
       ref={host}
+      data-browsing={browsing || undefined}
       className="training-workspace ws-player-nav app-drag-region"
       style={{ paddingRight: Math.max(8, captionInset) }}
     >
       <Navigation player={!browsing} />
+      {!isAndroidApp && <div ref={fullscreenSlot} className="ws-caption-action app-no-drag" />}
     </div>
   )
 }

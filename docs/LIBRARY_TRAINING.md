@@ -2,7 +2,7 @@
 
 ## Find a comfortable starting point
 
-Open **Library → Open file** for one song or **Folders and files** for a collection. If you have several versions of a song, start with **Simple** for the melody or **Easy** for a fuller arrangement.
+Open **Library → Import file** for one song or **Folders and files** for a collection. Choose **Library → Filters → Recently practised** to see the arrangements you’ve worked on, newest first. If you have several versions of a song, start with **Simple** for the melody or **Easy** for a fuller arrangement.
 
 Praxiano copies imported songs into its local SQLite database alongside your progress. You can disconnect the original drive after import. Changes to the originals won’t appear automatically. Import an updated song again to keep both versions.
 
@@ -14,7 +14,7 @@ For a smaller keyboard, use **Filters → Fits my keyboard**. Results appear as 
 
 1. Listen to the song in **Play**. Choose a short phrase you can recognise.
 2. Switch to **Practice**. Choose **Make it a lesson** if prompted. **Play it as it is** lets you try both hands together without saving a score.
-3. Open **Quick practice**. Choose **Play along**, enable **Wait** and pick a hand. Press **Play** if needed.
+3. Open **Practice Controls**. Choose **Play along**, enable **Wait** and pick a hand. Press **Play** if needed.
 4. Use **Loop** to repeat two bars. Play each highlighted note or chord until the phrase feels comfortable.
 5. Try both hands. Turn **Wait** off, lower the speed and play in time. Increase the speed when you can play the phrase cleanly.
 

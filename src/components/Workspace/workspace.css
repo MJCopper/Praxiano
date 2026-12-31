@@ -17,11 +17,20 @@
 }
 .training-workspace .ws-navigation {
   display: grid;
-  grid-template-columns: var(--ws-control) repeat(7, minmax(0, 1fr)) var(--ws-control);
+  grid-template-columns: var(--ws-control) repeat(7, minmax(0, 1fr));
   gap: 4px;
+  min-width: 0;
+}
+.ws-caption-action {
+  display: flex;
+  align-items: center;
+  flex: 0 0 var(--ws-control);
+  margin-inline-start: auto;
+}
+.training-workspace :is(.ws-navigation, .ws-caption-action) {
   padding-block: 3px 8px;
 }
-.training-workspace .ws-navigation > button {
+.training-workspace :is(.ws-navigation, .ws-caption-action) button {
   margin: 0;
   width: 100%;
   min-width: 0;
@@ -29,7 +38,7 @@
   background: transparent;
   border-color: transparent;
 }
-.training-workspace .ws-navigation > button[aria-current] {
+.training-workspace .ws-navigation button[aria-current] {
   border-color: var(--accent-amber-strong);
   background: var(--accent-amber-subtle);
 }
@@ -110,12 +119,12 @@
   }
 }
 @container (max-width: 810px) {
-  .training-workspace .ws-navigation > button {
+  .training-workspace .ws-navigation button {
     flex-direction: column;
     font-size: 12px;
     gap: 2px;
   }
-  .training-workspace .ws-navigation {
+  .training-workspace :is(.ws-navigation, .ws-caption-action) {
     padding-bottom: 4px;
   }
 }
@@ -123,10 +132,10 @@
   .training-workspace .ws-navigation {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .training-workspace .ws-navigation > button {
+  .training-workspace .ws-navigation button {
     flex-direction: row;
   }
-  .training-workspace .ws-navigation > button:has(span) svg {
+  .training-workspace .ws-navigation button:has(span) svg {
     display: none;
   }
 }
@@ -134,61 +143,11 @@
   .training-workspace {
     --ws-gap: 6px;
   }
-  .training-workspace .ws-navigation > button:has(span) svg {
+  .training-workspace .ws-navigation button:has(span) svg {
     display: none;
   }
   .training-workspace .ws-navigation {
     padding-block: 0 3px;
-  }
-}
-.ws-player-menu {
-  margin: auto;
-  padding: 14px;
-  width: min(460px, 92vw);
-  max-height: 90dvh;
-  overflow: hidden;
-  box-sizing: border-box;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: var(--bg-deep);
-  color: var(--text-active);
-  font: 500 14px var(--font-ui);
-}
-.ws-player-menu[open] {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: 12px;
-  grid-template-columns: minmax(0, 1fr);
-}
-.ws-player-menu::backdrop {
-  background: #0009;
-}
-.ws-player-menu header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  overflow-wrap: anywhere;
-}
-.ws-player-menu button {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-tile);
-  color: inherit;
-  padding: 6px 10px;
-  cursor: pointer;
-  min-height: 36px;
-}
-.ws-player-menu button:is(:hover, [aria-current='page'], [aria-pressed='true']) {
-  background: var(--accent-amber-subtle);
-  color: var(--text-amber);
-}
-.ws-player-menu button:focus-visible {
-  outline: 2px solid var(--text-amber);
-}
-@media (pointer: coarse) {
-  .ws-player-menu button {
-    min-height: 48px;
   }
 }
 .ws-learning {
@@ -229,7 +188,7 @@
 .ws-reference {
   position: absolute;
   inset: 0;
-  background: var(--bg-deep);
+  background: var(--bg);
   color: var(--text-active);
   z-index: 2;
   overflow: auto;
@@ -355,7 +314,7 @@
 .ws-player-nav {
   display: none;
 }
-@media (min-width: 1024px) and (min-height: 680px) {
+@media (min-width: 600px) and (min-height: 600px) {
   .ws-player-nav {
     box-sizing: border-box;
     display: flex;
@@ -370,7 +329,7 @@
   .ws-player-nav > .ws-navigation {
     border-bottom: 0;
   }
-  .ws-player-nav .ws-navigation > button {
+  .ws-player-nav :is(.ws-navigation, .ws-caption-action) button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -381,16 +340,9 @@
     font: inherit;
     cursor: pointer;
   }
-  .ws-player-nav .ws-navigation > button:is([aria-current], :hover) {
+  .ws-player-nav :is(.ws-navigation, .ws-caption-action) button:is([aria-current], :hover) {
     color: var(--text-amber);
   }
-}
-.training-panel > .ws-navigation {
-  align-self: flex-start;
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  background: var(--bg-deep);
 }
 .training-panel.training-workspace {
   padding-top: 0;
@@ -398,6 +350,7 @@
   scrollbar-gutter: stable both-edges;
 }
 .ws-playfield {
+  background: var(--bg);
   position: relative;
   min-height: 0;
   flex: 1;
@@ -556,109 +509,17 @@
     flex-wrap: wrap;
   }
 }
-.training-workspace .ws-navigation > button {
+.training-workspace .ws-navigation button {
   justify-content: center;
   gap: 4px;
 }
-.training-workspace .ws-navigation > button span {
+.training-workspace .ws-navigation button span {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 .training-workspace :is(button, summary, select, input):focus-visible {
   outline: 2px solid var(--text-amber);
   outline-offset: -2px;
-}
-
-.ws-player-menu-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
-  gap: 12px;
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 3px;
-}
-.ws-mode-picker,
-.ws-menu-links {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
-  gap: 6px;
-}
-.ws-player-menu header,
-.ws-player-menu [role='alert'] {
-  grid-column: 1 / -1;
-}
-.ws-player-menu header strong {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ws-player-menu header button {
-  flex: none;
-  min-width: 40px;
-}
-.ws-player-menu :is(.ws-mode-picker, .ws-menu-links) > strong {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-.ws-menu-grid {
-  display: grid;
-  gap: 4px;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 122px), 1fr));
-}
-.ws-player-menu button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font: inherit;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.ws-player-menu .ws-menu-grid button {
-  gap: 6px;
-  justify-content: start;
-  text-align: start;
-}
-.ws-menu-grid svg {
-  flex: none;
-}
-.ws-player-menu button:is([aria-pressed='true'], [aria-current='page']) {
-  border-color: var(--accent-amber-strong);
-}
-@media (min-width: 560px) {
-  .ws-player-menu[open]:has(.ws-menu-links + .ws-mode-picker) {
-    width: min(840px, 96vw);
-  }
-  .ws-player-menu-body:has(.ws-menu-links + .ws-mode-picker) {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
-    grid-template-rows: minmax(0, 1fr);
-    overflow: hidden;
-    padding: 0;
-    gap: 8px;
-  }
-  .ws-player-menu-body > section {
-    overflow: auto;
-    overscroll-behavior: contain;
-    padding: 3px;
-  }
-  .ws-player-menu .ws-menu-links .ws-menu-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@media (max-height: 580px) {
-  .ws-player-menu[open] {
-    max-height: 96dvh;
-    padding: 6px 10px;
-    gap: 4px;
-    font-size: 13px;
-  }
-  .ws-player-menu :is(.ws-mode-picker, .ws-menu-links) {
-    gap: 4px;
-  }
-  .ws-player-menu .ws-menu-grid button {
-    padding: 4px 6px;
-  }
 }
 
 .ws-home-head,
@@ -699,6 +560,10 @@
   width: 100%;
   gap: 6px;
 }
+.ws-menu-slot { display: contents; }
+.ws-caption-action .toolbar-label,
+.ws-navigation [data-player-menu] .toolbar-label { display: none; }
+.training-workspace .ws-navigation [data-player-menu] svg { display: block; }
 .ws-exercise-header select {
   flex: 1 1 140px;
   min-width: 0;
@@ -974,9 +839,6 @@
 .pf-shortcut-help kbd { color:var(--text-amber) }
 .pf-shortcut-help button { padding:10px 16px; color:inherit; background:var(--bg-tile); border:1px solid var(--border2); border-radius:6px }
 
-.pf-practice-controls { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
-.pf-practice-controls strong { width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
-.pf-practice-controls .ws-stepper { --ws-control:var(--coach-target); max-width:155px; width:100% }
 .training-workspace .pf-skills .ws-card { justify-content:flex-start; min-width:0 }
 .training-workspace .pf-skills .ws-card button:has(strong) {
   width:100%; padding:10px; gap:5px; flex:none; line-height:1.35; white-space:normal;
@@ -1012,38 +874,4 @@
     display:grid; grid-template-columns:minmax(120px,1fr) minmax(125px,1fr) minmax(154px,1.2fr);
   }
   .pf-song-group .lesson-version .pf-song-actions { grid-column:3; grid-row:1 / span 2; flex-wrap:wrap }
-}
-
-/* Reserve a side column for Quick practice only when the piano has room. */
-@media (min-width: 1260px) {
-  :not(.android-app) > :not(.android-player-body) > div > .ws-playfield:has(> .practice-coach .coach-options) {
-    padding-left: 364px;
-  }
-  :not(.android-app) > :not(.android-player-body) > div > .ws-playfield > .practice-coach:has(.coach-options) {
-    left: 4px;
-    right: auto;
-    width: 356px;
-  }
-}
-
-.sync-indicator {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  background: transparent;
-  border: none;
-  padding: 6px;
-  min-width: 30px;
-  cursor: pointer;
-}
-@container (min-width: 541px) {
-  .training-workspace .ws-navigation:has(> .sync-indicator) {
-    grid-template-columns: var(--ws-control) repeat(7, minmax(0, 1fr)) repeat(2, var(--ws-control));
-  }
-}
-@container (max-width: 540px) {
-  .training-workspace .ws-navigation:has(> .sync-indicator) {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
 }

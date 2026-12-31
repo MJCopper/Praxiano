@@ -361,7 +361,7 @@ export function Dashboard({
               const key = dateAgo(27-i)
               const {minutes,accuracy} = totals(byDay.get(key) ?? [])
               const description = key + ' · ' + minutes + ' min · ' + accuracy
-              return <button key={key} title={description} aria-label={description}
+              return <button key={key} data-hint={description} aria-label={description}
                 data-activity={!byDay.has(key) ? 0 : minutes >= goal ? 3 : minutes >= goal/2 ? 2 : 1}
                 onClick={() => {setCalendar(0); setDay(key); show('history')}}>{key.slice(-2)}</button>
             })}
@@ -439,7 +439,7 @@ export function Dashboard({
               </summary>
               {frequent.map(([path, count]) => (
                 <div className="pf-history" key={path}>
-                  <span title={path}>{filename(path)}</span>
+                  <span data-hint={path}>{filename(path)}</span>
                   <span>
                     {count} {t`takes`}
                   </span>

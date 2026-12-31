@@ -1,10 +1,10 @@
+import { changeFullscreen, fullscreenDelays, useFullscreen } from '../../Workspace/fullscreen'
 import { usePracticing } from '../../../piano/usePianoTransport'
-import { useEffect, useState } from 'react'
-import { Palette, ZoomIn, RotateCcw, Sparkles, MessageSquare, Hand, Signpost, Shrink } from 'lucide-react'
+import { Maximize2, Palette, ZoomIn, RotateCcw, Sparkles, MessageSquare, Hand, Signpost, Shrink } from 'lucide-react'
 import { useStore } from '../../../store'
 import { t } from '../../../utils/i18n'
-import { AppBgBtn, ZoomStepper, GlanceLine, InlineIcon, Switch, SubLabel, useSurface, ButtonRow } from '../controls'
-import { HAND_PRESETS, DEFAULT_HAND_LH, DEFAULT_HAND_RH, handColorWarnings, isHex } from '../../../utils/handPalette'
+import { AppBgBtn, HexField, ZoomStepper, GlanceLine, InlineIcon, Switch, SubLabel, useSurface, ButtonRow } from '../controls'
+import { HAND_PRESETS, DEFAULT_HAND_LH, DEFAULT_HAND_RH, handColorWarnings } from '../../../utils/handPalette'
 import { useAppZoom } from '../../../hooks/useAppZoom'
 import { simAvailable } from '../../../utils/midiSimulator'
 import { previewNewVersion } from '../../../hooks/useUpdateCheck'
@@ -31,7 +31,7 @@ function ToursControl() {
     setTimeout(() => useStore.getState().startTour(id), 250)
   }
   const btn = (label: string, onClick: () => void, enabled = true, tip?: string) => (
-    <button onClick={enabled ? onClick : undefined} disabled={!enabled} title={tip}
+    <button onClick={enabled ? onClick : undefined} disabled={!enabled} data-hint={tip}
       style={{ flex: 1, width: '100%', whiteSpace: 'nowrap', padding: '5px 14px', borderRadius: 4, border: '1px solid var(--border2)', background: 'var(--bg-modal)',
         color: 'var(--text-inactive)', fontSize: 'var(--text-xs)', fontFamily: 'var(--font-ui)', cursor: enabled ? 'pointer' : 'default', opacity: enabled ? 1 : 0.45 }}
       onMouseEnter={e => { if (enabled) { e.currentTarget.style.color = 'var(--text-amber)'; e.currentTarget.style.borderColor = 'var(--text-amber)' } }}
@@ -93,22 +93,16 @@ function HandPresets() {
 }
 
 function HandPicker({ label, value, onPick }: { label: string; value: string; onPick: (hex: string) => void }) {
-  const [text, setText] = useState(value)
-  useEffect(() => { setText(value) }, [value])
   return (
-    <label style={{ display: 'grid', gridTemplateColumns: '36px max-content 80px', alignItems: 'center', gap: 6, minWidth: 0,
-      fontSize: 10, fontFamily: 'var(--font-ui)', color: 'var(--text-inactive)' }}>
-      {label}
-      <span style={{ position: 'relative', width: 18, height: 18, borderRadius: 3, background: value, border: '1px solid var(--border2)', overflow: 'hidden' }}>
-        <input type="color" value={value} onChange={e => onPick(e.target.value)} aria-label={t`${label} colour`}
-          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer', border: 'none', padding: 0 }} />
-      </span>
-      <input value={text} spellCheck={false} aria-label={t`${label} colour, hex value`}
-        onChange={e => { setText(e.target.value); if (isHex(e.target.value)) onPick(e.target.value) }}
-        onBlur={() => setText(value)}
-        style={{ minWidth: 0, padding: '3px 5px', borderRadius: 4, border: '1px solid var(--border2)', background: 'var(--bg-modal)',
-          color: 'var(--text-default)', fontSize: 10, fontFamily: 'var(--font-mono)', boxSizing: 'border-box' }} />
-    </label>
+    <div className="hand-picker">
+      <label>{label}
+        <span style={{ background: value }}>
+          <input type="color" value={value} aria-label={t`${label} colour`}
+            onChange={e => onPick(e.target.value)} />
+        </span>
+      </label>
+      <HexField label={t`${label} colour, hex value`} value={value} onChange={onPick} />
+    </div>
   )
 }
 
@@ -117,7 +111,7 @@ function HandColorsControl() {
   const surface = useSurface()
   if (surface === 'setup') return <HandPresets />
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', columnGap: 16, alignItems: 'start' }}>
+    <div className="settings-stack-small" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', columnGap: 16, alignItems: 'start' }}>
       <div style={{ minWidth: 0 }}><SubLabel>{t`Ready-made pairs`}</SubLabel><HandPresets /></div>
       <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}><HandColorsExtra /></div>
     </div>
@@ -159,7 +153,28 @@ export function NewVersionPreview() {
   )
 }
 
+function FullscreenOptions() {
+  const options = useFullscreen(s => s.options)
+  return <div className="visual-options">
+    <label className="visual-toggle">{t`Auto-hide fullscreen controls`}
+      <Switch label={t`Auto-hide fullscreen controls`} value={options.autoHide} onChange={autoHide => changeFullscreen({ autoHide })} />
+    </label>
+    <label className="visual-field">{t`Hide delay`}
+      <select disabled={!options.autoHide} value={options.delay} onChange={e => changeFullscreen({ delay: Number(e.target.value) })}>
+        {fullscreenDelays.map(n => <option key={n} value={n}>{n} s</option>)}
+      </select>
+    </label>
+    <label className="visual-toggle">{t`Show musical information in fullscreen`}
+      <Switch label={t`Show musical information in fullscreen`} value={options.info} onChange={info => changeFullscreen({ info })} />
+    </label>
+    <label className="visual-toggle">{t`Start in fullscreen`}
+      <Switch label={t`Start in fullscreen`} value={options.startup} onChange={startup => changeFullscreen({ startup })} />
+    </label>
+  </div>
+}
+
 export const APPEARANCE_DEFS: SettingDef[] = [
+  { id: 'fullscreen', icon: Maximize2, kind: 'choice', Control: FullscreenOptions },
   { id: 'theme', icon: Palette, kind: 'choice', Control: ThemeControl },
   { id: 'handColors', icon: Hand, kind: 'choice', Control: HandColorsControl },
   { id: 'appZoom', icon: ZoomIn, kind: 'inline', Control: AppZoomControl, Extra: AppZoomCap,

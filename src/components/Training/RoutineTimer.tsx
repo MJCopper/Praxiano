@@ -87,7 +87,7 @@ export function RoutineTimer() {
   }
   return (
     <div className="training-row course-clock">
-      <span title={label}>{label}</span>
+      <span data-hint={label}>{label}</span>
       {seconds ? (
         <button onClick={() => (end ? pause() : resume(ms))}>
           {end ? 'Ⅱ' : '▶'} {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}

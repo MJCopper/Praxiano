@@ -48,7 +48,7 @@ async function checkPracticeMode(): Promise<number> {
   ] } as unknown as ParsedMidi
   const tracks = [track(0, 'piano', { trackName: 'Piano LH' }), track(1, 'bass', { muted: true }), track(2, 'ensemble', { visible: false }), track(3, 'piano', { trackName: 'Piano RH' })]
   useStore.setState({ midi, tracks, practiceModeEnabled: false, noteEditorActive: false, focusActive: false, practiceMix: null,
-    keyboardSize: 37 as any, keyboardOctave: 1, keyboardMode: 'floating', presentationMode: false, bpm: 120, originalBpm: 120, metronomeEnabled: true })
+    keyboardSize: 37 as any, keyboardOctave: 1, keyboardMode: 'floating', bpm: 120, originalBpm: 120, metronomeEnabled: true })
   useMidiSettings.setState({ devices: [] })
 
   // ── The gate ──
@@ -66,7 +66,7 @@ async function checkPracticeMode(): Promise<number> {
   {
     // First entry starts with the whole band, both hands, and Wait enabled.
     const p = usePractice.getState(), band = useStore.getState().tracks.filter(t => !t.practicePart)
-    check(p.way === 'practise' && p.hand === 'B' && p.hearMine && p.waitOn && band.every(t => !t.muted), 'first time: band, Play along, both hands, Wait on')
+    check(p.way === 'practise' && p.hand === 'B' && !p.hearMine && p.waitOn && band.every(t => !t.muted), 'first time: band, Play along, both hands, Wait on, guide audio off')
   }
   // from here on, the right hand practised alone, the band out
   usePractice.setState({ way: 'practise', hand: 'R', hearMine: false, waitOn: false })

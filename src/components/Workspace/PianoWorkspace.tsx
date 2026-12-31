@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom'
 import { KeyboardOutlet } from '../Keyboard/KeyboardOutlet'
-import { memo, useRef } from 'react'
+import { memo, useRef, useState } from 'react'
 import type { MobileUi } from '../../App'
 import type { KeyboardMode } from '../../types'
 import { useStore } from '../../store'
@@ -9,14 +9,12 @@ import { useTraining } from '../../practice/training'
 import { useWorkspaceView } from './playerViews'
 import { usePianoMode } from '../../piano/usePianoTransport'
 import { ReferenceView } from './ReferenceView'
-import { PracticeFeedback } from '../Practice/PracticeFeedback'
+import { PracticeFeedback, PracticeStats } from '../Practice/PracticeFeedback'
 import { MicrophoneSession } from '../Practice/Microphone'
 import { SheetPanel, useSheet } from '../Practice/SheetPanel'
-import PracticeStrip from '../Practice/PracticeStrip'
 import ScoreView from '../Practice/ScoreView'
 import PianoRoll from '../PianoRoll/PianoRoll'
 import Keyboard from '../Keyboard/Keyboard'
-import KeyboardControls from '../Keyboard/KeyboardControls'
 import EmptyState from '../EmptyState'
 import SmallKeyboardSpace from '../Keyboard/SmallKeyboardSpace'
 import { HandGuide } from '../Practice/HandGuide'
@@ -24,13 +22,12 @@ import { TrainingPanel } from '../Training/Training'
 import { CountInOverlay } from '../CountInOverlay'
 
 // Keep the renderer and keyboard in fixed React slots across every mode.
-export const PianoWorkspace = memo(function PianoWorkspace({ mobile, compactBar, chordSlot, keyboardMode, keyboardHost }: {
+export const PianoWorkspace = memo(function PianoWorkspace({ mobile, keyboardMode, keyboardHost }: {
   mobile?: MobileUi
-  compactBar: boolean
-  chordSlot: HTMLDivElement | null
   keyboardMode: KeyboardMode
   keyboardHost: HTMLDivElement
 }) {
+  const [chordSlot, setChordSlot] = useState<HTMLDivElement | null>(null)
   const mode = usePianoMode()
   const practicing = mode.name === 'practice'
   const marker = useRef<HTMLDivElement>(null)
@@ -51,20 +48,23 @@ export const PianoWorkspace = memo(function PianoWorkspace({ mobile, compactBar,
         {splitView ? <div data-score-area style={{ flex: 1, minHeight: 0, position: 'relative' }}><ScoreView practicing={practicing} split={splitView} /></div> : null}
         <div data-piano-roll-area style={{ flex: sheetOnly ? 0 : 1, minHeight: 0, position: 'relative', paddingTop: sheetOnly ? 0 : 6 }}>
           <PianoRoll surface={surface} marker={marker} />
-          {surface === 'live' && <EmptyState marker={marker} mobile={!!mobile} />}
+          {surface === 'live' && <EmptyState marker={marker} />}
           {scoreView && <ScoreView practicing={practicing} split={splitView} />}
           {reference && <ReferenceView view={reference} />}
+          <div className="pf-roll-info" hidden={trainingOpen || editing || surface === 'overlay'}>
+            {practicing && surface === 'song' && !trainingOpen && !editing && <PracticeStats />}
+            <div className="pf-chord" ref={setChordSlot} />
+          </div>
           <CountInOverlay />
           {mode.handGuide && !scoreView && <HandGuide />}
+          {mobile && !sheetOnly && !trainingOpen && <mobile.OctaveControls />}
           <TrainingPanel />
         </div>
         {keyboardMode === 'floating' && <SmallKeyboardSpace />}
         <div data-training-dock className={mobile ? 'android-keyboard-dock' : undefined} style={mobile ? undefined : { display: 'contents' }}>
-          {practicing && !mobile && !compactBar && <PracticeStrip />}
-          {mobile && <mobile.OctaveControls />}
+          {mobile && sheetOnly && <mobile.OctaveControls />}
           {keyboardMode === 'docked' && <KeyboardOutlet host={keyboardHost} />}
-          {createPortal(<Keyboard chordSlot={keyboardMode === 'docked' && (compactBar || mobile) ? chordSlot : null} />, keyboardHost)}
-          {keyboardMode === 'docked' && !practicing && !mobile && !compactBar && <KeyboardControls />}
+          {createPortal(<Keyboard chordSlot={keyboardMode === 'docked' ? chordSlot : null} />, keyboardHost)}
         </div>
       </div>
     </div>

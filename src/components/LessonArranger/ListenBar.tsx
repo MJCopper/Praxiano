@@ -79,9 +79,9 @@ export default function ListenBar({ onFix }: { onFix: (track: number) => void })
       <DragGrip />
       <span style={stripLabel}>{t`${stepNumber(flow, 2)} · The hands`}</span>
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-        <button data-no-drag="true" style={chev} disabled={n < 2} title={t`The place before`} onClick={() => go(i - 1)}><ChevronLeft size={15} /></button>
+        <button data-no-drag="true" style={chev} disabled={n < 2} aria-label={t`The place before`} data-hint={t`The place before`} onClick={() => go(i - 1)}><ChevronLeft size={15} /></button>
         <Cell show={n ? word(i + 1, done, open) : t`no places`} all={[word(n, true, n), t`no places`]} style={stripText} />
-        <button data-no-drag="true" style={chev} disabled={n < 2} title={t`The next place`} onClick={() => go(i + 1)}><ChevronRight size={15} /></button>
+        <button data-no-drag="true" style={chev} disabled={n < 2} aria-label={t`The next place`} data-hint={t`The next place`} onClick={() => go(i + 1)}><ChevronRight size={15} /></button>
       </span>
       <button data-no-drag="true" style={btnPlain} onClick={() => togglePassagePlay()}><Cell show={playing ? t`Pause` : t`▶ Play`} all={[t`Pause`, t`▶ Play`]} /></button>
       <button data-no-drag="true" style={{ ...btnSmall, fontWeight: 600 }} onClick={() => hands && confirmPlace(hands.left, hands.right)}>{t`The hands are right`}</button>
@@ -151,7 +151,7 @@ export function ListenThroughBar() {
       <DragGrip />
       <span style={stripLabel}>{t`${stepNumber(flow, 3)} · Listen`}</span>
       <button data-no-drag="true" style={{ ...btnSmall, fontWeight: 600 }} onClick={() => (playing ? pause() : void play())}><Cell show={playing ? t`Pause` : t`▶ Play`} all={[t`Pause`, t`▶ Play`]} /></button>
-      <span title={checked ? t`You've checked every place Praxiano wasn't sure of` : t`How much of the song you've heard or scrolled through`} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <span data-hint={checked ? t`You've checked every place Praxiano wasn't sure of` : t`How much of the song you've heard or scrolled through`} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <span style={{ width: 110, height: 5, borderRadius: 2, background: 'var(--bg-tile)', overflow: 'hidden' }}>
           <span style={{ display: 'block', height: '100%', width: `${share}%`, background: 'var(--accent-amber-strong)' }} />
         </span>

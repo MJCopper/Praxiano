@@ -108,7 +108,7 @@ export default function PracticePickSong({ mobile = false }: { mobile?: boolean 
                 onClick={() => {
                   startTrial()
                 }}
-                title={t`Play it now with Praxiano's guess at the hands: both hands, no score, nothing kept. Afterwards Praxiano says what makes it a lesson.`}
+                data-hint={t`Play it now with Praxiano's guess at the hands: both hands, no score, nothing kept. Afterwards Praxiano says what makes it a lesson.`}
               >{t`Play it as it is`}</button>
             ),
             lesson && (
@@ -198,7 +198,7 @@ function PickerPlaylist() {
               <button
                 className="picker-song"
                 key={path}
-                title={path}
+                data-hint={path}
                 aria-current={path === current ? 'true' : undefined}
                 onClick={() => void openQueueAt(i, false)}
               >

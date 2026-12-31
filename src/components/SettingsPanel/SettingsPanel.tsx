@@ -6,7 +6,7 @@ import Fuse from 'fuse.js'
 import { confirmDialog } from '../../utils/confirmController'
 import {
   ChevronLeft, ChevronDown, ChevronRight,
-  FolderOpen, FolderOutput, Folders, RefreshCw, FileMusic, FileCode2, Guitar, BookOpen, Library,
+  FolderOpen, FolderOutput, Folders, RefreshCw, FileMusic, FileCode2, Guitar, Library,
   Search, X, Undo2, ChevronsDownUp, ArrowLeftRight,
 } from 'lucide-react'
 import { useStore } from '../../store'
@@ -35,7 +35,7 @@ import { ContextMenu, ContextMenuItem, ContextMenuDivider, ContextMenuLabel } fr
 import { trySongInPractice } from '../../practice/practiceMode'
 import { openLessonArrangerFor } from '../../practice/arrangerHands'
 import { openSongByPath } from '../../utils/queueControl'
-import { UpdateButton, RateButton, DevModeBadge } from '../Settings/controls'
+import { RateButton, DevModeBadge } from '../Settings/controls'
 
 // ── Spin keyframe for transcript loading animation ────────────────────────────
 if (typeof document !== 'undefined' && !document.getElementById('praxiano-transcript-anim')) {
@@ -1538,13 +1538,14 @@ const LibraryPanel = memo(function LibraryPanel({ hidden = false }: { hidden?: b
         })()}
 
         {/* Empty state */}
-        {libraryFolder && listFiles.length === 0 && (
+        {libraryFolder && listFiles.length === 0 &&
+          (deferredSearch || filter === 'starred' || !folders.some(g => g.files.length > 0)) && (
           <div style={{ padding: '16px 14px', fontSize: 'var(--text-xs)', color: 'var(--text-muted)', textAlign: 'center' }}>
             {deferredSearch
               ? t`No files matching "${deferredSearch}".`
               : filter === 'starred' ? t`No starred files yet.
 Star a file with ★`
-              : folders.some(g => g.files.length > 0) ? t`Your songs are in folders. Click a folder to see them.` : t`No MIDI files found.`}
+              : t`No MIDI files found.`}
           </div>
         )}
 
@@ -1661,7 +1662,6 @@ Star a file with ★`
 
 
 function SettingsPanel() {
-  // ── Update check, app zoom, sound sets: shared with the Settings window ──
   const settingsPanelOpen = useStore((s) => s.settingsPanelOpen)
   const setSettingsPanelOpen = useStore((s) => s.setSettingsPanelOpen)
   const libraryWidth = useStore((s) => s.libraryWidth)
@@ -1684,13 +1684,13 @@ function SettingsPanel() {
           data-collapsed={!settingsPanelOpen} role="group" aria-label={t`Player panel`}>
           <button ref={libraryButton} data-tour={settingsPanelOpen ? 'tab-library' : undefined}
             aria-label={settingsPanelOpen ? t`Library` : t`Open Library`}
-            title={settingsPanelOpen ? t`Library` : t`Open Library`}
+            data-hint={settingsPanelOpen ? t`Library` : t`Open Library`}
             aria-expanded={settingsPanelOpen} onClick={() => setSettingsPanelOpen(true)}>
             <Library size={18} />
             {settingsPanelOpen && <span>{t`Library`}</span>}
           </button>
           {settingsPanelOpen && (
-            <button className="drawer-close" aria-label={t`Close panel`} title={t`Close panel`}
+            <button className="drawer-close" aria-label={t`Close panel`} data-hint={t`Close panel`}
               onClick={() => {
                 setSettingsPanelOpen(false)
                 libraryButton.current?.focus({preventScroll:true})
@@ -1705,32 +1705,9 @@ function SettingsPanel() {
             <LibraryPanel hidden={false} />
           </div>
 
-          {/* ── Manual link + update check — always visible at drawer bottom ── */}
-          <div style={{
-            flexShrink: 0,
-            borderTop: '1px solid var(--bg-tile)',
-            padding: '8px 14px',
-            display: 'flex', alignItems: 'center', gap: 6,
-          }}>
-            <Tooltip title={t`Open user manual`} oneLine wrapperStyle={{ flex: 1, minWidth: 0 }}>
-            <button
-              onClick={() => window.electronAPI.openExternal('https://github.com/MJCopper/Praxiano/tree/HEAD/docs')}
-              style={{
-                flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 7,
-                background: 'transparent', border: 'none', cursor: 'pointer',
-                color: 'var(--text-muted)', padding: '4px 0',
-                transition: 'color 0.15s',
-              }}
-              onMouseEnter={e => e.currentTarget.style.color = 'var(--text-amber)'}
-              onMouseLeave={e => e.currentTarget.style.color = 'var(--text-muted)'}
-            >
-              <BookOpen size={11} strokeWidth={1.5} />
-              <span style={{ fontSize: 10, fontFamily: 'var(--font-mono)', letterSpacing: '0.02em' }}>{t`User Manual`}</span>
-            </button>
-            </Tooltip>
+          <div className="library-optional-actions">
             <DevModeBadge />
             <RateButton />
-            <UpdateButton />
           </div>
 
         </>}
@@ -1739,7 +1716,7 @@ function SettingsPanel() {
         <div className="drawer-resize app-no-drag" role="separator" tabIndex={0}
           aria-label={t`Panel width`} aria-orientation="vertical"
           aria-valuemin={LIBRARY_MIN_WIDTH} aria-valuemax={maxWidth} aria-valuenow={panelWidth}
-          title={t`Drag or use the arrow keys to resize. Double-click to reset.`}
+          data-hint={t`Drag or use the arrow keys to resize. Double-click to reset.`}
           onPointerDown={e => {
             if (e.button !== 0 || !e.isPrimary) return
             e.preventDefault()

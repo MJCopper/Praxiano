@@ -1,12 +1,11 @@
 import { syncAfterWrite } from '../../sync/changes'
-import {usePlayerNavBottom} from '../Workspace/playerNavBottom'
 import { StudioSong, ToolHeading } from '../Workspace/StudioTools'
 import { Course } from './Course'
 import { useCourse, blockId, changeRules } from '../../store/curriculum'
 import type { TrainingAttempt } from '../../practice/historySql'
 import { lazy, Suspense, type ReactNode, useId, useEffect, useMemo, useRef, useState } from 'react'
 import { SlidersHorizontal } from 'lucide-react'
-import { Navigation, Studio, Skills } from '../Workspace/Shell'
+import { Studio, Skills } from '../Workspace/Shell'
 import { visit, goBack } from '../Workspace/navigation'
 import { Calibration } from './Calibration'
 import { Lanes } from './Lanes'
@@ -85,14 +84,14 @@ function ExerciseToolbar({
         </select>
 
         <Action
-          aria-label={t`Exercise settings`}
-          title={t`Exercise settings`}
+          aria-label={t`Exercise options`}
+          data-hint={t`Exercise options`}
           aria-expanded={expanded}
           aria-controls={id}
           onClick={() => toggle(!expanded)}
         >
           <SlidersHorizontal size={16} />
-          <span>{t`Settings`}</span>
+          <span>{t`Exercise options`}</span>
         </Action>
         {started ? (
           <Action onClick={() => useTraining.setState({ started: false })}>{t`All exercises`}</Action>
@@ -121,7 +120,6 @@ function TrainingSession() {
   const { started, calibrating } = useTraining()
   const tool = useCourse((s) => s.tool)
   const source = useStore((s) => (tool === 'arrange' || tool === 'video' ? s.midi : null))
-  const nav = usePlayerNavBottom() ? null : <Navigation />
   const [mode, setMode] = useState<Exercise>('pitch')
   const [bpm, setBpm] = useState(80)
   const [hand, setHand] = useState<TrainingAttempt['hand']>()
@@ -236,7 +234,6 @@ function TrainingSession() {
   if (tool)
     return (
       <section aria-label={t`Studio`} className="training-panel training-workspace">
-        {nav}
         <div className="training-content ws-tool" key={tool}>
           <ToolHeading tool={tool} />
           {(tool === 'arrange' || tool === 'video') && !source ? (
@@ -269,7 +266,6 @@ function TrainingSession() {
         aria-label={page === 'progress' ? t`Progress` : t`Studio`}
         className="training-panel training-workspace training-browse"
       >
-        {nav}
         <div key={page} className="training-content">
           {page === 'studio' ? (
             <Studio />
@@ -303,7 +299,6 @@ function TrainingSession() {
     )
   return (
     <section aria-label={t`Training`} className="training-panel training-workspace">
-      {nav}
       {!exercises ? (
         <Course train={train} modes={modes} />
       ) : (

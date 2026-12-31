@@ -3,14 +3,66 @@ import { createPortal } from 'react-dom'
 import { useStore } from '../store'
 import { tooltipParagraphs } from '../utils/tooltipText'
 
-// ── Tooltip — dark background, amber border, amber title row + a muted
-// description row underneath. Built for the Console Mixer (knobs, icons,
-// the header) since nothing matching that two-part style existed anywhere
-// else in the app to reuse — every other `title` in this codebase is a
-// plain native browser tooltip. Portaled to document.body (same
-// escape-the-parent-stacking-context pattern as LoopRegionStrip's bar-range
-// popup) so it floats above the modal regardless of where it's used inside
-// it. ─────────────────────────────────────────────────────────────────────
+// Shared renderer for short data-hint labels, detailed explanations and live readouts.
+export function AppHints() {
+  const enabled = useStore(s => s.tooltipsEnabled)
+  const [hint, setHint] = useState<{ anchor: HTMLElement; title: string } | null>(null)
+
+  useEffect(() => {
+    if (!enabled) return
+    let current: HTMLElement | null = null
+    const hide = () => {
+      if (!current) return
+      current = null
+      setHint(null)
+    }
+    const show = (event: PointerEvent) => {
+      if (event.pointerType === 'touch' || event.buttons || !(event.target instanceof Element)) return
+      const anchor = event.target.closest<HTMLElement>('[data-hint]')
+      if (!anchor?.dataset.hint || anchor.closest('[data-tip-root]')) return
+      if (current === anchor) return
+      current = anchor
+      setHint({ anchor, title: anchor.dataset.hint })
+    }
+    const leave = (event: PointerEvent) => {
+      if (current && !(event.relatedTarget instanceof Node && current.contains(event.relatedTarget))) hide()
+    }
+    document.addEventListener('pointerover', show, true)
+    document.addEventListener('pointerout', leave, true)
+    document.addEventListener('pointerdown', hide, true)
+    document.addEventListener('keydown', hide, true)
+    document.addEventListener('scroll', hide, true)
+    window.addEventListener('blur', hide)
+    window.addEventListener('resize', hide)
+    return () => {
+      document.removeEventListener('pointerover', show, true)
+      document.removeEventListener('pointerout', leave, true)
+      document.removeEventListener('pointerdown', hide, true)
+      document.removeEventListener('keydown', hide, true)
+      document.removeEventListener('scroll', hide, true)
+      window.removeEventListener('blur', hide)
+      window.removeEventListener('resize', hide)
+      hide()
+    }
+  }, [enabled])
+
+  useEffect(() => {
+    if (!hint) return
+    const { anchor } = hint
+    const observer = new MutationObserver(() => {
+      const title = anchor.dataset.hint
+      setHint(title ? { anchor, title } : null)
+    })
+    observer.observe(anchor, { attributes: true, attributeFilter: ['data-hint'] })
+    const timer = window.setInterval(() => {
+      if (!anchor.isConnected || !anchor.getClientRects().length) setHint(null)
+    }, 250)
+    return () => { observer.disconnect(); clearInterval(timer) }
+  }, [hint])
+
+  return hint && enabled ? <TooltipBox visible oneLine placement="bottom"
+    anchorRect={hint.anchor.getBoundingClientRect()} content={{ title: hint.title }} /> : null
+}
 
 export interface TooltipContent {
   title: string
@@ -130,6 +182,7 @@ export function TooltipBox({ anchorRect, content, visible, placement = 'top', on
   return createPortal(
     <div
       ref={boxRef}
+      role="tooltip"
       style={{
         position: 'fixed',
         // Off-screen + hidden until the real (clamped) position is measured —
@@ -174,7 +227,8 @@ export function TooltipBox({ anchorRect, content, visible, placement = 'top', on
         </>
       )}
     </div>,
-    document.body,
+    // Native modal dialogs sit above body portals, regardless of z-index.
+    document.activeElement?.closest('dialog[open]') ?? document.body,
   )
 }
 

@@ -2300,7 +2300,7 @@ ipcMain.handle('app:confirm-close', () => {
   mainWin?.close()
 })
 
-// ── OS-level fullscreen — toggled by Presentation Mode ───────────────────────
+// ── OS-level fullscreen — toggled by the player ───────────────────────
 ipcMain.handle('window:setFullScreen', (_e, value: boolean) => {
   mainWin?.setFullScreen(value)
 })

@@ -1017,6 +1017,7 @@
   "Play General MIDI through Praxiano or an external instrument.": "Reproduza ficheiros General MIDI através do Praxiano ou de um instrumento externo.",
   "Play the next song": "Reproduzir a próxima música",
   "Play with {{v0}}": "Joga com o {{v0}}",
+  "Playback Controls": "Controles de reprodução",
   "Playback": "Reprodução",
   "Playback speed": "Velocidade de reprodução",
   "Playback speed against the song's own tempo:\n100 % plays it as written.\nDouble-click to type a speed.": "Velocidade de reprodução em relação ao tempo da música:\n100 % reproduz a música tal como está escrita.\nClique duas vezes para introduzir uma velocidade.",

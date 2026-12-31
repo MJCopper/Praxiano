@@ -232,8 +232,6 @@ interface PraxianoStore {
       fileName: string;
     } | null
   ) => void
-  presentationMode: boolean
-  setPresentationMode: (v: boolean) => void
   noteEditorEnabled: boolean
   setNoteEditorEnabled: (v: boolean) => void
   // Settings › Practice › Practice mode (dev mode only until 2.0)
@@ -986,8 +984,6 @@ export const useStore = create<PraxianoStore>((set, get) => ({
   // yet saved to disk as a .mid cache file. Cleared on save or discard.
   pendingImportedFile: null,
   setPendingImportedFile: (value) => set({ pendingImportedFile: value }),
-  presentationMode: false,
-  setPresentationMode: (presentationMode) => set({ presentationMode }),
   setVuDisplayMode: (vuDisplayMode) => set({ vuDisplayMode }),
   setExplorerKeys: (explorerKeys, explorerKeyColors) => set({ explorerKeys, explorerKeyColors }),
 

@@ -14,9 +14,15 @@
 | **F6** | Progress |
 | **F7** | Studio |
 | **F8** | Settings |
-| **F11** | Toggle presentation mode |
+| **F11** | Toggle fullscreen. Escape exits fullscreen. |
 
 If the arrow keys do nothing, enable **Step Through** in **Settings → Practice → Practice tools**. Click outside any text field before using a shortcut. If the function keys control volume or brightness, hold **Fn** while pressing them.
+
+## Fullscreen
+
+Press **F11** or select the fullscreen icon on the player toolbar. After three seconds the controls hide. Move the pointer to the top edge or tap near the top of the waterfall to bring them back. Playing the piano keeps them hidden.
+
+Use **Settings → Appearance → Fullscreen** to change the delay, keep controls visible, show musical information or start in fullscreen.
 
 ## Play notes with your computer keyboard
 

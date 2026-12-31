@@ -1,8 +1,10 @@
+import { chooseKeyboardSize } from './keyboardPreference'
 import { useMemo, useState, useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { useStore } from '../../store'
-import { Piano, ArrowLeft, ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react'
-import { IconAction } from '../Workspace/Controls'
-import { useLayoutChoice } from '../Workspace/pianoLayout'
+import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react'
+import { usePracticing } from '../../piano/usePianoTransport'
+import { useTraining } from '../../practice/training'
+import { changeLayout, useLayoutChoice } from '../Workspace/pianoLayout'
 import { stepEvents } from '../../utils/stepThrough'
 import { t } from '../../utils/i18n'
 import Tooltip from '../Tooltip'
@@ -14,34 +16,23 @@ import { getNoteLabel } from '../../utils/noteNames'
 const SIZES: KeyboardSize[] = [...STANDARD_SIZES]
 const PORTABLE: KeyboardSize[] = [...PORTABLE_SIZES]
 
-export function PianoMenu({ mobile = false }: { mobile?: boolean }) {
-  return (
-    <>
-      <IconAction label={t`Piano`} popoverTarget="pf-piano-menu" aria-controls="pf-piano-menu"
-        onClick={(event) => {
-          const rect = event.currentTarget.getBoundingClientRect()
-          const menu = document.getElementById('pf-piano-menu')!
-          menu.style.setProperty('--anchor-x', (rect.left + rect.width / 2) + 'px')
-          menu.style.setProperty('--anchor-y', (rect.bottom + 4) + 'px')
-        }}>
-        <Piano />
-      </IconAction>
-      <div id="pf-piano-menu" popover="auto" className="app-no-drag" role="group" aria-label={t`Piano`}
-        onKeyDown={(event) => event.stopPropagation()}>
-        <KeyboardControls mobile={mobile} dismiss={() => document.getElementById('pf-piano-menu')?.hidePopover()} />
-      </div>
-    </>
-  )
+function ChordDisplayToggle() {
+  const { info } = useLayoutChoice()
+  const practice = usePracticing()
+  const training = useTraining(s => s.open)
+  if (practice || training) return null
+  const on = info === 'chords'
+  return <button type="button" className="pf-piano-row" aria-pressed={on}
+    onClick={() => changeLayout({ info: on ? 'none' : 'chords' })}>
+    {t`Show chord name`}
+  </button>
 }
 
 // ── Bottom bar: keyboard size selector, dock/float toggle, note counter ───────
 export default function KeyboardControls({ dismiss, mobile }: { dismiss?: () => void; mobile?: boolean }) {
   const keyboardSize  = useStore((s) => s.keyboardSize)
   const keyboardMode  = useStore((s) => s.keyboardMode)
-  const setKeyboardSize = useStore((s) => s.setKeyboardSize)
   const setKeyboardMode = useStore((s) => s.setKeyboardMode)
-  const presentationMode    = useStore((s) => s.presentationMode)
-  const setPresentationMode = useStore((s) => s.setPresentationMode)
   // ── Undocking is blocked while any bottom-anchored modal is open (they all
   // share the keyboard-header anchor, so floating the keyboard out from under
   // them would be visually broken) — LockedChordModal is excluded, it's small
@@ -74,7 +65,8 @@ export default function KeyboardControls({ dismiss, mobile }: { dismiss?: () => 
   const hintRef = useRef<HTMLSpanElement>(null)
   const [hintShift, setHintShift] = useState(0)
   const stepThroughEnabled = useStore(s => s.stepThroughEnabled)
-  const hasSong = useStore(s => !!s.midi)
+  const training = useTraining(s => s.open)
+  const hasSong = useStore(s => !!s.midi) && !training
   useLayoutEffect(() => {
     const row = rowRef.current, cell = hintCellRef.current
     if (!row || !cell) return
@@ -96,34 +88,29 @@ export default function KeyboardControls({ dismiss, mobile }: { dismiss?: () => 
     ro.observe(row)
     window.addEventListener('resize', measure)
     return () => { ro.disconnect(); window.removeEventListener('resize', measure) }
-  }, [isDocked, presentationMode, stepThroughEnabled])
+  }, [isDocked, stepThroughEnabled])
 
   if (dismiss) {
     const sizes = portableKeyboards || isPortableSize(keyboardSize) ? [...PORTABLE, ...SIZES] : SIZES
     return (
       <div className="pf-piano-options">
         <label>{t`Keyboard size`}
-          <select value={keyboardSize} onChange={e => setKeyboardSize(Number(e.target.value) as KeyboardSize)}>
+          <select value={keyboardSize} onChange={e => chooseKeyboardSize(Number(e.target.value) as KeyboardSize)}>
             {sizes.map(n => <option key={n} value={n}>{t`${n} keys`}</option>)}
           </select>
         </label>
         {isPortableSize(keyboardSize) && <div className="pf-piano-row"><OctaveControls size={keyboardSize} /></div>}
         <button onClick={() => { dismiss(); useStore.getState().setChordExplorerOpen(true) }}>{t`Chords`}</button>
         <button onClick={() => { dismiss(); useStore.getState().setScaleExplorerOpen(true) }}>{t`Scales`}</button>
+        <ChordDisplayToggle />
         {info === 'chords' && promptEnabled && hasSong && <button className="pf-piano-row" aria-pressed={prompting}
           onClick={() => { dismiss(); useStore.getState().setChordPrompterOpen(!prompting) }}>{t`Chord prompter`}</button>}
         {!mobile && <>
-        <button disabled={isDocked && undockBlocked} onClick={() => {
+        <button className="pf-piano-row" disabled={isDocked && undockBlocked} onClick={() => {
           dismiss()
           setKeyboardMode(isDocked ? 'floating' : 'docked')
         }}>{isDocked ? t`Float keyboard` : t`Dock keyboard`}</button>
-        <button onClick={() => { dismiss(); setPresentationMode(true) }}>{t`Presentation Mode`}</button>
         </>}
-        {hasSong && <div className="pf-piano-row">
-          {stepThroughEnabled && <StepArrow dir={-1} enabled />}
-          <NoteCounter />
-          {stepThroughEnabled && <StepArrow dir={1} enabled />}
-        </div>}
         {!mobile && <small className="pf-piano-row">{t`Shift+Click three keys or more to build & lock a chord`}</small>}
       </div>
     )
@@ -160,7 +147,7 @@ export default function KeyboardControls({ dismiss, mobile }: { dismiss?: () => 
             )}
             {PORTABLE.map(n => (
               <Tooltip key={n} title={t`Switch to ${n}-key layout`} oneLine>
-                <SizeButton active={keyboardSize === n} onClick={() => setKeyboardSize(n)}>{n}</SizeButton>
+                <SizeButton active={keyboardSize === n} onClick={() => chooseKeyboardSize(n)}>{n}</SizeButton>
               </Tooltip>
             ))}
             <div aria-hidden style={{ width: 1, height: 10, background: 'var(--border)' }} />
@@ -168,7 +155,7 @@ export default function KeyboardControls({ dismiss, mobile }: { dismiss?: () => 
           {SIZES.map((size) => (
             <Tooltip key={size} title={t`Switch to ${size}-key layout`} oneLine>
             <button
-              onClick={() => setKeyboardSize(size)}
+              onClick={() => chooseKeyboardSize(size)}
               style={{
                 padding: '2px var(--space-2)', borderRadius: 4,
                 background: 'transparent',
@@ -187,8 +174,7 @@ export default function KeyboardControls({ dismiss, mobile }: { dismiss?: () => 
         </div>
         <div style={{ width: 1, height: 14, background: 'var(--border)' }} />
 
-        {/* ── Dock / Float toggle — hidden in Presentation Mode ────────────────── */}
-        {!presentationMode && <Tooltip
+        <Tooltip
           title={isDocked ? (undockBlocked ? t`Can't float yet` : t`Float keyboard`) : t`Dock keyboard`}
           description={isDocked
             ? (undockBlocked ? t`Close the open modal first — it shares the keyboard's anchor point.` : t`Detaches the keyboard so it can be moved and resized independently.`)
@@ -224,13 +210,12 @@ export default function KeyboardControls({ dismiss, mobile }: { dismiss?: () => 
           )}
           {isDocked ? t`Docked` : t`Floating`}
         </button>
-        </Tooltip>}
+        </Tooltip>
       </div>
 
       {/* ── Center: shift+click hint — hidden while the practice-mode split
           line (below) is actively rendering; the line takes this spot instead. ── */}
       <div ref={hintCellRef} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', justifySelf: 'center', minWidth: 0 }}>
-        {!presentationMode && (
           <span ref={hintRef} style={{ display: 'inline-flex', alignItems: 'center', gap: 28, transform: `translateX(${hintShift}px)` }}>
             {stepThroughEnabled && <StepArrow dir={-1} enabled={hasSong} />}
             {!portableNow && <span style={{ fontSize: 11, color: 'var(--text-faint)', fontFamily: 'var(--font-ui)', userSelect: 'none', whiteSpace: 'nowrap' }}>
@@ -238,59 +223,10 @@ export default function KeyboardControls({ dismiss, mobile }: { dismiss?: () => 
             </span>}
             {stepThroughEnabled && <StepArrow dir={1} enabled={hasSong} />}
           </span>
-        )}
       </div>
 
-      {/* ── Right: note counter + Presentation Mode toggle ───────────────────── */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', justifySelf: 'end', minWidth: 0 }}>
-
-
-      {/* ── Note counter ───────────────────────────────────────────────────── */}
-      {!presentationMode && !portableNow && <NoteCounter />}
-
-      {/* ── Presentation Mode toggle — replaces Docked/NoteCounter in PM footer ─ */}
-      <Tooltip
-        title={presentationMode ? t`Exit Presentation Mode` : t`Presentation Mode`}
-        description={presentationMode ? t`Press Esc to leave, or click here.` : t`Distraction-free fullscreen view.
-F11 to open, Esc to close.`}
-      >
-      <button
-        onClick={() => setPresentationMode(!presentationMode)}
-        style={{
-          display: 'flex', alignItems: 'center',
-          background: 'transparent', border: 'none', cursor: 'pointer',
-          color: 'var(--text-amber)',
-          padding: '2px 4px', borderRadius: 4,
-          transition: 'opacity 0.15s',
-          opacity: 0.65,
-          position: 'relative', zIndex: 3,
-        }}
-        onMouseEnter={e => { e.currentTarget.style.opacity = '1' }}
-        onMouseLeave={e => { e.currentTarget.style.opacity = '0.65' }}
-      >
-        {presentationMode ? (
-          // ── Lucide Shrink — exit fullscreen ────────────────────────────────
-          <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="m15 15 6 6m-6-6v4.8m0-4.8h4.8"/>
-            <path d="M9 19.8V15m0 0H4.2M9 15l-6 6"/>
-            <path d="M15 4.2V9m0 0h4.8M15 9l6-6"/>
-            <path d="M9 4.2V9m0 0H4.2M9 9 3 3"/>
-          </svg>
-        ) : (
-          // ── Lucide Expand — enter fullscreen ───────────────────────────────
-          <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="m15 15 6 6"/>
-            <path d="m15 9 6-6"/>
-            <path d="M21 16v5h-5"/>
-            <path d="M21 8V3h-5"/>
-            <path d="M3 16v5h5"/>
-            <path d="m3 21 6-6"/>
-            <path d="M3 8V3h5"/>
-            <path d="M9 9 3 3"/>
-          </svg>
-        )}
-      </button>
-      </Tooltip>
+      <div style={{ justifySelf: 'end', minWidth: 0 }}>
+        {!portableNow && <NoteCounter />}
       </div>
     </div>
   )
@@ -358,6 +294,15 @@ function OctaveButton({ dir, enabled, onClick }: { dir: 1 | -1; enabled: boolean
 }
 
 // ── Shows total note + track count when a file is loaded ─────────────────────
+export function NoteSteps() {
+  const enabled = useStore(s => s.stepThroughEnabled)
+  return <div className="pf-piano-row">
+    {enabled && <StepArrow dir={-1} enabled />}
+    <NoteCounter />
+    {enabled && <StepArrow dir={1} enabled />}
+  </div>
+}
+
 function NoteCounter() {
   const midi = useStore((s) => s.midi)
   if (!midi) return null

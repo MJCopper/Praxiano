@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Eye, EyeOff, Volume2, VolumeX } from 'lucide-react'
 import { useStore } from '../../store'
 import {
@@ -16,6 +17,23 @@ export const mixName = (preset: BandPreset | null) =>
   preset === 'piano' ? t`Piano` : preset === 'focus' ? t`Focus` : preset === 'band' ? t`Band` : t`Your mix`
 
 export function PracticeMixer({ compact = false }: { compact?: boolean }) {
+  if (!compact) return <div className="practice-mixer"><MixerControls /></div>
+  return <CompactMixer />
+}
+
+function CompactMixer() {
+  const tracks = useStore((s) => s.tracks)
+  const [open, setOpen] = useState(false)
+  const preset = tracks.some(tr => !tr.practicePart) ? mixName(bandPreset(tracks)) : null
+  return (
+    <details className="practice-mixer" data-compact="true" onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary>{t`Tracks`} · {tracks.length}{preset && ` · ${preset}`}</summary>
+      {open && <MixerControls />}
+    </details>
+  )
+}
+
+function MixerControls() {
   const tracks = useStore((s) => s.tracks)
   useStore((s) => s.practiceAutoLeftHand)
   const hand = usePractice(() => practisedHand())
@@ -46,7 +64,7 @@ export function PracticeMixer({ compact = false }: { compact?: boolean }) {
           <div key={tr.index} className="mix-track">
             <button
               className="mix-audio"
-              title={name}
+              data-hint={name}
               aria-label={tr.muted ? t`Unmute ${name}` : t`Mute ${name}`}
               data-muted={tr.muted}
               onClick={() => useStore.getState().setTrackMuted(tr.index, !tr.muted)}
@@ -57,7 +75,7 @@ export function PracticeMixer({ compact = false }: { compact?: boolean }) {
             </button>
             {!tr.isDrum && HAND_ASSIGN_GROUPS.has(tr.group) && (
               <button
-                title={rollLabel}
+                data-hint={rollLabel}
                 aria-label={rollLabel}
                 aria-pressed={visible}
                 onClick={() => useStore.getState().setPracticeOnRoll(tr.index, !visible)}
@@ -71,7 +89,7 @@ export function PracticeMixer({ compact = false }: { compact?: boolean }) {
     </div>
   )
   return (
-    <div className="practice-mixer" data-compact={compact}>
+    <>
       {band.length > 0 && (
         <>
           <div className="mix-heading">
@@ -88,16 +106,7 @@ export function PracticeMixer({ compact = false }: { compact?: boolean }) {
           <small>{t`Focus keeps keyboards, bass and drums.`}</small>
         </>
       )}
-      {compact ? (
-        <details>
-          <summary>
-            {t`Tracks`} · {tracks.length}
-          </summary>
-          {rows}
-        </details>
-      ) : (
-        rows
-      )}
-    </div>
+      {rows}
+    </>
   )
 }

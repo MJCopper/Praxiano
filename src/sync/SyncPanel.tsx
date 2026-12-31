@@ -1,6 +1,5 @@
 import { folders, groups, newReport, record, type Activity, type Group, type Metrics, type Report } from './diagnostics'
 import { useWaiting } from '../practice/listen'
-import { usePlayerNavBottom } from '../components/Workspace/playerNavBottom'
 import { pendingSyncWrites } from './changes'
 import { Cloud, CloudAlert, CloudOff, CloudUpload, RefreshCw, CirclePause } from 'lucide-react'
 import { syncScheduler, type Outcome } from './scheduler'
@@ -286,10 +285,9 @@ export async function flushSyncBeforeClose() {
   } finally { clearTimeout(timer) }
 }
 
-export function SyncIndicator({ compact = false }: { compact?: boolean }) {
-  const hasNav = usePlayerNavBottom(bottom => bottom > 0)
+export function SyncIndicator() {
   const { config, pending, running, error, review, offline, message } = useSync()
-  if (!config.url || (compact && hasNav)) return null
+  if (!config.url) return null
   const [Icon, label] = config.paused ? [CirclePause, 'Paused'] as const
     : offline ? [CloudOff, 'Offline'] as const
     : running ? [RefreshCw, 'Syncing'] as const
@@ -298,9 +296,9 @@ export function SyncIndicator({ compact = false }: { compact?: boolean }) {
     : [Cloud, config.last ? 'Up to date' : 'Connecting'] as const
   const title = 'Sync · ' + label
   return <button type="button" className="app-no-drag sync-indicator" aria-label={title}
-    title={title + (message ? '\n' + message : '')}
+    data-hint={title + (message ? '\n' + message : '')}
     onClick={() => useStore.getState().openSettingsWindow('sync')}>
-    <Icon size={18} style={{ color: error || review ? 'var(--text-amber)' : 'var(--text-active)' }} />
+    <Icon size={18} style={{ color: error || review ? 'var(--text-amber)' : 'var(--text-active)' }} />{title}
   </button>
 }
 
@@ -394,15 +392,19 @@ function Dashboard({ form }: { form: Config }) {
     <div className="sync-facts">
       <span>Next automatic check</span><strong>{waiting ? new Date(waiting).toLocaleTimeString() : '—'}</strong>
       <span>Last completed sync</span><strong>{completed ? new Date(completed.at + completed.duration).toLocaleString() : '—'}</strong>
+    </div>
+    <details><summary>Connection diagnostics</summary>
+    <div className="sync-facts">
       <span>Last sync duration</span><strong>{completed
         ? completed.duration.toLocaleString() + ' ms' : '—'}</strong>
       <span>Server response</span><strong>{report?.protocol ? report.latency + ' ms' : '—'}</strong>
       <span>Server version</span><strong>{report?.version || '—'}</strong>
     </div>
+    </details>
     <details open><summary>Storage comparison</summary>
       <StorageCounts url={form.url} report={report} />
     </details>
-    <details open><summary>Pending changes</summary>
+    <details open={pending || !!scoped}><summary>Pending changes</summary>
       {scoped && <p>{scoped.preview ? 'Preview' : 'Last sync'} · {new Date(scoped.at).toLocaleString()} · {scoped.folder || 'All folders'}</p>}
       {pending && <p>Local changes are queued. Preview to refresh the list.</p>}
       {scoped?.verified && <p>Checksums checked · {scoped.localVerified} local files · {scoped.serverVerified} unique server files</p>}
@@ -451,11 +453,11 @@ export function SyncPanel() {
   const { config, running, message, error, pending, offline, review } = useSync()
   const [form, edit] = useState(config)
   const [token, secret] = useState('')
-  useEffect(() => edit(config), [config.url, config.paused])
+  useEffect(() => edit(config), [config.url])
   useEffect(() => {
     if (!config.url) return
-    edit(previous => ({ ...previous, last: config.last }))
-  }, [config.last])
+    edit(previous => ({ ...previous, last: config.last, paused: config.paused }))
+  }, [config.last, config.paused])
   const input = {
     background: 'var(--bg-row)',
     color: 'var(--text-default)',
@@ -471,8 +473,21 @@ export function SyncPanel() {
     useSync.setState({ config: blank, report: undefined, history: [], preview: undefined, error: false, review: false, message: 'Disconnected. Local songs and progress kept.' })
     secret('')
   }
+  const state = running ? 'Syncing' : error ? 'Sync error' : !config.url ? 'Disconnected'
+    : config.paused ? 'Paused' : offline ? 'Offline' : review ? 'Review changes'
+    : pending ? 'Pending changes' : waitingForWifi ? 'Waiting for Wi-Fi' : 'Connected'
+  const summary = (
+    <div className="sync-status" role="status" data-error={error || undefined}>
+      <strong>Sync status</strong>
+      <span>{state}</span>
+      {config.last && <small>Last successful check · {new Date(config.last).toLocaleString()}</small>}
+      {message && <div>{message}</div>}
+    </div>
+  )
+  const unavailable = running || !form.url.trim()
   return (
     <div className="sync-dashboard">
+      {config.url && summary}
       <details open={!config.url}><summary>Connection{config.url ? ' · ' + (config.label || platform) : ''}</summary>
       <div className="sync-fields">
       <label>Device name
@@ -532,61 +547,33 @@ export function SyncPanel() {
           Transfer MIDI only on confirmed Wi-Fi
         </label>
       )}
-      </div></details>
+      </div>
+      {config.url && <div className="sync-actions sync-maintenance">
+        {isAndroidApp && <button disabled={running}
+          onClick={() => void local('repin').then(() => run(form, token)).catch(() => status('Could not restore downloads.'))}>
+          Restore removed downloads
+        </button>}
+        <button disabled={running} onClick={() => void disconnect().catch(() => status('Could not disconnect.'))}>
+          Disconnect
+        </button>
+      </div>}
+      </details>
       <div className="sync-actions">
-        <button
-          style={input}
-          disabled={running || !form.url}
-          onClick={() => void run(form, token, 'preview')}
-        >{t`Preview`}</button>
-        <button style={input} disabled={running || !form.url}
-          onClick={() => void run(form, token, 'verify')}>Verify Sync</button>
-        {running && <button style={input} onClick={() => controller?.abort()}>Cancel</button>}
-        <button
-          style={{ ...input, color: 'var(--text-amber)' }}
-          disabled={running || !form.url}
-          onClick={() => {
+        {running ? <button onClick={() => controller?.abort()}>Cancel</button> :
+          <button className="sync-primary" disabled={unavailable} onClick={() => {
             void run(form, token)
             secret('')
-          }}
-        >
-          {config.url ? (config.paused ? 'Resume sync' : 'Sync now') : 'Connect and sync'}
-        </button>
-        {config.url && isAndroidApp && (
-          <button style={input} disabled={running} onClick={() => void local('repin').then(() => run(form, token))}>
-            Restore removed downloads
-          </button>
-        )}
-        {config.url && (
-          <>
-            <button
-              style={input}
-              disabled={config.paused && !running}
-              onClick={() => {
-                controller?.abort()
-                void save({ ...config, paused: true })
-              }}
-            >
-              Pause
-            </button>
-            <button
-              style={input}
-              disabled={running}
-              onClick={() => void disconnect().catch(() => status('Could not disconnect.'))}
-            >
-              Disconnect
-            </button>
-          </>
-        )}
+          }}>
+            {config.url ? (config.paused ? 'Resume sync' : 'Sync now') : 'Connect and sync'}
+          </button>}
+        {config.url && !config.paused && <button onClick={() => {
+          controller?.abort()
+          void save({ ...config, paused: true }).catch(() => status('Could not pause sync.'))
+        }}>Pause</button>}
+        <button disabled={unavailable} onClick={() => void run(form, token, 'preview')}>{t`Preview`}</button>
+        <button disabled={unavailable} onClick={() => void run(form, token, 'verify')}>Verify Sync</button>
       </div>
-      <strong>Sync status</strong>
-      <span>
-        {config.url ? (config.paused ? 'Paused' : offline ? 'Offline' : error ? 'Sync error' : running ? 'Syncing' : review ? 'Review changes' : pending ? 'Pending changes' : waitingForWifi ? 'Waiting for Wi-Fi' : 'Connected') : 'Disconnected'}
-        {config.last ? ' · Last successful check ' + new Date(config.last).toLocaleString() : ''}
-      </span>
-      <span role="status" style={{ overflowWrap: 'anywhere' }}>
-        {message}
-      </span>
+      {!config.url && summary}
       <Dashboard form={form} />
     </div>
   )

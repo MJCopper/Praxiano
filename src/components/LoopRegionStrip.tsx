@@ -546,7 +546,7 @@ on the waterfall above for precise timing.`}
           )}
 
         {/* ── Bar range popup ──────────────────────────────────────────────── */}
-        {/* Portaled to document.body, position: fixed off the icon button's
+        {/* Portaled to the enclosing dialog or document body, position: fixed off the icon button's
             real screen rect — the popup used to be position:absolute inside
             TopBar, which clipped/buried it behind the piano roll (a later,
             higher-painting sibling in the DOM) instead of floating above
@@ -668,7 +668,7 @@ on the waterfall above for precise timing.`}
               {t`Apply`}
             </button>
           </div>,
-          document.body,
+          iconBtnRef.current?.closest('dialog') ?? document.body,
         )}
         </div>
         {/* The save badge sits after the bar-range icon and label, so a long

@@ -77,7 +77,7 @@ export function Instruments() {
                 <button
                   disabled={busy || pedal}
                   aria-label={t`Select and audition` + ' ' + GM_NAMES[n]}
-                  title={t`Select and audition`}
+                  data-hint={t`Select and audition`}
                   onClick={() => {
                     chooseProgram(n)
                     playBackNote(60, 84, 440)

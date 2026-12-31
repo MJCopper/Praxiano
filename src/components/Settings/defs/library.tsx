@@ -159,7 +159,7 @@ export function MovedSongsTestPanel() {
       </div>
       {found && found.length > 0 && (
         <div style={{ marginTop: 6, maxHeight: 140, overflowY: 'auto', fontSize: 10, fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-          {found.map(f => <div key={f.oldPath} title={`${f.oldPath} → ${f.newPath}`}>{name(f.oldPath)} → {name(f.newPath)}</div>)}
+          {found.map(f => <div key={f.oldPath} data-hint={`${f.oldPath} → ${f.newPath}`}>{name(f.oldPath)} → {name(f.newPath)}</div>)}
         </div>
       )}
     </div>

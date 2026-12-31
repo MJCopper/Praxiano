@@ -1,10 +1,10 @@
+import { GraduationCap, X } from 'lucide-react'
 import { useLiveFeedback, useLiveValue } from '../../practice/useLiveFeedback'
 import LoopBars from './LoopBars'
 import { ToolbarMetronome } from '../Transport/TopBar'
 import { PianoSpeed } from '../Workspace/PianoSpeed'
 import { usePianoToolbar, usePianoSpeed } from '../../piano/usePianoTransport'
-import { useCoachSlot } from '../Workspace/CoachSlot'
-import { createPortal } from 'react-dom'
+import { useQuickPractice, showQuickPractice } from '../Workspace/CoachSlot'
 import {NoteMetrics} from './NoteMetrics'
 import { QuickArrangements } from './ArrangementPicker'
 import { PracticeModes } from './PracticeModes'
@@ -21,7 +21,7 @@ import { Analysis, Mentor, MentorOptions, useMentorSession } from './Mentor'
 import './feedback.css'
 // Adapted from HOAI-droid/Pianooo PracticeUI.tsx (3c09a3a, GPL-3.0).
 // Praxiano uses the existing take matcher and local history. 2026-12-29.
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { t } from '../../utils/i18n'
 import { useStore } from '../../store'
 import { usePractice } from '../../practice/practiceMode'
@@ -37,8 +37,6 @@ import { QuickInputs } from './PracticeInputs'
 
 function judgementText(kind: Verdict) {
   switch (kind) {
-    case 'hit':
-      return { text: t`Correct`, color: 'var(--meter-green, #5fbf6a)' }
     case 'early':
       return { text: t`Early`, color: 'var(--text-amber)' }
     case 'late':
@@ -46,22 +44,34 @@ function judgementText(kind: Verdict) {
     case 'miss':
       return { text: t`Missed`, color: 'var(--flag-red, #d9606e)' }
     default:
-      return { text: t`Wrong key`, color: 'var(--flag-red, #d9606e)' }
+      return null
   }
+}
+
+export function PracticeStats() {
+  const enabled = useFeedback(s => s.hud)
+  const ready = usePractice(s => s.songReady)
+  const review = useReview(s => s.open)
+  const card = useSession(s => s.cardOpen)
+  const playing = useStore(s => s.playbackState === 'playing')
+  const waiting = useWaiting(s => s.holding)
+  return enabled && ready && !review && !card && (playing || waiting) ? <Live /> : null
 }
 
 function Live() {
   const live = useLiveFeedback()
   const mic = useMic((s) => s.enabled)
   const [expired, expire] = useState(0)
+  const judge = live.verdict && expired !== live.at ? judgementText(live.verdict) : null
+  const showJudge = !!judge
   useEffect(() => {
+    if (!showJudge) return
     const timer = setTimeout(() => expire(live.at), 850)
     return () => clearTimeout(timer)
-  }, [live.at])
-  const judge = live.verdict && expired !== live.at ? judgementText(live.verdict) : null
+  }, [live.at, showJudge])
   if (!live.verdict) return null
   return (
-    <span className="coach-live">
+    <span className="practice-stats">
       {mic ? (
         t`${live.hit} cue notes`
       ) : (
@@ -198,14 +208,66 @@ function PracticeTransport() {
   const title = useStore(s => s.midi?.fileName)
   const accuracy = useLiveValue(noteAccuracy)
   return <section className="pf-practice-controls">
-    <strong>{title}</strong>
-    <span>{t`Accuracy`} {accuracy === null ? '—' : accuracy+'%'}</span>
-    <PianoSpeed />
-    <LoopBars/>
-    <ToolbarMetronome unavailable={metronome ? undefined : t`Unavailable in this mode`}/>
+    <strong data-hint={title}>{title}</strong>
+    <div className="quick-speed-heading">
+      <span>{t`Speed (%)`}</span>
+      <span>{t`Accuracy`} {accuracy === null ? '—' : accuracy+'%'}</span>
+    </div>
+    <div className="quick-transport">
+      <PianoSpeed />
+      <LoopBars />
+      <ToolbarMetronome unavailable={metronome ? undefined : t`Unavailable in this mode`} />
+    </div>
   </section>
 }
+function revealQuickSection(event: Event) {
+  const section = event.target
+  if (!(section instanceof HTMLDetailsElement) || !section.open) return
+  const column = section.closest<HTMLElement>('.quick-secondary')
+  if (!column) return
+  // Wait for lazy controls to mount. Keep the heading visible for long sections.
+  requestAnimationFrame(() => {
+    if (!section.isConnected || !section.open) return
+    const scroll = column.scrollHeight > column.clientHeight ? column : column.parentElement!
+    const bounds = scroll.getBoundingClientRect()
+    const { top, bottom } = section.getBoundingClientRect()
+    const clipped = bottom - bounds.bottom + 8
+    if (clipped > 0) scroll.scrollTop += Math.max(0, Math.min(clipped, top - bounds.top))
+  })
+}
+
 function Quick({ close }: { close: () => void }) {
+  const frame = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const dialog = frame.current!
+    dialog.showModal()
+    dialog.addEventListener('toggle', revealQuickSection, true)
+    const center = () => {
+      dialog.style.margin = ''
+      dialog.style.inset = ''
+    }
+    const viewport = window.visualViewport
+    const fitKeyboard = () => {
+      if (!viewport) return
+      const hidden = Math.max(0, innerHeight - viewport.height)
+      dialog.style.setProperty('--quick-top', viewport.offsetTop + 'px')
+      dialog.style.setProperty('--quick-bottom', Math.max(0, hidden - viewport.offsetTop) + 'px')
+      const input = document.activeElement
+      if (hidden && input instanceof HTMLInputElement && dialog.contains(input))
+        input.scrollIntoView({ block: 'nearest' })
+    }
+    fitKeyboard()
+    viewport?.addEventListener('resize', fitKeyboard)
+    viewport?.addEventListener('scroll', fitKeyboard)
+    window.addEventListener('resize', center)
+    return () => {
+      viewport?.removeEventListener('resize', fitKeyboard)
+      viewport?.removeEventListener('scroll', fitKeyboard)
+      window.removeEventListener('resize', center)
+      dialog.removeEventListener('toggle', revealQuickSection, true)
+      dialog.close()
+    }
+  }, [])
   const { views, current } = usePlayerView()
   const [guide, setGuide] = useState(false)
   const { lessonOpen, way } = usePianoToolbar()
@@ -213,55 +275,94 @@ function Quick({ close }: { close: () => void }) {
   const hud = useFeedback((s) => s.hud)
   const autoBar = useFeedback((s) => s.autoBar)
   return (
-    <div className="coach-options" role="region" aria-label={t`Quick practice`}>
-      {lessonOpen && <PracticeTransport />}
-      <PracticeModes />
-      {way !== 'perform' && <HandChoice />}
-      <HandRange compact />
-      <QuickArrangements close={close} />
-      {lessonOpen && (
-        <details onToggle={(e) => setGuide(e.currentTarget.open)}>
-          <summary>{t`Guided practice`}</summary>
-          {guide && <GuidedPractice close={close} />}
-        </details>
-      )}
-      {tracks.length > 0 && <PracticeMixer compact />}
-      <details>
-        <summary>{t`Loops and guidance`}</summary>
-        <MentorOptions />
-      </details>
-      <details>
-        <summary>
-          {t`View`} · {views[current].name}
-        </summary>
-        <ViewPicker close={close} />
-      </details>
-      <details>
-        <summary>{t`Fingering and hand guides`}</summary>
-        <HandOptions />
-      </details>
-      <details>
-        <summary>{t`Feedback`}</summary>
-        <label>
-          <input type="checkbox" checked={hud} onChange={() => save({ hud: !hud })} />
-          {t`Live feedback`}
-        </label>
-        <label>
-          <input type="checkbox" checked={autoBar} onChange={() => save({ autoBar: !autoBar })} />
-          {t`Loop recurring mistakes after a full song`}
-        </label>
-        <small>{t`Applies to manual practice at steady speed after two or more takes.`}</small>
-      </details>
-      <QuickInputs close={close} />
-      <button onClick={returnToTraining}>{t`Return home`}</button>
-    </div>
+    <dialog ref={frame} className="quick-window praxiano-modal-glow app-no-drag"
+      aria-label={t`Practice Controls`}
+      onCancel={event => {
+        event.preventDefault()
+        const popup = event.currentTarget.querySelector<HTMLButtonElement>('[aria-haspopup="menu"][aria-expanded="true"]')
+        if (popup) popup.click()
+        else close()
+      }}
+      onClick={event => {
+        if (event.target !== event.currentTarget) return
+        const box = event.currentTarget.getBoundingClientRect()
+        if (event.clientX < box.left || event.clientX > box.right ||
+            event.clientY < box.top || event.clientY > box.bottom) close()
+      }}>
+      <header onPointerDown={event => {
+        if (event.pointerType !== 'mouse' || event.button !== 0 || (event.target as Element).closest('button')) return
+        const dialog = frame.current!
+        const header = event.currentTarget
+        const box = dialog.getBoundingClientRect()
+        const dx = event.clientX - box.left
+        const dy = event.clientY - box.top
+        header.setPointerCapture(event.pointerId)
+        header.onpointermove = e => {
+          const left = Math.max(0, Math.min(innerWidth - box.width, e.clientX - dx))
+          const top = Math.max(0, Math.min(innerHeight - box.height, e.clientY - dy))
+          dialog.style.margin = '0'
+          dialog.style.inset = top + 'px auto auto ' + left + 'px'
+        }
+        header.onlostpointercapture = () => { header.onpointermove = null }
+      }}>
+        <GraduationCap size={20} />
+        <strong>{t`Practice Controls`}</strong>
+        <button aria-label={t`Close`} onClick={close}><X size={20} /></button>
+      </header>
+      <div className="coach-options">
+        <div className="quick-primary">
+          <PracticeModes />
+          {way !== 'perform' && <HandChoice />}
+          {lessonOpen && <PracticeTransport />}
+        </div>
+        <div className="quick-secondary">
+          <QuickInputs close={close} />
+          <HandRange compact />
+          <QuickArrangements close={close} />
+          {tracks.length > 0 && <PracticeMixer compact />}
+          {lessonOpen && (
+            <details onToggle={(e) => setGuide(e.currentTarget.open)}>
+              <summary>{t`Guided practice`}</summary>
+              {guide && <GuidedPractice close={close} />}
+            </details>
+          )}
+          <details>
+            <summary>{t`Loops and guidance`}</summary>
+            <MentorOptions />
+          </details>
+          <details>
+            <summary>
+              {t`View`} · {views[current].name}
+            </summary>
+            <ViewPicker close={close} />
+          </details>
+          <details>
+            <summary>{t`Fingering and hand guides`}</summary>
+            <HandOptions />
+          </details>
+          <details>
+            <summary>{t`Feedback`}</summary>
+            <label>
+              <input type="checkbox" checked={hud} onChange={() => save({ hud: !hud })} />
+              {t`Live feedback`}
+            </label>
+            <label>
+              <input type="checkbox" checked={autoBar} onChange={() => save({ autoBar: !autoBar })} />
+              {t`Loop recurring mistakes after a full song`}
+            </label>
+            <small>{t`Applies to manual practice at steady speed after two or more takes.`}</small>
+          </details>
+          <button onClick={() => { close(); returnToTraining() }}>{t`Return home`}</button>
+        </div>
+      </div>
+    </dialog>
   )
 }
 export function PracticeFeedback({ pdf }: { pdf: boolean }) {
-  const [menu, toggle] = useState(false)
+  const menu = useQuickPractice(s => s.open)
+  useEffect(() => () => showQuickPractice(false), [])
   const round = useFeedback((s) => s.round)
   const drill = useFeedback((s) => s.drill)
-  const hud = useFeedback((s) => s.hud)
   const review = useReview((s) => s.open)
   const card = useSession((s) => s.cardOpen)
   const active = useStore((s) => s.playbackState === 'playing')
@@ -295,22 +396,12 @@ export function PracticeFeedback({ pdf }: { pdf: boolean }) {
     return () => clearTimeout(timer)
   }, [round, active, holding])
   useMentorSession(!ready || review || card)
-  const host = useCoachSlot(s=>s.host)
   if (!ready || review || card) return null
-  const access = (
-      <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-        {hud && (active || holding) && <Live />}
-        <button aria-expanded={menu} onClick={() => toggle(!menu)}>
-          {menu ? t`Close` : t`Quick practice`}
-        </button>
-      </div>
-  )
   return (
     <div className="practice-coach" style={{ top: pdf ? 42 : 6 }}>
-      {host ? createPortal(access,host) : access}
       <Mentor />
       {menu ? (
-        <Quick close={() => toggle(false)} />
+        <Quick close={() => showQuickPractice(false)} />
       ) : (
         <>
           {drill !== null && (

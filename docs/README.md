@@ -4,17 +4,37 @@
 
 [Sync your devices](PERSONAL_SYNC.md) · [Set up the Docker server](SERVER.md)
 
+Open **☰ → Settings** from any screen. If sync is configured, the menu also shows its status.
+
+Tap the search icon or press **Ctrl+F** in Settings. Select a result to open its section, or press **Enter** for the first match. Cancel search to return to the form you were editing.
+
 ## Choose how to play
 
 - **On screen** — tap or click the piano keys. You can use them in Practice too.
 - **MIDI keyboard** — connect your keyboard, then open **Settings → MIDI Keyboard → Keyboards**. When prompted, press your lowest key and then your highest.
 - **Computer keyboard** — enable **Computer keyboard** in **Settings → MIDI Keyboard**. The piano shows which letters to press. Start with **Q W E R T** for the first five white keys.
 
-On a phone, turn the screen sideways. If the navigation bar is hidden, open the menu in the top corner.
+On a phone, tap **☰** to switch screens. Turn the phone sideways to see navigation beside the menu controls. On larger screens, the navigation bar stays visible.
+
+## Player menu
+
+Inside a menu page, **Escape** returns to the main menu. **Close** dismisses the menu without changing screens.
+
+Open **☰ → Audio & MIDI** for volume, sound output and input devices. During playback, the mixer is here too.
+
+Open **☰ → Playback Controls** to adjust the metronome and count-in. With a song loaded, you can also change key or tempo, jump to a position and set a loop. Select **BPM** or **%** to change how speed is displayed.
+
+With a song loaded, **☰ → View** changes the waterfall, score or other display. **☰ → Song tools** opens playlists and available editors. Use **Library → Import file** to add songs.
+
+Open **☰ → Keyboard** to change keyboard size or float and dock the keyboard on desktop. Choose **Show chord name** to display detected chords in the upper-left corner of the waterfall.
+
+In Practice, open **☰ → Practice Controls** for hands, Wait, accompaniment and guidance. Turn Wait off in Play Along to see **Guide audio**. Leave it off to play your own notes. Open **☰ → Practice Review** to review a take.
 
 ## Adjust what you see
 
 In **Settings → Visual Settings**, choose **Minimal** for fewer effects or **Neon Mist** for a glow around the keys. Under **Musical information**, choose note names, finger numbers or computer keys for the falling notes. **Live notation** shows what you play on a small musical staff.
+
+Change the left and right hand colours under **Settings → Appearance → Hand colours**. To change just the particles, open **Visual Settings → Glow and colour → Particle colour** and pick a swatch or enter a six-digit hex code. **Use track colours** restores automatic colours.
 
 Under **Graphics quality**, leave **Automatic** on to let Praxiano adjust to your device. Try **Performance** if the waterfall stutters, **Balanced** for a softer glow, or **High** and **Ultra** for more detail. Ultra uses your screen’s full resolution.
 

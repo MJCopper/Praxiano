@@ -1,14 +1,12 @@
 import { outputLabel } from '../../audio/outputLabel'
-import { ToolbarLabel } from './ToolbarLabel'
 import { Volume2 } from 'lucide-react'
 import { useNativeAudio } from '../../audio/nativeClient'
 import { useDefaultOutputName } from '../../hooks/useDefaultOutputName'
 import { useStore } from '../../store'
 import { useMidiSettings } from '../../store/midiSettings'
 import { t } from '../../utils/i18n'
-import Tooltip from '../Tooltip'
 
-export function OutputButton({ compact = false }: { compact?: boolean }) {
+export function OutputButton({ close }: { close: () => void }) {
   const engine = useStore(s => s.audioEngine)
   const defaultName = useDefaultOutputName()
   const nativeName = useNativeAudio(s => s.status?.deviceName)
@@ -33,15 +31,10 @@ export function OutputButton({ compact = false }: { compact?: boolean }) {
   }
 
   return (
-    <Tooltip title={t`Output: ${endpoint}`}
-      description={available ? t`Click for output settings.` : t`Output unavailable. Click for output settings.`}
-      placement="bottom" wrapperStyle={{ flexShrink: 0 }}>
-      <button data-tour="audio-output" type="button" className={`app-no-drag toolbar-icon-action${compact ? " toolbar-compact-endpoint" : ""}`} onClick={() => useStore.getState().openSettingsWindow('audio')}
-        aria-label={t`Output: ${endpoint}`}
-        style={{ color: available ? 'var(--topbar-midi-on)' : 'var(--topbar-midi-off)' }}>
-        <Volume2 size={20} />
-        <ToolbarLabel>{outputLabel(engine, vstMode)}</ToolbarLabel>
-      </button>
-    </Tooltip>
+    <button type="button" data-hint={available ? endpoint : t`Output unavailable: ${endpoint}`}
+      onClick={() => { close(); useStore.getState().openSettingsWindow('audio') }}>
+      <Volume2 size={18} />
+      <span>{t`Output`}<small data-endpoint="audio">{outputLabel(engine, vstMode)}</small></span>
+    </button>
   )
 }

@@ -891,6 +891,7 @@
   "Play all chords in the scale one after another.": "Jouez tous les accords de la gamme les uns après les autres.",
   "Play Chords": "Jouer des accords",
   "Play General MIDI through Praxiano or an external instrument.": "Lire des fichiers General MIDI via Praxiano ou un instrument externe.",
+  "Playback Controls": "Commandes de lecture",
   "Playback": "Lecture",
   "Playback speed": "Vitesse de lecture",
   "Playback speed: {{v0}}.": "Vitesse de lecture : {{v0}}.",

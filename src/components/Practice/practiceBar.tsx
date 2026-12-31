@@ -151,7 +151,7 @@ export function BarPop({ anchor, up = false, width = 260, align = 'left', onClos
       } as CSSProperties}>
       {children}
     </div>,
-    document.body,
+    anchor?.closest('dialog') ?? document.body,
   )
 }
 

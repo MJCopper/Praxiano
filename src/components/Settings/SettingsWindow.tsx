@@ -1,7 +1,7 @@
 import { isAndroidApp } from '../../platform/android/runtime'
-import { memo, useId, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { memo, useMemo, useLayoutEffect, useId, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { BookOpen, Search, X } from 'lucide-react'
+import { BookOpen, ChevronRight, Search, X } from 'lucide-react'
 import { useStore } from '../../store'
 import { t } from '../../utils/i18n'
 import Tooltip from '../Tooltip'
@@ -10,7 +10,8 @@ import { DragGrip, ResizeGrip } from '../DragGrip'
 import LicensesLink from '../LicensesLink'
 import { GROUPS, SETTINGS, type GroupInfo, type SettingId } from './catalog'
 import { searchSettings, MIN_CARD_WIDTH, CARD_GAP } from './search'
-import { SettingCard, settingAvailable } from './SettingCard'
+import { CompactSettings, ExpandedSettings, SettingsSection } from './SettingsSection'
+import { richText, SettingCard, settingAvailable } from './SettingCard'
 import { UpdateButton, RateButton, DevModeBadge } from './controls'
 import { GROUP_ICONS } from './groupIcons'
 import { TAB_ASIDES } from './defs/midi'
@@ -27,15 +28,32 @@ const SHOWN_GROUPS = GROUPS.filter(g => (g.id !== 'devtools' || simAvailable) &&
 
 const displayVersion = (v: string) => v.replace(/\.0$/, '')
 
-// Every group, tab and search result: full-width cards, one under another,
-// in the order the catalog gives (a `stack` reads column by column)
+// A section collects only cards already present on the active page.
+const sections: { title: string; ids: SettingId[] }[] = [
+  { title: t`Practice guidance`, ids: ['practicePlaybar', 'toPlayShows', 'handsApart', 'octaveIn'] },
+  { title: t`Waterfall and grid`, ids: ['rollZoom', 'barNumbers'] },
+  { title: t`Musical information`, ids: ['musicalInfo'] },
+  { title: t`Playback display`, ids: ['focusMode', 'mutedOnRoll', 'preciseScrubTime', 'explorerPause'] },
+  { title: t`Tempo options`, ids: ['tempoDisplay', 'tapTempo', 'tempoWarnings'] },
+  { title: t`Chord recognition and names`, ids: ['chordTracking', 'chordReading', 'chordNaming'] },
+  { title: t`Translation status`, ids: ['translations', 'translationUpdates'] },
+  { title: t`MIDI recovery tools`, ids: ['midiTools'] },
+]
 function CardStack({ ids }: { ids: SettingId[] }) {
-  // Search can match an inactive engine's controls. Keep the picker reachable.
-  const scoped = ids.includes('vstInstrument') || ids.includes('soundFonts')
-  const cards: SettingId[] = scoped ? ['soundEngine', ...ids.filter(id => id !== 'soundEngine')] : ids
+  const available = ids.filter(settingAvailable)
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: CARD_GAP }}>
-      {cards.filter(settingAvailable).map(id => <SettingCard key={id} id={id} />)}
+    <div className="settings-stack" style={{ gap: CARD_GAP }}>
+      {available.map(id => {
+        const section = sections.find(item => item.ids.includes(id))
+        if (!section) return <SettingCard key={id} id={id} />
+        const members = available.filter(key => section.ids.includes(key))
+        if (members[0] !== id) return null
+        return <SettingsSection key={id} title={section.title}>
+          <div className="settings-stack" style={{ gap: CARD_GAP }}>
+            {members.map(key => <SettingCard key={key} id={key} />)}
+          </div>
+        </SettingsSection>
+      })}
     </div>
   )
 }
@@ -66,20 +84,83 @@ function SettingsWindow() {
   return open ? <OpenSettings /> : null
 }
 
+function settingsLayout(width: number, height: number) {
+  if (height <= 480 && width >= 540) return 'short'
+  return width <= 740 || height <= 480 ? 'compact' : 'wide'
+}
+
 function OpenSettings() {
   const group = useStore(s => s.settingsWindowGroup)
   const tabId = useId()
   const searchRef = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
+  const [searching, setSearching] = useState(false)
+  const searchButton = useRef<HTMLButtonElement>(null)
+  const savedScroll = useRef(0)
+  const [titles, setTitles] = useState(() => new Set<string>())
+  const expanded = useMemo(() => ({
+    titles,
+    toggle(title: string) {
+      setTitles(previous => {
+        const next = new Set(previous)
+        if (!next.delete(title)) next.add(title)
+        return next
+      })
+    },
+  }), [titles])
+  const [destination, setDestination] = useState<SettingId | null>(null)
+  const view = () => ({ w: window.innerWidth, h: window.innerHeight })
+  const [frame, setFrame] = useState<Frame>(() => fitFrame(useStore.getState().settingsWindowFrame ?? defaultFrame(view()), view()))
+  const [layout, setLayout] = useState(() => settingsLayout(frame.w, frame.h))
+  const compact = layout !== 'wide'
+  function startSearch() {
+    setSearching(true)
+    searchRef.current?.select()
+  }
+  function cancelSearch() {
+    setQuery('')
+    setSearching(false)
+    requestAnimationFrame(() => searchButton.current?.focus())
+  }
+  useLayoutEffect(() => {
+    if (searching) searchRef.current?.focus()
+  }, [searching])
   // Tab within a tabbed group — back to the first tab whenever the group changes
   const [tab, setTab] = useState(0)
   const wantTab = useStore(s => s.settingsWindowTab)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const tabs = (SHOWN_GROUPS.find(x => x.id === group) ?? SHOWN_GROUPS[0]).tabs ?? []
     setTab(Math.max(0, tabs.findIndex(tb => tb.key && tb.key === wantTab)))
   }, [group, wantTab])
   const contentRef = useRef<HTMLDivElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current!
+    const update = () => {
+      const { offsetWidth: width, offsetHeight: height } = dialog
+      setLayout(settingsLayout(width, height))
+    }
+    const observer = new ResizeObserver(update)
+    observer.observe(dialog)
+    update()
+    const viewport = window.visualViewport
+    const fitKeyboard = () => {
+      if (!viewport || !isAndroidApp) return
+      const frame = dialog.parentElement!
+      frame.style.setProperty('--visible-height', viewport.height + 'px')
+      frame.style.setProperty('--visible-top', viewport.offsetTop + 'px')
+      if (dialog.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement)
+        document.activeElement.scrollIntoView({ block: 'nearest' })
+    }
+    fitKeyboard()
+    viewport?.addEventListener('resize', fitKeyboard)
+    viewport?.addEventListener('scroll', fitKeyboard)
+    return () => {
+      observer.disconnect()
+      viewport?.removeEventListener('resize', fitKeyboard)
+      viewport?.removeEventListener('scroll', fitKeyboard)
+    }
+  }, [])
   useEffect(() => {
     const dialog = dialogRef.current
     if (!dialog) return
@@ -89,7 +170,7 @@ function OpenSettings() {
     if (root) root.inert = true
     const focusInitial = () => {
       const search = dialog.querySelector<HTMLInputElement>('[data-settings-search]')
-      if (search && !isAndroidApp) search.focus()
+      if (search?.offsetWidth && !isAndroidApp) search.focus()
       else dialog.focus()
     }
     focusInitial()
@@ -117,8 +198,6 @@ function OpenSettings() {
   // ── Where the window sits and how big it is (utils/settingsFrame.ts). Moved
   // by the header, resized by any edge or corner; the content scales with it.
   // Remembered between openings, and kept inside the app window. ──────────
-  const view = () => ({ w: window.innerWidth, h: window.innerHeight })
-  const [frame, setFrame] = useState<Frame>(() => fitFrame(useStore.getState().settingsWindowFrame ?? defaultFrame(view()), view()))
   const frameRef = useRef(frame)
   frameRef.current = frame
   useEffect(() => {
@@ -155,46 +234,88 @@ function OpenSettings() {
   const resetFrame = () => { setFrame(defaultFrame(view())); useStore.getState().setSettingsWindowFrame(null) }
   const zoom = frameZoom(frame)
 
-  useEffect(() => { setQuery('') }, [group])
-  // Esc: clears an active search first, otherwise closes
+  useLayoutEffect(() => { savedScroll.current = 0; setQuery(''); setSearching(false) }, [group, wantTab])
+  // Escape and Android system Back dismiss search before leaving Settings.
   useEffect(() => {
+    const dialog = dialogRef.current!
+    const dismissSearch = (event: Event) => {
+      if (!query && !(compact && searching)) return
+      event.preventDefault()
+      cancelSearch()
+    }
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
         e.preventDefault()
-        searchRef.current?.focus()
-        searchRef.current?.select()
+        startSearch()
         return
       }
       if (e.key !== 'Escape') return
-      if (query) { setQuery(''); return }
-      useStore.getState().closeSettingsWindow()
+      dismissSearch(e)
+      if (!e.defaultPrevented) useStore.getState().closeSettingsWindow()
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [query])
-  useEffect(() => { contentRef.current?.scrollTo({ top: 0 }) }, [group, query, tab])
+    dialog.addEventListener('cancel', dismissSearch)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      dialog.removeEventListener('cancel', dismissSearch)
+    }
+  }, [query, searching, compact])
+  useLayoutEffect(() => { savedScroll.current = 0 }, [tab])
+  useLayoutEffect(() => {
+    contentRef.current?.scrollTo({ top: query ? 0 : savedScroll.current })
+  }, [group, query, tab])
 
   const close = () => useStore.getState().closeSettingsWindow()
   const g = SHOWN_GROUPS.find(x => x.id === group) ?? SHOWN_GROUPS[0]
-  const results = query.trim() ? searchSettings(query).filter(r => SHOWN_GROUPS.includes(r.group)).map(r => ({ ...r, settings: r.settings.filter(s => settingAvailable(s.id)) })).filter(r => r.settings.length) : null
+  const results = useMemo(() => query.trim() ? searchSettings(query)
+    .filter(r => SHOWN_GROUPS.includes(r.group))
+    .map(r => ({ ...r, settings: r.settings.filter(s => settingAvailable(s.id)) }))
+    .filter(r => r.settings.length) : null, [query])
 
   const tabs = g.tabs ?? []
   const selected = Math.min(tab, tabs.length - 1)
   const current = tabs[selected]
   const Aside = TAB_ASIDES[current?.aside ?? '']
+  function openResult(group: GroupInfo, id: SettingId) {
+    const tabIndex = group.tabs?.findIndex(item => item.ids.includes(id) || item.wide?.includes(id)) ?? -1
+    const sectionTitle = id === 'visualEffects' ? t`Glow and colour` : sections.find(item => item.ids.includes(id))?.title
+    if (sectionTitle && !titles.has(sectionTitle)) expanded.toggle(sectionTitle)
+    setQuery('')
+    setSearching(false)
+    setDestination(id)
+    setTab(Math.max(0, tabIndex))
+    useStore.getState().openSettingsWindow(group.id, group.tabs?.[tabIndex]?.key)
+  }
+  useLayoutEffect(() => {
+    if (!destination) return
+    // Engine-specific and notation controls can be unavailable until their parent is enabled.
+    const fallback = destination === 'accidentals' ? 'displaySystem'
+      : destination === 'soundFonts' || destination === 'vstInstrument' ? 'soundEngine' : null
+    const card = (id: SettingId) => contentRef.current?.querySelector<HTMLElement>(`[data-setting-card="${id}"]`)
+    const target = card(destination) ?? (fallback && card(fallback))
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView({ block: 'start' })
+    setDestination(null)
+  }, [destination])
+  const section = compact && tabs.length > 1 && (
+    <select className="settings-section" aria-label={t`Section`} value={selected}
+      onChange={e => setTab(Number(e.target.value))}>
+      {tabs.map((item, i) => <option key={i} value={i}>{item.name}</option>)}
+    </select>
+  )
   return createPortal(
     <div className="app-no-drag" onMouseDown={e => { if (e.target === e.currentTarget) close() }}
       style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 10500 }}>
       {/* the frame, in screen pixels; the window inside is laid out at its
           designed size and scaled to fill it */}
       <div data-android-settings-frame style={{ position: 'absolute', left: frame.x, top: frame.y, width: frame.w, height: frame.h }}>
-      <div ref={dialogRef} data-android-settings tabIndex={-1} role="dialog" aria-modal="true" aria-label={t`Settings`} className="praxiano-modal-glow"
+      <div ref={dialogRef} data-android-settings data-compact={compact || undefined} tabIndex={-1} role="dialog" aria-modal="true" aria-label={t`Settings`} className="praxiano-modal-glow"
         style={{ width: frame.w / zoom, height: frame.h / zoom, zoom,
           background: 'var(--bg-modal)', border: '1px solid var(--border2)', borderRadius: 'var(--radius-lg)',
           display: 'grid', gridTemplateRows: 'auto minmax(0, 1fr)', overflow: 'hidden',
           '--_modal-shadow': 'var(--elevation-modal)' } as CSSProperties}>
-        <div data-settings-header onMouseDown={startDrag}>
+        <div data-settings-header data-searching={searching || !!query || undefined} onMouseDown={startDrag}>
           <div className="settings-brand">
             {!isAndroidApp && <DragGrip />}
             <PraxianoMark height={18} />
@@ -208,11 +329,26 @@ function OpenSettings() {
             {results && <option disabled value="">{t`Search results`}</option>}
             {SHOWN_GROUPS.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
           </select>
+          {layout === 'short' && section}
+          {compact && <button className="settings-find" ref={searchButton} aria-label={t`Search settings`} onClick={startSearch}><Search size={18} /></button>}
           <div className="settings-search">
             <Search size={16} />
-            <input ref={searchRef} data-settings-search aria-label={t`Search settings`} value={query} onChange={e => setQuery(e.target.value)} placeholder={t`Search settings…`} />
+            <input ref={searchRef} data-settings-search aria-label={t`Search settings`} value={query}
+              enterKeyHint="go" onKeyDown={e => {
+                if (e.nativeEvent.isComposing || !results?.length) return
+                if (e.key === 'Enter' || e.key === 'ArrowDown') {
+                  e.preventDefault()
+                  const first = contentRef.current?.querySelector<HTMLButtonElement>('[data-settings-result]')
+                  if (e.key === 'Enter') first?.click()
+                  else first?.focus()
+                }
+              }} onChange={e => {
+              if (!query) savedScroll.current = contentRef.current?.scrollTop ?? 0
+              setQuery(e.target.value)
+            }} placeholder={t`Search settings…`} />
             {query && <button onClick={() => {setQuery('');searchRef.current?.focus()}} aria-label={t`Clear search`}><X size={16} /></button>}
           </div>
+          {compact && (searching || query) && <button className="settings-cancel" onClick={cancelSearch}>{t`Cancel`}</button>}
           <div className="settings-close">
             <Tooltip title={t`Close (Esc)`} oneLine placement="bottom">
               <button onClick={close} aria-label={t`Close`}><X size={18} /></button>
@@ -246,46 +382,63 @@ function OpenSettings() {
             </div>
           </nav>
           <div ref={contentRef} data-settings-content>
-            <div className="settings-cards">
-              {results === null ? (
-                <>
-                  <p className="settings-intro">{g.intro}</p>
-                  {tabs.length > 1 && (
-                    <div className="settings-tabs">
-                      <div role="tablist" aria-label={g.name}>
-                        {tabs.map((tb, i) => (
-                          <button key={tb.name} id={tabId + i} role="tab" aria-selected={i === selected}
-                            aria-controls={tabId + 'panel'} tabIndex={i === selected ? 0 : -1}
-                            onClick={() => setTab(i)}
-                            onKeyDown={event => {
-                              const next = { ArrowRight: (i + 1) % tabs.length, ArrowLeft: (i + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key]
-                              if (next === undefined) return
-                              event.preventDefault()
-                              event.stopPropagation()
-                              setTab(next)
-                              document.getElementById(tabId + next)?.focus()
-                            }}>{tb.name}</button>
-                        ))}
-                      </div>
-                      {Aside && <Aside />}
-                    </div>
-                  )}
-                  {current ? (
-                    <div id={tabId+'panel'} role={tabs.length>1?'tabpanel':undefined}
-                      aria-labelledby={tabs.length>1?tabId+selected:undefined}>
-                      <CardStack ids={[...inOrder(current.ids, current.stack), ...(current.wide ?? [])]} />
-                    </div>
-                  ) : <GroupCards g={g} />}
-                </>
-              ) : results.length === 0 ? (
-                <p role="status" style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', fontFamily: 'var(--font-ui)' }}>{t`No settings match “${query.trim()}”.`}</p>
+            <ExpandedSettings.Provider value={expanded}>
+            <CompactSettings.Provider value={compact}>
+            <div className="settings-cards" hidden={!!results}>
+              <p className="settings-intro">{g.intro}</p>
+              {tabs.length > 1 && (layout !== 'short' || Aside) && (
+                <div className="settings-tabs">
+                  {compact ? (layout !== 'short' && section) : <div role="tablist" aria-label={g.name}>
+                    {tabs.map((tb, i) => (
+                      <button key={tb.name} id={tabId + i} role="tab" aria-selected={i === selected}
+                        aria-controls={tabId + 'panel'} tabIndex={i === selected ? 0 : -1}
+                        onClick={() => setTab(i)}
+                        onKeyDown={event => {
+                          const next = { ArrowRight: (i + 1) % tabs.length, ArrowLeft: (i + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key]
+                          if (next === undefined) return
+                          event.preventDefault()
+                          event.stopPropagation()
+                          setTab(next)
+                          document.getElementById(tabId + next)?.focus()
+                        }}>{tb.name}</button>
+                    ))}
+                  </div>}
+                  {Aside && <Aside />}
+                </div>
+              )}
+              {current ? (
+                <div id={tabId+'panel'} role={tabs.length>1 && !compact?'tabpanel':undefined}
+                  aria-labelledby={tabs.length>1 && !compact?tabId+selected:undefined}>
+                  <CardStack ids={[...inOrder(current.ids, current.stack), ...(current.wide ?? [])]} />
+                </div>
+              ) : <GroupCards g={g} />}
+            </div>
+            {results && <div className="settings-cards settings-results" onKeyDown={e => {
+              if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+              const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('[data-settings-result]')]
+              const index = buttons.indexOf(e.target as HTMLButtonElement)
+              if (index < 0) return
+              e.preventDefault()
+              if (index === 0 && e.key === 'ArrowUp') searchRef.current?.focus()
+              else buttons[index + (e.key === 'ArrowDown' ? 1 : -1)]?.focus()
+            }}>
+              {results.length === 0 ? (
+                <p role="status">{t`No settings match “${query.trim()}”.`}</p>
               ) : results.map(r => (
-                <section key={r.group.id} style={{ marginBottom: 18 }}>
+                <section key={r.group.id}>
                   <h3 className="settings-result-title">{r.group.name}</h3>
-                  <CardStack ids={r.settings.map(s => s.id)} />
+                  {r.settings.map(item => (
+                    <button key={item.id} data-settings-result={item.id}
+                      onClick={() => openResult(r.group, item.id)}>
+                      <span><strong>{item.name}</strong><small>{richText(item.summary)}</small></span>
+                      <ChevronRight aria-hidden="true" size={18} />
+                    </button>
+                  ))}
                 </section>
               ))}
-            </div>
+            </div>}
+            </CompactSettings.Provider>
+            </ExpandedSettings.Provider>
             {results === null && (
               <div className="settings-footer">
                 <div><LicensesLink /></div>

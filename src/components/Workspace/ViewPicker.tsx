@@ -19,7 +19,7 @@ export function ViewPicker({ close, beforeSelect }: { close: () => void; beforeS
           return (
             <button
               key={id}
-              title={tip}
+              data-hint={tip}
               aria-pressed={current === id}
               onClick={() => {
                 beforeSelect?.()

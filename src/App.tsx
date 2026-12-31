@@ -1,9 +1,10 @@
+import { setFullscreen, useFullscreen, useFullscreenWindow } from './components/Workspace/fullscreen'
 import { PianoWorkspace } from './components/Workspace/PianoWorkspace'
 import { installSync, flushSyncBeforeClose } from './sync/SyncPanel'
 import { ShortcutHelp } from './components/Workspace/ShortcutHelp'
 import { useIdleControls } from './components/Workspace/useIdleControls'
 import {PianoBar, PianoControlPanel} from './components/Workspace/PianoControls'
-import {useRestoreLayout,usePianoLayout} from './components/Workspace/pianoLayout'
+import {useRestoreLayout} from './components/Workspace/pianoLayout'
 import {PlayerNavigation} from './components/Workspace/Shell'
 import {visit,shortcut} from './components/Workspace/navigation'
 import {RoutineTimer} from './components/Training/RoutineTimer'
@@ -18,7 +19,6 @@ import { useStoreReviewService } from './hooks/useStoreReview'
 import { isAndroidApp } from './platform/android/runtime'
 import { useEffect, useState, useCallback, useRef, type ComponentType } from 'react'
 import { useTitlebarOverlayInset } from './components/Transport/TopBar'
-import AdvancedToolbar from './components/Transport/AdvancedToolbar'
 import ListenPanel from './components/Practice/ListenPanel'
 import SessionPanel from './components/Practice/SessionPanel'
 import PracticePickSong from './components/Practice/PracticePickSong'
@@ -53,11 +53,10 @@ import MidiEditor from './components/MidiEditor/MidiEditor'
 import MixerConsole from './components/Mixer/MixerConsole'
 import NoteEditorToolbar from './components/NoteEditor/NoteEditorToolbar'
 import { ConfirmDialogHost } from './components/ConfirmDialog'
-import Tooltip from './components/Tooltip'
+import Tooltip, { AppHints } from './components/Tooltip'
 import { confirmDialog, isConfirmOpen } from './utils/confirmController'
 import { getCachePath } from './utils/foreignFormatImport'
 import { beginSongOpen, isCurrentSongOpen, openSongFromPath } from './utils/songOpen'
-import { useMidiFile } from './hooks/useMidiFile'
 import { usePlayback, usePlaybackClock } from './hooks/usePlayback'
 import { useAudioEngine } from './hooks/useAudioEngine'
 import { useMetronome } from './hooks/useMetronome'
@@ -86,7 +85,7 @@ import { confirmSongAway, willWarnAboutChanges } from './utils/unsavedPrompt'
 
 export interface MobileUi {
   Controls: ComponentType
-  Transport: ComponentType<{ chordSlotRef: (node: HTMLDivElement | null) => void }>
+  Transport: ComponentType
   Library: ComponentType
   Tracks: ComponentType
   OctaveControls: ComponentType
@@ -108,7 +107,7 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
   useLoadTrills()
   // ── Update status + sound-set progress: one listener each for the app's
   // whole life (their off* calls remove every listener on the channel), so
-  // they live here, not in the drawer — it unmounts in presentation mode. ──
+  // they live here, not in the drawer — it unmounts in fullscreen. ──
   useUpdateService()
   useSoundfontService()
   useMovedSongs()   // tags, queue and stars follow songs moved outside Praxiano
@@ -120,23 +119,20 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
     return host
   })
   const appTheme = useStore((s) => s.appTheme)
-  const presentationMode = useStore((s) => s.presentationMode)
+  const fullscreen = useFullscreenWindow()
   const practicing = usePracticing()
   const trainingOpen=useTraining(s=>s.open)
   const playerBody = useRef<HTMLDivElement>(null)
   const captionInset = useTitlebarOverlayInset()
   const noteEditorActive = useStore((s) => s.noteEditorActive)
   useRestoreLayout()
-  const advanced = usePianoLayout(s=>s.advanced)
-  const focus = usePianoLayout(s=>s.focus)
   const tour = useStore(s=>!!s.tourActive)
-  const compactBar = !mobile && !advanced && !presentationMode && !noteEditorActive && !tour
-  const [chordSlot, setChordSlot] = useState<HTMLDivElement | null>(null)
   const [shortcutHelp, setShortcutHelp] = useState(false)
-  const panelOpen = useStore(s => s.settingsWindowOpen || s.settingsPanelOpen || s.trackPanelOpen || s.mixerOpen)
-  const idle = useIdleControls((compactBar || !!mobile) && !trainingOpen && !panelOpen && !tour && !noteEditorActive && !presentationMode && !focus)
-  const minimal = compactBar && focus && !trainingOpen
-  const { openFile } = useMidiFile()
+  const panelOpen = useStore(s => s.settingsWindowOpen || s.mixerOpen || (!fullscreen && (s.settingsPanelOpen || s.trackPanelOpen)))
+  const overlay = useFullscreen(s => s.options.autoHide)
+  const immersive = fullscreen && !trainingOpen && !noteEditorActive && !tour
+  const idle = useIdleControls(!trainingOpen && !tour && !noteEditorActive &&
+    !panelOpen, immersive)
   usePlaybackClock()
   const { stop } = usePlayback()
   useAudioEngine()
@@ -167,9 +163,6 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
   const [dropError, setDropError]   = useState<string | null>(null)
   const dropErrorTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // ── Presentation Mode header hover reveal ─────────────────────────────────
-  const [headerVisible, setHeaderVisible] = useState(false)
-  const hideHeaderTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // ── Show a timed error message, clearing any previous timer ──────────────
   const showDropError = useCallback((msg: string) => {
@@ -391,15 +384,6 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
     return () => window.electronAPI.offSaveBeforeClose()
   }, [])
 
-  // ── Presentation Mode side effects — OS fullscreen + Note Editor teardown ──
-  useEffect(() => {
-    window.electronAPI.setFullScreen(presentationMode)
-    if (presentationMode) {
-      setHeaderVisible(false)
-      useStore.getState().setNoteEditorActive(false)
-    }
-  }, [presentationMode])
-
   // ── Unsolo edit track when Note Editor exits ─────────────────────────────
   useEffect(() => {
     let prev = useStore.getState().noteEditorActive
@@ -409,15 +393,15 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
     })
   }, [])
 
-  // ── Enter Presentation Mode with NES dirty-check guard ───────────────────
+  // ── Enter fullscreen with NES dirty-check guard ───────────────────
   // If Note Editor has unsaved changes, prompts Save/Discard/Cancel before
   // entering. Mirrors the pattern in SettingsPanel.handleLoadFile.
-  const enterPresentationMode = useCallback(async () => {
+  const enterFullscreen = useCallback(async () => {
     const { noteEditorActive } = useStore.getState()
     if (noteEditorActive && NES.dirty) {
       const choice = await confirmDialog({
         title: t`Unsaved Changes`,
-        message: t`Save note editor changes before entering Presentation Mode?`,
+        message: t`Save note editor changes before entering fullscreen?`,
         detail: t`Your edits will be preserved in the file.`,
         buttons: [t`Save`, t`Discard`, t`Cancel`],
       })
@@ -428,7 +412,8 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
       }
       NES.dirty = false
     }
-    useStore.getState().setPresentationMode(true)
+    if (noteEditorActive) useStore.getState().setNoteEditorActive(false)
+    setFullscreen(true)
   }, [])
 
   useEffect(() => {
@@ -465,14 +450,20 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
         visit(destination)
         return
       }
+      if (e.key === 'F11') {
+        e.preventDefault()
+        if (e.repeat) return
+        if (useFullscreen.getState().active) setFullscreen(false)
+        else void enterFullscreen()
+        return
+      }
+      if (e.key === 'Escape' && useFullscreen.getState().active && !useStore.getState().settingsWindowOpen) {
+        e.preventDefault()
+        setFullscreen(false)
+        return
+      }
       if(useTraining.getState().open)return
       switch (e.key) {
-        case 'F11':
-          if (isAndroidApp) break
-          e.preventDefault()
-          if (useStore.getState().presentationMode) useStore.getState().setPresentationMode(false)
-          else enterPresentationMode()
-          break
         case ' ':
           if (e.target instanceof Element && e.target.closest('button, a[href], [role=button], [role=slider]')) return
           e.preventDefault()
@@ -510,7 +501,6 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
           if (useStore.getState().settingsWindowOpen) break
           if (isCountingIn()) { cancelCountIn(); break }
           if (useStore.getState().tapSession) { cancelTap(); break }
-          if (useStore.getState().presentationMode) { useStore.getState().setPresentationMode(false); break }
           // Chord Explorer, Scale Explorer, and the Locked Chord modal all have
           // their own Escape handler (closes the panel without stopping
           // playback) — none of them call stopPropagation, and this listener
@@ -521,7 +511,7 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
           break
         case 'o':
         case 'O':
-          if (e.ctrlKey) { e.preventDefault(); openFile() }
+          if (e.ctrlKey) { e.preventDefault(); visit('learn') }
           break
         case 'm':
         case 'M':
@@ -535,7 +525,7 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [openFile, enterPresentationMode])
+  }, [enterFullscreen])
 
   // ── Global: a slider lets go of focus when the mouse does ───────────────
   // Otherwise it keeps the keyboard after a drag, and lights up its amber ring
@@ -590,54 +580,17 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
   }, [])
 
   return (
-    <div data-idle-player={idle || undefined} className={(appTheme === 'warm' ? 'theme-warm ' : '') + (isAndroidApp ? 'android-app' : '')} style={{ width: '100vw', height: '100vh', background: appTheme === 'warm' ? 'var(--bg-warm)' : 'var(--bg-modal-header)', overflow: 'hidden', display: 'flex', flexDirection: 'column', fontFamily: 'var(--font-ui)' }}>
+    <div data-fullscreen-player={immersive ? (overlay ? 'overlay' : 'pinned') : undefined} data-idle-player={idle || undefined} className={(appTheme === 'warm' ? 'theme-warm ' : '') + (isAndroidApp ? 'android-app' : '')} style={{ width: '100vw', height: '100vh', background: appTheme === 'warm' ? 'var(--bg-warm)' : 'var(--bg-modal-header)', overflow: 'hidden', display: 'flex', flexDirection: 'column', fontFamily: 'var(--font-ui)' }}>
 
-      {/* ── Presentation Mode: TopBar slides in from top on hover ─────────────
-          In normal mode TopBar is in-flow; in PM it becomes a fixed overlay. ── */}
-
+      <AppHints />
       {shortcutHelp && <ShortcutHelp close={() => setShortcutHelp(false)} />}
       {mobile && <mobile.Lifecycle />}
-      {!presentationMode && !minimal && !noteEditorActive && (
-        <PlayerNavigation body={playerBody} captionInset={mobile ? 0 : captionInset} />
+      {!immersive && !noteEditorActive && (
+        <PlayerNavigation body={playerBody} captionInset={mobile || fullscreen ? 0 : captionInset} />
       )}
-      {practicing && <><PracticePickSong mobile={!!mobile || compactBar} /><ListenPanel /><SessionPanel /><PracticeTrialCard /></>}
+      {practicing && <><PracticePickSong mobile /><ListenPanel /><SessionPanel /><PracticeTrialCard /></>}
       <FirstLessonNotice />
-      {mobile ? <mobile.Transport chordSlotRef={setChordSlot} /> : compactBar ? <PianoBar chordSlotRef={setChordSlot} /> : presentationMode && !practicing ? (
-        <>
-          {/* Hover zone — 8px strip at top edge that reveals the header ────── */}
-          <div
-            style={{
-              position: 'fixed', top: 0, left: 0, right: 0, height: 8,
-              zIndex: 10001,
-              pointerEvents: headerVisible ? 'none' : 'auto',
-            }}
-            onMouseEnter={() => {
-              if (hideHeaderTimerRef.current) clearTimeout(hideHeaderTimerRef.current)
-              setHeaderVisible(true)
-            }}
-          />
-          {/* Sliding TopBar wrapper — translates up when hidden ────────────── */}
-          <div
-            style={{
-              position: 'fixed', top: 0, left: 0, right: 0, zIndex: 10000,
-              transform: headerVisible ? 'translateY(0)' : 'translateY(-100%)',
-              transition: 'transform 0.25s ease',
-            }}
-            onMouseEnter={() => {
-              if (hideHeaderTimerRef.current) clearTimeout(hideHeaderTimerRef.current)
-            }}
-            onMouseLeave={() => {
-              if (hideHeaderTimerRef.current) clearTimeout(hideHeaderTimerRef.current)
-              hideHeaderTimerRef.current = setTimeout(() => setHeaderVisible(false), 400)
-            }}
-          >
-            <AdvancedToolbar />
-          </div>
-        </>
-      ) : (
-        <AdvancedToolbar onCompact={advanced && !presentationMode && !noteEditorActive && !trainingOpen
-          ? () => usePianoLayout.setState({ advanced: false }) : undefined} />
-      )}
+      {mobile ? <mobile.Transport /> : <PianoBar />}
 
       <RoutineTimer/>
       {/* ── Drop zone — spans the full area below TopBar including both drawers ── */}
@@ -650,9 +603,9 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
       >
-        {!presentationMode && !minimal && (mobile ? <mobile.Library /> : <SettingsPanel />)}
-        <PianoWorkspace mobile={mobile} compactBar={compactBar} chordSlot={chordSlot} keyboardMode={keyboardMode} keyboardHost={keyboardHost} />
-        {!minimal && !presentationMode && (mobile ? !practicing && <mobile.Tracks /> : <TrackPanel />)}
+        {!immersive && (mobile ? <mobile.Library /> : <SettingsPanel />)}
+        <PianoWorkspace mobile={mobile} keyboardMode={keyboardMode} keyboardHost={keyboardHost} />
+        {!immersive && (mobile ? <mobile.Tracks /> : <TrackPanel />)}
 
         {/* ── Drag-over highlight overlay — pointer-events none so it doesn't ─
             block any child interaction; visible only while dragging ── */}
