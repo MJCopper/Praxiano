@@ -25,7 +25,7 @@ export function midiLibrary(db: DatabaseSync) {
   const key = (p: string) => songPathKey(resolve(p))
   function info(path: string) {
     const q = fileInfo(key(path))
-    return sql(q.sql).get(...q.args) as { path: string; digest: string; size: number; mtime: number; fingerprint: string } | undefined
+    return sql(q.sql).get(...q.args) as { removed?: number; path: string; digest: string; size: number; mtime: number; fingerprint: string } | undefined
   }
   function read(path: string) {
     const row = sql('SELECT content FROM midi_blobs JOIN midi_files USING(digest) WHERE path_key=?').get(key(path))
@@ -71,6 +71,7 @@ export function midiLibrary(db: DatabaseSync) {
     const digest = createHash('sha256').update(bytes).digest('hex')
     const ext = extname(path), stem = path.slice(0, -ext.length)
     let prev = info(path)
+    if (prev?.removed) throw Error("Restore this song from the Recycle Bin first.")
     for (let n = 2; !replace && (prev || folderExists(path)); n++) {
       if (prev?.digest === digest) return prev.path
       path = stem + ' (' + n + ')' + ext
@@ -207,7 +208,7 @@ export function midiLibrary(db: DatabaseSync) {
     initialize, root, inside, info, read, files, folder, folderExists, directories, move, exportFolder, importFolder,
     names(dir: string) {
       const prefix = key(dir).replace(/\/$/, '') + '/'
-      return sql('SELECT path FROM midi_files WHERE path_key>=? AND path_key<?')
+      return sql('SELECT path FROM midi_files WHERE path_key NOT IN (SELECT path_key FROM midi_bin) AND path_key>=? AND path_key<?')
         .all(prefix, prefix.slice(0, -1) + '0').map(row => String(row.path))
         .filter(path => key(dirname(path)) === key(dir)).map(path => basename(path))
     },

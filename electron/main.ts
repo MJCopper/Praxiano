@@ -596,6 +596,17 @@ ipcMain.handle('sync:local',async (_e,action:string,input:any)=>{
     const secret=await practice().sync('meta',{key:'secret'})
     return secret?safeStorage.decryptString(Buffer.from(secret,'base64')):null
   }
+  if(action==='restoreFile'){
+    const path=join(lib.root(),input.path)
+    if(!lib.inside(path)||lib.info(path))throw Error('Invalid restore location')
+    return lib.replaceSong(path,Buffer.from(input.bytes,'base64'),undefined,input.lesson)
+  }
+  if(action==='archive'){
+    const result=await saveDialog({defaultPath:join(app.getPath('documents'), 'Praxiano-'+Date.now()+'.zip'),filters:[{name:'ZIP',extensions:['zip']}]})
+    if(result.canceled||!result.filePath)return null
+    await writeFile(result.filePath,Buffer.from(input))
+    return result.filePath
+  }
   if(action==='read')return lib.read(input.path).toString('base64')
   if(action==='import'||action==='rename'){
     const path=join(lib.root(),action==='import'?input.path:input.to)

@@ -3,6 +3,8 @@ import { statement, type SqlStatement, type SqlRow } from './historySql'
 // File paths are logical library names. Only the content table holds bytes.
 // Keep entries independent of the practice index so resetting progress is safe.
 export const midiLibrarySchema = [
+  "CREATE TABLE IF NOT EXISTS midi_bin_folders (path_key TEXT PRIMARY KEY, path TEXT NOT NULL, removed INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS midi_bin (path_key TEXT PRIMARY KEY, removed INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS midi_lessons (song_id INTEGER PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE, data TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS midi_revisions (song_id INTEGER REFERENCES songs(id) ON DELETE CASCADE, digest TEXT, retired INTEGER, checkpoint TEXT, metadata TEXT, PRIMARY KEY(song_id,digest))",
   'CREATE TABLE IF NOT EXISTS midi_blobs (digest TEXT PRIMARY KEY, content BLOB NOT NULL CHECK(typeof(content) = \'blob\'))',
@@ -16,8 +18,8 @@ export const midiLibrarySchema = [
 ].map(sql => statement(sql))
 
 export const insertBlob = 'INSERT OR IGNORE INTO midi_blobs(digest, content) VALUES (?, ?)'
-export const fileInfo = (key: string) => statement('SELECT path,digest,size,mtime,fingerprint FROM midi_files WHERE path_key=?', key)
-export const listMidi = () => statement('SELECT path FROM midi_files ORDER BY path_key')
+export const fileInfo = (key: string) => statement('SELECT path,digest,size,mtime,fingerprint,removed FROM midi_files LEFT JOIN midi_bin USING(path_key) WHERE path_key=?', key)
+export const listMidi = () => statement('SELECT path FROM midi_files WHERE path_key NOT IN (SELECT path_key FROM midi_bin) ORDER BY path_key')
 export const putFile = (key: string, path: string, digest: string, size: number, mtime: number, fingerprint: string) =>
   statement('INSERT OR REPLACE INTO midi_files(path_key,path,digest,size,mtime,fingerprint) VALUES (?,?,?,?,?,?)',
     key, path, digest, size, mtime, fingerprint)

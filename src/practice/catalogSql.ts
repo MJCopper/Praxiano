@@ -3,6 +3,7 @@ import { describe, progress, type Entry, type Rules, type Item, defaults } from 
 import type { TakeRecord } from './take'
 
 export const catalogSchema = [
+  "CREATE TABLE IF NOT EXISTS midi_lessons (song_id INTEGER PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE, data TEXT NOT NULL)",
   'CREATE TABLE IF NOT EXISTS curriculum_pieces (group_key TEXT PRIMARY KEY, category TEXT NOT NULL, title TEXT NOT NULL)',
   'CREATE INDEX IF NOT EXISTS curriculum_category ON curriculum_pieces(category,title)',
   'CREATE TABLE IF NOT EXISTS curriculum_versions (song_id INTEGER PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE, group_key TEXT NOT NULL REFERENCES curriculum_pieces(group_key), grade INTEGER NOT NULL, stamp TEXT NOT NULL, revision TEXT, since INTEGER NOT NULL, data TEXT NOT NULL)',
@@ -87,7 +88,7 @@ export async function catalogue(
   const marks = keys.map(() => '?').join(',')
   const entries = await query(
     statement(
-      `SELECT s.id,s.path,v.stamp,v.since,v.data FROM songs s JOIN curriculum_versions v ON s.id=v.song_id WHERE s.path_key IN (${marks})`,
+      `SELECT s.id,s.path,v.stamp,v.since,v.data,l.data AS metadata FROM songs s JOIN curriculum_versions v ON s.id=v.song_id LEFT JOIN midi_lessons l ON s.id=l.song_id WHERE s.path_key IN (${marks})`,
       ...keys,
     ),
   )
@@ -109,6 +110,7 @@ export async function catalogue(
   return entries.map((row) => {
     const p = describe({
       ...JSON.parse(String(row.data)),
+      ...(row.metadata ? {metadata: JSON.parse(String(row.metadata))}: {}),
       path: row.path,
       stamp: row.stamp,
       since: row.since,

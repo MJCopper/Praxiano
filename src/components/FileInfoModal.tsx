@@ -254,7 +254,7 @@ export default function FileInfoModal({ filePath, fileName, onClose, onRenamed, 
     if (!dirty || saving) return
     const newName = buildRenamedFileName(currentName, artistDraft, songDraft)
     if (!newName) { setError(t`Song is required`); return }
-    if (newName === currentName) return
+    if (newName === currentName || !window.confirm(t`Rename ${currentName} to ${newName}?`)) return
     setSaving(true)
     try {
       const result = await window.electronAPI.renameLibraryFile(currentPath, newName)

@@ -40,6 +40,7 @@ export function mobileMidiLibrary(query: Query, batch: Batch) {
     const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('')
     const ext = extname(path), stem = path.slice(0, -ext.length)
     const previous = update?.previous
+    if ((await info(previous?.from ?? path))?.removed) throw Error("Restore this song from the Recycle Bin first.")
     const commands: Command[] = []
     if (update) {
       if ((update.digest && digest !== update.digest) || (update.lesson && digest !== update.lesson.digest))

@@ -26,6 +26,7 @@ export type Override = {
   source?: string
 }
 export type Entry = {
+  metadata?: import("./songImport").Lesson
   path: string
   stamp: string
   analysis?: Analysis
@@ -62,9 +63,10 @@ export const defaults: Rules = {
 export function describe(row: Entry): Piece {
   const parts = row.path.split(/[\\/]/),
     name = parts.pop()!.replace(/\.midi?$/i, '')
-  const category = parts.at(-1) || 'MIDI'
+  const custom = row.metadata?.custom ? row.metadata : undefined
+  const category = custom?.category || parts.at(-1) || 'MIDI'
   const suffix = / - (Simple|Easy|Medium|Hard|Lesson)$/i.exec(name)
-  const title = suffix ? name.slice(0, suffix.index) : name
+  const title = custom?.title ? [custom.artist,custom.title].filter(Boolean).join(' - ') : suffix ? name.slice(0, suffix.index) : name
   const group = row.edit?.group || JSON.stringify([parts, title])
   const a = row.analysis
   const estimate = a
@@ -75,7 +77,7 @@ export function describe(row: Entry): Piece {
           Number(a.span >= 10 || a.density > 6 || a.leaps > 0.4),
       )
     : 1
-  const grade = grades.findIndex((g) => g.toLowerCase() === suffix?.[1].toLowerCase())
+  const grade = grades.findIndex((g) => g.toLowerCase() === (custom?.difficulty || suffix?.[1])?.toLowerCase())
   return {
     ...row,
     category,

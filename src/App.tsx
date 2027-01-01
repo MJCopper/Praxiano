@@ -98,6 +98,12 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
   useEffect(installLessonCheckpoints, [])
   useEffect(installSync, [])
   useEffect(() => {
+    const expire = () => void libraryRestored.then(() => window.electronAPI.syncLocal('manage',{op:'expire'})).catch(console.error)
+    expire()
+    const timer = setInterval(expire,86400000)
+    return () => clearInterval(timer)
+  }, [])
+  useEffect(() => {
     const saved = (event: Event) => void useStore.getState().notifyLibrarySaved((event as CustomEvent<string>).detail)
     window.addEventListener('praxiano-midi-saved', saved)
     return () => window.removeEventListener('praxiano-midi-saved', saved)

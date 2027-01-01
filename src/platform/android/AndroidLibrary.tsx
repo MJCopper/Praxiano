@@ -1,3 +1,4 @@
+import LibraryManager from '../../components/LibraryManager'
 import { invalidateSyncedHistory } from '../../practice/history'
 import { summaryText, type Policy, type Summary } from '../../practice/songImport'
 import { useLessonFilter } from '../../components/Practice/LessonFilter'
@@ -10,7 +11,7 @@ import type { LibraryFile } from '../../types'
 import { t } from '../../utils/i18n'
 import { openSongByPath } from '../../utils/queueControl'
 import { usePlayback } from '../../hooks/usePlayback'
-import { deleteAndroidSong, importAndroidLibrary, updateAndroidLastSong } from './bridge'
+import { importAndroidLibrary, updateAndroidLastSong } from './bridge'
 import { basename, dirname } from './path'
 
 const sortNames = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
@@ -202,6 +203,7 @@ function AndroidLibrary() {
       event.preventDefault()
       run(async () => {
         let newPath = file.path
+        if(!window.confirm("Save changes to "+file.name+"?"))return
         const relink = (oldPath: string, nextPath: string) => {
           const state = useStore.getState()
           state.remapLibraryPaths([{ oldPath, newPath: nextPath }])
@@ -262,9 +264,10 @@ function AndroidLibrary() {
         setEditing(file.path)
       }}><Pencil size={17} /></button>
       <button type="button" aria-label={t`Delete ${file.name}`} disabled={busy} onClick={() => {
-        if (!window.confirm(t`Delete "${file.name}" from your library?`)) return
+        if (!window.confirm(t`Move "${file.name}" to the Recycle Bin on all synced devices?`)) return
         run(async () => {
-          await deleteAndroidSong(file.path)
+          const row = (await window.electronAPI.syncLocal('inventory')).find((s:any)=>s.absolute===file.path)
+          await window.electronAPI.syncLocal('manage',{op:'trash',items:[{path:file.path,digest:row.digest}]})
           const state = useStore.getState()
           state.queueRemove(file.path)
           if ((state.midi as { _filePath?: string } | null)?._filePath === file.path) {
@@ -300,6 +303,7 @@ function AndroidLibrary() {
         <button aria-label={t`Close library`} onClick={close}><X size={20} /></button>
       </div>
       <div className="android-library-header android-library-actions">
+        <LibraryManager refresh={refresh}/>
         <button disabled={busy} onClick={() => importSongs(false)}><FolderOpen size={18} />{t`Import files`}</button>
         <button disabled={busy} onClick={() => importSongs(true)}><Folder size={18} />{t`Import folder`}</button>
       </div>

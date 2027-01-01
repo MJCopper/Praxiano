@@ -1,3 +1,4 @@
+import { manageLibrary } from '../practice/libraryManager'
 import type { Lesson } from '../practice/songImport'
 import {
   statement,
@@ -23,6 +24,9 @@ export interface LocalSong {
   saved?: number
   grade?: number
   lesson?: Lesson
+  resetAt?: string
+  removed?: number
+  takes?: number
 }
 export interface Change {
   kind: string
@@ -42,9 +46,11 @@ export const syncSchema = [
 ].map((sql) => statement(sql))
 
 // The renderer can request these operations, never supply SQL.
-export function localSync(query: Query, batch: Batch): SyncCall {
+export function localSync(query: Query, batch: Batch, root = () => '/Library', exact = false): SyncCall {
   return async (action, p = {}) => {
     switch (action) {
+      case 'manage': return manageLibrary(query,batch,root(),exact,p)
+      case 'clearReset': return batch([statement('DELETE FROM sync_meta WHERE key=? AND data=?','reset:'+p.local,p.at)])
       case 'unpin':
         return batch([
           statement("INSERT OR REPLACE INTO sync_meta SELECT 'unpinned:'||id,'1' FROM songs WHERE path=?", p.path),
@@ -67,8 +73,8 @@ export function localSync(query: Query, batch: Batch): SyncCall {
         ])
       case 'details': {
         const stats = (await query(statement(`SELECT
-          (SELECT coalesce(sum(size),0) FROM midi_files WHERE lower(path) GLOB '*.mid'
-            OR lower(path) GLOB '*.midi' OR lower(path) GLOB '*.kar') AS bytes,
+          (SELECT coalesce(sum(size),0) FROM midi_files WHERE path_key NOT IN (SELECT path_key FROM midi_bin) AND (lower(path) GLOB '*.mid'
+            OR lower(path) GLOB '*.midi' OR lower(path) GLOB '*.kar')) AS bytes,
           (SELECT count(DISTINCT song_id) FROM takes) AS practised`)))[0]
         // SQLite extensions vary across mobile OS versions. An unavailable
         // optional statistic must not hide the other counts.
@@ -85,18 +91,19 @@ export function localSync(query: Query, batch: Batch): SyncCall {
       }
       case 'counts':
         return (await query(statement(`SELECT
-          (SELECT count(*) FROM midi_files WHERE lower(path) GLOB '*.mid'
-            OR lower(path) GLOB '*.midi' OR lower(path) GLOB '*.kar') AS song,
+          (SELECT count(*) FROM midi_files WHERE path_key NOT IN (SELECT path_key FROM midi_bin) AND (lower(path) GLOB '*.mid'
+            OR lower(path) GLOB '*.midi' OR lower(path) GLOB '*.kar')) AS song,
           (SELECT count(*) FROM takes) AS take,
           (SELECT count(*) FROM lesson_checkpoints) AS checkpoint,
           (SELECT count(*) FROM training_attempts) AS attempt`)))[0]
       case 'inventory':
         return (
           await query(
-            statement(`SELECT f.path,f.digest,f.size,f.fingerprint,s.id AS local,m.data AS metadata,
+            statement(`SELECT f.path,f.digest,f.size,f.fingerprint,s.id AS local,m.data AS metadata,b.removed,r.data AS resetAt,
+        (SELECT count(*) FROM takes WHERE song_id=s.id) AS takes,
         s.history IS NOT NULL AS history,v.data AS curriculum,c.data AS progress,c.saved_at AS saved
         FROM midi_files f JOIN songs s USING(path_key) LEFT JOIN lesson_checkpoints c ON s.id=c.song_id
-        LEFT JOIN midi_lessons m ON s.id=m.song_id LEFT JOIN curriculum_versions v ON s.id=v.song_id`),
+        LEFT JOIN sync_meta r ON r.key='reset:'||s.id LEFT JOIN midi_bin b USING(path_key) LEFT JOIN midi_lessons m ON s.id=m.song_id LEFT JOIN curriculum_versions v ON s.id=v.song_id`),
           )
         ).map(({ curriculum, metadata, ...row }) => ({
           lesson: metadata ? JSON.parse(String(metadata)) : undefined,
@@ -142,7 +149,7 @@ export function localSync(query: Query, batch: Batch): SyncCall {
         const commands: SqlStatement[] = []
         if (action === 'history' || p.sessions?.length) {
           // Replays stay local. Only read them for a merge that rewrites history.
-          const rows = await query(readSongHistory(p.path, key, action === 'apply'))
+          const rows = await query(readSongHistory(p.path, key, action === 'apply' || p.backup === true))
           const h = (unpackHistory(rows) ?? { v: 1, sessions: [] }) as SongHistory
           if (action === 'history') return h
           const sessions = new Map(h.sessions.map((s) => [s.id, s]))

@@ -69,11 +69,11 @@ export function androidPracticeDatabase(legacy: () => { path: string; data: unkn
   }
 
   const library = mobileMidiLibrary(query, batch)
-  const sync=localSync(query,batch)
+  const sync=localSync(query,batch,()=>'/Library',true)
   return {
     initialize,
     sync: (action:string,input:unknown)=>mutate(async()=>{
-      if(action==='apply') recentHistory=undefined
+      if(action==='apply'||action==='manage') recentHistory=undefined
       return sync(action,input)
     }),
     legacySongsImported: async () => (await query(statement("SELECT name FROM migrations WHERE name='ios-midi-v1'"))).length > 0,

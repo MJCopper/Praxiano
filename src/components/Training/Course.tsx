@@ -1,3 +1,4 @@
+import LibraryManager from '../LibraryManager'
 import { PianoEngine } from '../../piano/PianoEngine'
 import {
   ChevronLeft,
@@ -565,13 +566,10 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
               <RefreshCw size={17} />
             </Action>
           )}
-          <Action
-            aria-label={t`Manage library`}
-            data-hint={t`Manage library`}
-            onClick={() => useStore.getState().openSettingsWindow('midi-files-library')}
-          >
-            <Settings size={17} />
-          </Action>
+          <LibraryManager refresh={async()=>{
+            const state=useStore.getState()
+            if (state.libraryFolder) state.setLibraryFiles(await window.electronAPI.scanMidiFolder(state.libraryFolder))
+          }}/>
         </div>
       )}
       {page === 'practice' && !selected && ready && !busy && (

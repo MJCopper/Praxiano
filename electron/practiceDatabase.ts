@@ -114,7 +114,7 @@ export function practiceDatabase(dir: string, options: DatabaseOptions = {}) {
   }
   return {
     library,
-    sync:localSync(rows,batch),
+    sync:localSync(rows,batch,library.root),
     index(songs: readonly { path: string; name: string }[]) {
       batch(indexSongs(songs))
     },

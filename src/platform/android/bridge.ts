@@ -214,6 +214,16 @@ export async function installAndroidBridge() {
       if(action==='wifi')return ios?(navigator as any).connection?.type==='wifi':(await vault.wifi()).connected
       if(action==='credential') return (await vault.credential({value:input})).value
       if(action==='disconnect')await vault.credential({clear:true})
+      if(action==='restoreFile'){
+        const path=library+'/'+input.path
+        fileOptions(path)
+        return practice.importSong(path,input.bytes,undefined,{lesson:input.lesson})
+      }
+      if(action==='archive'){
+        const path='Praxiano-'+Date.now()+'.zip'
+        const result=await Filesystem.writeFile({path,directory:Directory.Documents,data:bytesToBase64(input)})
+        return result.uri
+      }
       if(action==='read')return practice.readSong(input.path)
       if(action==='import'||action==='rename'){
         const path=library+'/'+(action==='import'?input.path:input.to)

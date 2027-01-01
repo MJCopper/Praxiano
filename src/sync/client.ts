@@ -211,7 +211,8 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     writes.clear()
   }
   let inventory: LocalSong[] = await local('inventory')
-  const songs = inventory.filter((s) => selected(s.path))
+  const selectedSongs = inventory.filter(s => selected(s.path))
+  const songs = selectedSongs.filter(s => !s.removed)
   const remoteSongs: Change[] = []
   const byPath = new Map<string, Change>()
   for (const row of remote.values()) {
@@ -274,7 +275,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
       for (const r of remote.values()) {
         if (r.deleted || !['take','marks','checkpoint'].includes(r.kind)) continue
         const song = remote.get('song:' + r.data.song)
-        if (!song || song.deleted) record(report, 'integrity', r.kind + ' · missing song ' + r.data.song)
+        if (!song) record(report, 'integrity', r.kind + ' · missing song ' + r.data.song)
       }
     }
   }
@@ -308,12 +309,13 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     data: any,
     label: string,
     done?: (v: number) => void,
+    flags?: { deleted?: boolean; restore?: boolean },
   ) {
     if (preview) {
       record(report, 'send', label + ' · ' + kind)
       return
     }
-    const operation = { kind, id, base, data }
+    const operation = { kind, id, base, data, ...flags }
     const text = JSON.stringify(operation)
     const length = utf8.encode(text).length + 100
     if (length > 950000) {
@@ -337,15 +339,45 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
       for (const digest of hashes) if (!missing.includes(digest)) available.add(digest)
     }
   }
-  for (const song of songs) {
+  const binChanges: {trash: LocalSong[]; restore: LocalSong[]} = {trash:[],restore:[]}
+  for (const song of selectedSongs) {
     signal?.throwIfAborted()
     const key = 'song:' + song.local
     const prior = bases.get(key)
     const other = prior ? remote.get('song:' + prior.id) : byPath.get(song.path.toLowerCase())
     const data = { path: song.path, digest: song.digest, ...(song.lesson ? { lesson: song.lesson } : {}) }
-    if (other?.deleted) {
-      conflict(song.path + ' · deleted on server')
-      continue
+    if (song.removed || other?.deleted || prior?.deleted) {
+      if (!prior?.version) {
+        if (!song.removed) conflict(song.path + ' · no shared revision')
+        continue
+      }
+      if (!other) { conflict(song.path + ' · missing server record'); continue }
+      if (!!song.removed === !!other.deleted) {
+        if (song.removed) {
+          base(key, { ...prior, deleted:true, version:other.version })
+          continue
+        }
+      } else {
+        if (skipMidi) { record(report, deferred!, song.path); continue }
+        if (h.busy(song.absolute)) { conflict(song.path + ' · close this song first'); continue }
+        const label = song.path + (!song.removed
+          ? (prior.deleted ? ' · restore everywhere' : ' · move to Recycle Bin')
+          : (prior.deleted ? ' · restore here' : ' · delete everywhere'))
+        if (other.version === prior.version && !!prior.deleted === !!other.deleted) {
+          if (song.digest !== prior.digest || song.path !== prior.path) {
+            conflict(song.path + ' · restore and sync changes first')
+            continue
+          }
+          await push('song',prior.id,prior.version,data,label,
+            version=>base(key,{id:prior.id,version,...data,deleted:!!song.removed}),
+            song.removed ? {deleted:true} : {restore:true})
+        } else if (!!song.removed === !!prior.deleted && song.digest === other.data.digest &&
+                   song.path === other.data.path && !!other.deleted !== !!prior.deleted) {
+          if (preview) record(report,'receive',label)
+          else binChanges[other.deleted ? 'trash':'restore'].push(song)
+        } else conflict(song.path + ' · deletion conflicts with a newer revision')
+        continue
+      }
     }
     // An acknowledged, unchanged local copy can follow a new server revision.
     // Recheck the digest in the write transaction after fetching the blob.
@@ -372,8 +404,17 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     }
     if (other && other.data.path === song.path && other.data.digest === song.digest &&
         (same(data, other.data) || other.data.lesson && (!prior || prior.version !== other.version))) {
-      if (!preview && other.data.lesson && !same(song.lesson, other.data.lesson))
-        await local('lesson', { path: song.absolute, digest: song.digest, lesson: other.data.lesson })
+      if (other.data.lesson && !same(song.lesson, other.data.lesson)) {
+        if (prior && song.lesson?.custom && !same(prior.lesson,song.lesson)) {
+          conflict(song.path+' · metadata changed on both devices')
+          continue
+        }
+        if (preview) record(report,'receive',song.path+' · metadata')
+        else {
+          await local('lesson', { path: song.absolute, digest: song.digest, lesson: other.data.lesson })
+          h.libraryChanged?.()
+        }
+      }
       linked.set(other.id, song)
       base(key, { id: other.id, version: other.version, ...other.data })
       continue
@@ -449,7 +490,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     if (preview) {
       if (song.size > info.maxMidi) conflict(song.path + ' · MIDI too large')
       else {
-        record(report, other?.data.digest === song.digest ? 'rename' : 'upload', song.path)
+        record(report, other?.data.digest === song.digest ? other.data.path===song.path ? 'send' : 'rename' : 'upload', song.path)
         linked.set(id, song)
       }
       continue
@@ -481,6 +522,20 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
       base(key, { id, version: v, ...data })
       linked.set(id, song)
     })
+  }
+  for (const op of ['trash','restore'] as const) {
+    const changes = binChanges[op]
+    if (!changes.length) continue
+    if (changes.some(s=>h.busy(s.absolute))) throw Error('Close the song before syncing.')
+    await local('manage',{op,items:changes.map(s=>({path:s.absolute,digest:s.digest}))})
+    for (const song of changes) {
+      const key = 'song:'+song.local, prior = bases.get(key)
+      const row = remote.get('song:'+prior.id)!
+      base(key,{...prior,version:row.version,deleted:op==='trash'})
+      h.invalidate(song.absolute)
+    }
+    h.libraryChanged?.()
+    applied+=changes.length
   }
   await flush()
   await send()
@@ -586,9 +641,30 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     const existing = new Set<string>()
     const priorDigests = new Set((takes.get(id) ?? []).map(r => r.data.digest).filter(d => d !== s.digest))
     const reset = remote.get('reset:' + id)
-    if (reset) {
-      conflict(s.path + ' · history reset requires review')
-      continue
+    let epoch = reset?.version ?? 0
+    const resetKey = 'reset:'+id
+    if (s.resetAt) {
+      if (reset?.data.at !== s.resetAt) {
+        await push('reset',id,epoch,{...ref,confirm:true,at:s.resetAt},s.path+' · reset practice history',
+          version=>base(resetKey,{version}))
+        if (!preview) await send()
+        if (bases.get(resetKey)?.version !== epoch+1) continue
+      }
+      if (!preview) await local('clearReset',{local:s.local,at:s.resetAt})
+      if (reset?.data.at !== s.resetAt) epoch++
+      else base(resetKey,{version:epoch})
+    }
+    if (reset && bases.get(resetKey)?.version !== epoch) {
+      if (preview) { record(report,'receive',s.path+' · reset practice history'); continue }
+      if (h.busy(s.absolute)) { conflict(s.path+' · close before resetting progress'); continue }
+      if (s.history || s.progress) {
+        await local('manage',{op:'receiveReset',items:[{path:s.absolute,digest:s.digest}]})
+        s.history=0
+        s.progress=undefined
+        h.invalidate(s.absolute)
+      }
+      base(resetKey,{version:epoch})
+      await flush()
     }
     if (s.history) {
       const history: SongHistory = await local('history', { path: s.absolute, digest: s.digest })
@@ -597,7 +673,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
           signal?.throwIfAborted()
           if (t.trial) continue
           const { played, syncId, revisionDigest, ...take } = t
-          const data = { ...ref, session: session.id, notes: session.notes, take }
+          const data = { ...ref, ...(epoch ? {epoch} : {}), session: session.id, notes: session.notes, take }
           let key =
             syncId && (!remote.has('take:' + syncId) || remote.get('take:' + syncId)?.data.song === id)
               ? syncId
@@ -616,7 +692,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
         }
     }
     for (const r of takes.get(id) ?? []) {
-      if (existing.has(r.id)) continue
+      if ((r.data.epoch ?? 0)!==epoch || existing.has(r.id)) continue
       if (preview) { record(report, 'receive', s.path + ' · take'); continue }
       const { session, notes, take } = r.data
       const group: SessionRecord = added.get(session) ?? { id: session, notes, takes: [] }
@@ -629,10 +705,17 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
       const key = kind + ':' + id,
         prev = bases.get(key),
         other = remote.get(key)
+      if (kind==='checkpoint' && other && (other.data.epoch ?? 0)!==epoch) {
+        if (s.progress) {
+          const updated={...ref,epoch,at:s.saved,progress:JSON.parse(s.progress)}
+          await push(kind,id,other.version,updated,s.path,()=>base(key,updated))
+        }
+        continue
+      }
       const current =
         kind === 'checkpoint'
           ? s.progress
-            ? { ...ref, at: s.saved, progress: JSON.parse(s.progress) }
+            ? { ...ref, ...(epoch ? {epoch} : {}), at: s.saved, progress: JSON.parse(s.progress) }
             : null
           : { ...ref, ...(await h.marks(s)) }
       if (kind === "marks" && current && !current.hands && prev?.hands !== undefined) current.hands = null

@@ -6,6 +6,7 @@ export type Summary = { added: number; changed: number; unchanged: number; renam
 export type ChooseImport = (summary: Summary) => Promise<Policy>
 export type Lesson = {
   id: string; category: string; artist: string; title: string; difficulty: string
+  custom?: boolean; notes?: string; arrangement?: string;
   simple: boolean; revision: number; digest: string; pairedId?: string
   engine?: string; validation?: string; updated?: string
 }
@@ -119,7 +120,9 @@ export function revision(file: Planned): Lesson | undefined {
   const data = lesson ?? describe(path, digest, old?.id ?? crypto.randomUUID())
   if (data.digest !== digest || !data.id || !Number.isSafeInteger(data.revision) || data.revision < 1)
     throw Error('Invalid lesson metadata')
-  return { ...data, revision: Math.max(data.revision, (old?.revision ?? 0) + Number(old?.digest !== digest)) }
+  const edits = old?.custom ? {custom:true, title:old.title, artist:old.artist, category:old.category,
+    notes:old.notes, arrangement:old.arrangement, difficulty:old.difficulty, simple:old.simple} : {}
+  return { ...data, ...edits, revision: Math.max(data.revision, (old?.revision ?? 0) + Number(old?.digest !== digest)) }
 }
 
 export const lessonWrite = (key: string, lesson: Lesson) => statement(

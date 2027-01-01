@@ -1,4 +1,7 @@
-import { invalidateSyncedHistory } from '../../practice/history'
+import LibraryManager, { LibraryAction, folderOps, songActions, type LibraryRequest } from '../LibraryManager'
+import { syncChanged } from '../../sync/changes'
+import type { LocalSong } from '../../sync/local'
+import { invalidateSyncedHistory, pendingHistoryWrites } from '../../practice/history'
 import { useLessonFilter } from '../Practice/LessonFilter'
 import LessonVersions from '../Practice/LessonVersions'
 import ResumeLesson from '../Practice/ResumeLesson'
@@ -371,6 +374,7 @@ const LibraryPanel = memo(function LibraryPanel({ hidden = false }: { hidden?: b
   const [fileInfoTarget, setFileInfoTarget] = useState<{ path: string; name: string } | null>(null)
   const [exportTarget, setExportTarget] = useState<{ path: string; name: string } | null>(null)
   const exportAudioEnabled = useStore((s) => s.exportAudioEnabled)
+  const [request, setRequest] = useState<LibraryRequest | null>(null)
   const [folderContextMenu, setFolderContextMenu] = useState<{ folder: string; x: number; y: number } | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const folderMenuRef = useRef<HTMLDivElement>(null)
@@ -508,8 +512,43 @@ const LibraryPanel = memo(function LibraryPanel({ hidden = false }: { hidden?: b
     } catch { /* keep stale list rather than clearing it on a transient scan error */ }
   }
 
+  const deleteSongs = async (paths: string[]) => {
+    setContextMenu(null)
+    try {
+      const inventory: LocalSong[] = await window.electronAPI.syncLocal('inventory')
+      const live = new Map(inventory.filter(row => !row.removed).map(row => [row.absolute, row]))
+      const items = paths.map(path => {
+        const row = live.get(path)
+        if (!row) throw Error(t`The library changed. Refresh and select the songs again.`)
+        return { path, digest: row.digest }
+      })
+      const choice = await confirmDialog({
+        title: paths.length === 1 ? t`Delete song?` : t`Delete ${paths.length} songs?`,
+        message: t`Move to the Recycle Bin? Changes to synced songs will also apply on your other devices.`,
+        detail: paths.slice(0, 3).map(path => live.get(path)!.path).join('\n') + (paths.length > 3 ? '\n…' : ''),
+        buttons: [t`Delete`, t`Cancel`], destructiveIndex: 0, startOnSafe: true,
+      })
+      if (choice !== 0) return
+      await pendingHistoryWrites()
+      const state = useStore.getState()
+      if (state.midi?._filePath && paths.includes(state.midi._filePath)) throw Error(t`Close the current song first.`)
+      await window.electronAPI.syncLocal('manage', { op: 'trash', items })
+      for (const path of paths) {
+        state.queueRemove(path)
+        invalidateSyncedHistory(path)
+      }
+      setSelectedPaths(new Set())
+      setSelectionAnchor(null)
+      syncChanged()
+      await refreshAfterFolderOp()
+    } catch (error) {
+      showDropError(error instanceof Error ? error.message : t`Could not delete songs.`)
+    }
+  }
+
   const handleCreateFolder = async (namePrefill?: string) => {
     if (!libraryFolder) return
+    if(!window.confirm("Create a new library folder?"))return
     const name = await window.electronAPI.createLibraryFolder(libraryFolder, namePrefill ?? t`New Folder`)
     await refreshAfterFolderOp()
     setFoldersSectionExpanded(true)
@@ -523,6 +562,7 @@ const LibraryPanel = memo(function LibraryPanel({ hidden = false }: { hidden?: b
     const draft = renameDraft.trim()
     setRenamingFolder(null)
     if (!libraryFolder || !folder || !draft || draft === folder) return
+    if(!window.confirm("Rename "+folder+" to "+draft+" and update all songs inside?"))return
     const result = await window.electronAPI.renameLibraryFolder(libraryFolder, folder, draft)
     if (!result.ok) return
     setOpenFolder(o => (o === folder ? result.name ?? draft : o))
@@ -545,28 +585,13 @@ const LibraryPanel = memo(function LibraryPanel({ hidden = false }: { hidden?: b
     await refreshAfterFolderOp(pairs)
   }
 
-  const handleDeleteFolder = async (folder: string) => {
-    if (!libraryFolder) return
-    const result = await window.electronAPI.deleteLibraryFolder(libraryFolder, folder)
-    if (!result.ok) return
-    // Drop any "undo would send this file back to <folder>" entries — that
-    // destination no longer exists, so the undo icon would otherwise keep
-    // showing on those (now-root) files for a move that can never succeed.
-    const purged = new Map(useStore.getState().lastFolderOf)
-    for (const [path, prevFolder] of purged) if (prevFolder === folder) purged.delete(path)
-    useStore.getState().setLastFolderOf(purged)
-    const purgedFolders = new Set(useStore.getState().foldersWithUndo)
-    purgedFolders.delete(folder)
-    useStore.getState().setFoldersWithUndo(purgedFolders)
-    await refreshAfterFolderOp()
-  }
-
   // ── Move a set of file paths into destFolder (null = library root) ────────
   const moveFilesToFolder = async (paths: string[], destFolder: string | null) => {
     if (!libraryFolder || paths.length === 0) return
     const movable = paths.filter(p => !isReadOnlyFolder(currentFolderOf(p)) && currentFolderOf(p) !== destFolder)
     if (movable.length === 0) return
     const prevFolders = new Map(movable.map(p => [p, currentFolderOf(p)]))
+    if(!window.confirm("Move "+movable.length+" songs to "+(destFolder||"Library")+"?"))return
     const pairs = await window.electronAPI.moveLibraryFiles(movable, libraryFolder, destFolder)
     // Read/write via getState() rather than the reactive `lastFolderOf` closure — this
     // function can run several times back-to-back within one handler (folder-level undo),
@@ -824,7 +849,7 @@ const LibraryPanel = memo(function LibraryPanel({ hidden = false }: { hidden?: b
   const openGroupPaths = useMemo(() => openGroup?.files.map(file => file.path) ?? [], [openGroup])
 
   const realFolders = useMemo(() => libraryFolderNames.filter(f => !isProtectedFolder(f)).sort((a, b) => a.localeCompare(b)), [libraryFolderNames])
-  const folderIsEmpty = (folder: string) => (folders.find(g => g.folder === folder)?.files.length ?? 0) === 0
+
 
   // ── The loaded file, pinned in its own bar above the list (see render below)
   // instead of relying on CSS sticky — sticky only holds an element in place
@@ -1118,6 +1143,7 @@ const LibraryPanel = memo(function LibraryPanel({ hidden = false }: { hidden?: b
             </div>
 
             <div className="library-transfer-actions">
+              <LibraryManager refresh={()=>refreshAfterFolderOp()} initial={Array.from(selectedPaths)}/>
               <button type="button" data-tour="library-folder" onClick={handlePickFolder} disabled={loading}>
                 <FolderOpen size={14} aria-hidden="true" />{t`Import folder`}
               </button>
@@ -1256,7 +1282,7 @@ const LibraryPanel = memo(function LibraryPanel({ hidden = false }: { hidden?: b
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         onScroll={e => { if (!hidden) _libraryScrollTop = e.currentTarget.scrollTop; setContextMenu(null) }}
-        onClick={() => setSelectedPaths(new Set())}
+        onClick={e => { if (!(e.target as Element).closest('[role="menu"]')) setSelectedPaths(new Set()) }}
       >
 
         {/* ── Drag-over highlight — amber border + tint, pointer-events none ─── */}
@@ -1284,12 +1310,18 @@ const LibraryPanel = memo(function LibraryPanel({ hidden = false }: { hidden?: b
           </div>
         )}
 
+        {request && <LibraryAction request={request} close={() => setRequest(null)} refresh={async () => {
+          setSelectedPaths(new Set())
+          setSelectionAnchor(null)
+          await refreshAfterFolderOp()
+        }} />}
         {/* ── Right-click context menu — position:fixed escapes panel overflow ── */}
         {contextMenu && (() => {
+          const targets = selectedPaths.has(contextMenu.path) ? [...selectedPaths] : [contextMenu.path]
           // Organize actions show unless EVERY selected file is read-only (Demo)
-          const canOrganize = !Array.from(selectedPaths.size > 0 ? selectedPaths : [contextMenu.path]).every(p => isReadOnlyFolder(currentFolderOf(p)))
+          const canOrganize = !targets.every(p => isReadOnlyFolder(currentFolderOf(p)))
           return (
-          <ContextMenu ref={menuRef} x={contextMenu.x} y={contextMenu.y} ariaLabel={t`File actions`}>
+          <ContextMenu ref={menuRef} x={contextMenu.x} y={contextMenu.y} className="library-actions" ariaLabel={t`File actions`}>
             <ContextMenuLabel>{t`Files`}</ContextMenuLabel>
             <ContextMenuItem
               onClick={() => {
@@ -1306,8 +1338,27 @@ const LibraryPanel = memo(function LibraryPanel({ hidden = false }: { hidden?: b
             >
               {t`Export a copy…`}
             </ContextMenuItem>
+            {!targets.some(path => isReadOnlyFolder(currentFolderOf(path))) && (
+              <ContextMenuItem danger onClick={() => void deleteSongs(targets)}>
+                {targets.length === 1 ? t`Delete…` : t`Delete ${targets.length} songs…`}
+              </ContextMenuItem>
+            )}
+            <ContextMenuDivider />
+            <ContextMenuLabel>{targets.length === 1 ? t`Manage song` : t`Manage ${targets.length} songs`}</ContextMenuLabel>
+            {songActions(targets.length).filter(op => op !== 'Delete everywhere').map(op => (
+              <ContextMenuItem key={op}
+                disabled={targets.some(path => isReadOnlyFolder(currentFolderOf(path))) && !['Copy', 'Song details', 'Export ZIP', 'Back up selection'].includes(op)}
+                danger={op === 'Reset progress' || op === 'Remove download'}
+                onClick={() => {
+                  setContextMenu(null)
+                  setRequest({ op, paths: targets })
+                }}>
+                {op}…
+              </ContextMenuItem>
+            ))}
+            <ContextMenuDivider />
             {/* ── A lesson version (prepared or rebuilt): its original, or away to the bin ── */}
-            {isLessonVersion(contextMenu.path) && (
+            {targets.length === 1 && isLessonVersion(contextMenu.path) && (
               <>
                 <ContextMenuItem
                   onClick={async () => {
@@ -1455,30 +1506,24 @@ const LibraryPanel = memo(function LibraryPanel({ hidden = false }: { hidden?: b
 
         {/* ── Folder right-click menu — Rename / Move selection here / Delete ── */}
         {folderContextMenu && (
-          <ContextMenu ref={folderMenuRef} x={folderContextMenu.x} y={folderContextMenu.y} minWidth={180} ariaLabel={t`Folder actions`}>
+          <ContextMenu ref={folderMenuRef} x={folderContextMenu.x} y={folderContextMenu.y} minWidth={180} className="library-actions" ariaLabel={t`Folder actions`}>
             <ContextMenuItem
               onClick={() => { const folder = folderContextMenu.folder; setFolderContextMenu(null); if (libraryFolder) window.electronAPI.openFolderInExplorer(`${libraryFolder}/${folder}`) }}
             >
               {t`Export folder…`}
             </ContextMenuItem>
             {!isProtectedFolder(folderContextMenu.folder) && (<>
-              <ContextMenuItem
-                onClick={() => { setRenamingFolder(folderContextMenu.folder); setRenameDraft(folderContextMenu.folder); setFolderContextMenu(null) }}
-              >
-                {t`Rename`}
-              </ContextMenuItem>
+              {folderOps.map(op => (
+                <ContextMenuItem key={op} danger={op === 'Delete folder'} onClick={() => {
+                  setRequest({ op, folder: folderContextMenu.folder.replaceAll('\\', '/') })
+                  setFolderContextMenu(null)
+                }}>{op}…</ContextMenuItem>
+              ))}
               <ContextMenuItem
                 onClick={() => { const folder = folderContextMenu.folder; setFolderContextMenu(null); moveFilesToFolder(Array.from(selectedPaths), folder) }}
                 disabled={selectedPaths.size === 0}
               >
                 {t`Move selected files here (${selectedPaths.size})`}
-              </ContextMenuItem>
-              <ContextMenuItem
-                onClick={() => { const folder = folderContextMenu.folder; setFolderContextMenu(null); handleDeleteFolder(folder) }}
-                disabled={!folderIsEmpty(folderContextMenu.folder)}
-                danger
-              >
-                {t`Delete`}
               </ContextMenuItem>
             </>)}
           </ContextMenu>

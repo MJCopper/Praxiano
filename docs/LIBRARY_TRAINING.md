@@ -20,6 +20,25 @@ After an arrangement changes, choose a fresh starting point. Earlier takes remai
 
 If you [sync devices](PERSONAL_SYNC.md), import on one device and sync it first.
 
+## Organise your library
+
+Open **Library → Manage library**. Choose a folder or search for a song. Tap the checkboxes or hold a song to select it. On desktop, use Shift to select a range or Ctrl+A to select every match. The **selected** menu contains the actions for your selection. Review the names and confirm before making changes.
+
+On desktop, right-click a song or folder for its actions. Right-click a selected song to act on the whole selection. In **Manage library**, right-click the folder selector to manage the current folder. Scroll the menu to see more actions.
+
+- **Folder actions** creates, moves, renames or deletes folders. Choose **Move contents up** to remove a folder while keeping its contents.
+- **Edit metadata** updates song details. **Generate filenames** uses those details to rename the files. A conflicting name stops the move or rename.
+- **Identical files** groups exact copies. **Select spare copies** leaves the suggested keeper and skips copies with personal details or history. Check your selection before deleting anything.
+- **Remove download** keeps the server copy. **Delete everywhere** puts the song in the Recycle Bin on connected devices after sync. Close a song before moving or deleting it.
+- **Recycle Bin** lets you restore songs or folders. Choose **Maintenance → Retention** to change the default 30 days or choose **Never**. Empty folders are local to each device.
+- **Reset progress** permanently clears the selected songs’ takes and checkpoints across synced devices. It does not put them in the Recycle Bin.
+
+## Make a backup
+
+Choose **Maintenance → Backup** to save your active songs with practice history, lesson details, tags, favourites and links. **Export ZIP** saves just the selected files. On Android, look in Documents.
+
+Use **Maintenance → Restore backup** to add missing songs. Existing paths are skipped. For collections over 256 MB including history, use **Back up selection** in smaller groups. Backups exclude the Recycle Bin, app settings and sync credentials.
+
 ## Learn a few bars
 
 1. Listen to the song in **Play**. Choose a short phrase you can recognise.
