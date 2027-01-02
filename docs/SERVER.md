@@ -58,6 +58,8 @@ Copy the backup to a separate drive. **Keep the Docker data volume** when updati
 
 ## Update the server
 
+MusicXML sync requires version 1.2.0 or later. Check the version in the startup log with `docker compose logs --tail 50`.
+
 Back up first. In the same folder, keep your existing token and run the following commands.
 
 ```sh

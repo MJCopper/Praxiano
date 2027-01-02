@@ -1,3 +1,5 @@
+import { convertScore, type ScorePlayback } from '../src/utils/scoreConversion'
+import { musicXmlPath, saveScoreSql, nativeMidiPath, playbackLookup, sourceIndexJoin, writtenScoreWrites, midiIndexWrites } from '../src/practice/midiLibrarySql'
 import { readManifest, manifestEntry, checkReplacement, asCandidate, importInventory, lessonWrite, planImports, retireRevision, revision, type ChooseImport, type Lesson, type Planned } from '../src/practice/songImport'
 import type { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
@@ -28,9 +30,15 @@ export function midiLibrary(db: DatabaseSync) {
     return sql(q.sql).get(...q.args) as { removed?: number; path: string; digest: string; size: number; mtime: number; fingerprint: string } | undefined
   }
   function read(path: string) {
-    const row = sql('SELECT content FROM midi_blobs JOIN midi_files USING(digest) WHERE path_key=?').get(key(path))
+    const row = sql(`SELECT b.content,f.digest,f.fingerprint,d.id AS indexed_id FROM midi_files f
+      JOIN midi_blobs b USING(digest) ${sourceIndexJoin} WHERE path_key=?`).get(key(path))
     if (!row) throw Error('Song is not in the library')
-    return Buffer.from(row.content as Uint8Array)
+    const bytes = Buffer.from(row.content as Uint8Array)
+    if (row.indexed_id == null && nativeMidiPath.test(path)) {
+      const writes = midiIndexWrites(String(row.digest), bytes, String(row.fingerprint))
+      if (writes.length) atomic(() => writes.forEach(run))
+    }
+    return bytes
   }
   const state = () => sql('SELECT root,imported FROM midi_library_state WHERE id=1').get()
   function initialize(root: string, legacy: boolean) {
@@ -78,12 +86,26 @@ export function midiLibrary(db: DatabaseSync) {
       run(addFolder(key(p), p))
     }
   }
-  function store(path: string, bytes: Uint8Array, replace = false, modified = Date.now()) {
+  function saveScore(digest: string, score: ScorePlayback) {
+    sql(saveScoreSql).run(digest, score.midi)
+    if (score.written) writtenScoreWrites(digest, score.written, songKey(Uint8Array.from(score.midi).buffer)).forEach(run)
+    run(lyricsMetadata(digest, score.midi, score.written?.events.some(e => !!e.lyrics)).command)
+  }
+  async function scorePlayback(path: string, digest: string) {
+    if (!musicXmlPath.test(path) || info(path)?.digest !== digest) return null
+    const cached = sql(`SELECT p.content ${playbackLookup}`).get(digest)
+    if (cached) return Buffer.from(cached.content as Uint8Array).toString('base64')
+    const score = await convertScore(read(path), 'musicxml')
+    if (info(path)?.digest === digest) atomic(() => saveScore(digest, score))
+    return Buffer.from(score.midi).toString('base64')
+  }
+  function store(path: string, bytes: Uint8Array, replace = false, modified = Date.now(), score?: ScorePlayback) {
     path = resolve(path)
     if (!supportedSong.test(path) || !bytes.length || !inside(path)) throw Error('Invalid library file')
     const digest = createHash('sha256').update(bytes).digest('hex')
     const ext = extname(path), stem = path.slice(0, -ext.length)
     let prev = info(path)
+    if (musicXmlPath.test(path) && !score) throw Error('Import a MusicXML score instead of overwriting it with MIDI')
     if (prev?.removed) throw Error("Restore this song from the Recycle Bin first.")
     for (let n = 2; !replace && (prev || folderExists(path)); n++) {
       if (prev?.digest === digest) return prev.path
@@ -93,15 +115,18 @@ export function midiLibrary(db: DatabaseSync) {
     if (folderExists(path)) throw Error('Folder already exists')
     folder(dirname(path))
     sql(insertBlob).run(digest, bytes)
-    if (/\.(mid|midi|kar)$/i.test(path)) run(lyricsMetadata(digest, bytes).command)
+    if (score) saveScore(digest, score)
+    if (nativeMidiPath.test(path)) run(lyricsMetadata(digest, bytes).command)
     const fingerprint = songKey(Uint8Array.from(bytes).buffer)
+    if (!score && nativeMidiPath.test(path))
+      midiIndexWrites(digest, bytes, fingerprint).forEach(run)
     if (prev && prev.digest !== digest) retireRevision(key(path), prev.digest, fingerprint).forEach(run)
     run(putFile(key(path), path, digest, bytes.length, Math.max(Math.round(modified), (prev?.mtime ?? 0) + 1), fingerprint))
     run(insertIndexedSong(path, key(path)))
     if (prev && prev.digest !== digest) run(pruneBlob(prev.digest))
     return path
   }
-  function replaceSong(path: string, bytes: Uint8Array, previous?: { from: string; digest: string }, lesson?: Lesson) {
+  function replaceSong(path: string, bytes: Uint8Array, previous?: { from: string; digest: string }, lesson?: Lesson, score?: ScorePlayback) {
     if (previous) checkReplacement(path, bytes)
     return atomic(() => {
       if (previous && info(previous.from)?.digest !== previous.digest) throw Error('The song changed while importing')
@@ -112,7 +137,7 @@ export function midiLibrary(db: DatabaseSync) {
         run(moveFile(key(previous.from), key(path), path))
         moveIndexedSong(previous.from, path, key(previous.from), key(path)).forEach(run)
       }
-      const result = store(path, bytes, true)
+      const result = store(path, bytes, true, undefined, score)
       if (lesson) {
         if (info(path)?.digest !== lesson.digest) throw Error('Lesson checksum mismatch')
         run(lessonWrite(key(path), lesson))
@@ -157,9 +182,10 @@ export function midiLibrary(db: DatabaseSync) {
           if (match && policy === 'skip') continue
           const bytes = await readFile(join(source, relative(base, file.source ?? path)))
           if (createHash('sha256').update(bytes).digest('hex') !== digest) throw Error('Source changed')
-          if (match && policy === 'both') atomic(() => store(path, bytes))
+          const score = musicXmlPath.test(path) ? await convertScore(bytes, 'musicxml') : undefined
+          if (match && policy === 'both') atomic(() => store(path, bytes, false, undefined, score))
           else {
-            replaceSong(path, bytes, match, revision(file))
+            replaceSong(path, bytes, match, revision(file), score)
             if (match && match.digest !== digest) updated.push(path)
             if (match && match.from !== path) moves.push({ oldPath: match.from, newPath: path })
           }
@@ -168,11 +194,11 @@ export function midiLibrary(db: DatabaseSync) {
       return { total: songs.length, failed, inaccessible, moves, updated }
     }
     // Bound both memory and the time spent holding a write transaction.
-    let pending: Array<{ path: string; bytes: Buffer; mtime: number }> = []
+    let pending: Array<{ path: string; bytes: Buffer; mtime: number; score?: ScorePlayback }> = []
     let size = 0
     function flush() {
       if (pending.length) atomic(() => {
-        for (const f of pending) store(f.path, f.bytes, false, f.mtime)
+        for (const f of pending) store(f.path, f.bytes, false, f.mtime, f.score)
       })
       pending = []; size = 0
     }
@@ -181,8 +207,9 @@ export function midiLibrary(db: DatabaseSync) {
       try {
         const bytes = await readFile(song.path)
         if (!bytes.length) { failed++; continue }
-        pending.push({ path, bytes, mtime: (await stat(song.path)).mtimeMs })
-        size += bytes.length
+        const score = musicXmlPath.test(path) ? await convertScore(bytes, 'musicxml') : undefined
+        pending.push({ path, bytes, score, mtime: (await stat(song.path)).mtimeMs })
+        size += bytes.length + (score?.midi.length ?? 0)
       } catch { failed++; continue }
       if (pending.length >= 64 || size >= 4 * 1024 * 1024) flush()
     }
@@ -226,7 +253,7 @@ export function midiLibrary(db: DatabaseSync) {
       return { path, size: row.size, mtime: row.mtime, lyrics }
     },
     stats: (paths: string[]) => midiStats(paths, key, q => sql(q.sql).all(...q.args) as SqlRow[]),
-    initialize, root, inside, info, read, files, folder, folderExists, directories, move, exportFolder, importFolder,
+    scorePlayback, initialize, root, inside, info, read, files, folder, folderExists, directories, move, exportFolder, importFolder,
     paths: (dir: string) => Array.from(descendantPaths(dir)),
     names(dir: string) {
       const parent = key(dir)
@@ -237,9 +264,14 @@ export function midiLibrary(db: DatabaseSync) {
     needsImport: () => state()?.imported === 0,
     write: (path: string, bytes: Uint8Array, replace = false) => atomic(() => store(path, bytes, replace)),
     replaceSong,
+    async importBytes(path: string, bytes: Uint8Array, previous?: { from: string; digest: string }, lesson?: Lesson) {
+      const score = musicXmlPath.test(path) ? await convertScore(bytes, 'musicxml') : undefined
+      return replaceSong(path, bytes, previous, lesson, score)
+    },
     async importFile(source: string, choose?: ChooseImport) {
       const path = inside(source) ? source : join(root(), basename(source))
       const bytes = await readFile(source)
+      const score = musicXmlPath.test(path) ? await convertScore(bytes, 'musicxml') : undefined
       const existing = info(path)
       if (choose && existing && createHash('sha256').update(bytes).digest('hex') !== existing.digest) {
         const policy = await choose({ added: 0, changed: 1, unchanged: 0, renamed: 0 })
@@ -249,10 +281,10 @@ export function midiLibrary(db: DatabaseSync) {
           const metadata = sql('SELECT data FROM midi_lessons JOIN songs ON songs.id=song_id WHERE path_key=?').get(key(path))
           const match = { from: existing.path, digest: existing.digest, lesson: metadata ? JSON.parse(String(metadata.data)) : undefined }
           const digest = createHash('sha256').update(bytes).digest('hex')
-          return replaceSong(path, bytes, match, revision({ path, digest, match }))
+          return replaceSong(path, bytes, match, revision({ path, digest, match }), score)
         }
       }
-      return atomic(() => store(path, bytes))
+      return atomic(() => store(path, bytes, false, undefined, score))
     },
     removeFolder(path: string) {
       if (!folderExists(path) || directories().some(p => key(p) !== key(path) && inside(p, path))) return false

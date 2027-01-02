@@ -1,3 +1,4 @@
+import { musicXmlPath } from '../../practice/midiLibrarySql'
 import { readManifest, manifestEntry, planImports, revision, type ChooseImport, type Planned, type Policy } from '../../practice/songImport'
 import { checkedSheet, maxSheetBytes, siblingPdf } from '../../practice/sheets'
 import { prefKeys } from '../../practice/librarySql'
@@ -143,7 +144,9 @@ async function scan(path: string): Promise<LibraryFile[]> {
 }
 async function load(path: string): Promise<MidiFileResult | null> {
   fileOptions(path)
-  const base64 = await practice.readSong(path)
+  const base64 = musicXmlPath.test(path)
+    ? await practice.scorePlayback(path, String((await practice.songInfo(path))?.digest))
+    : await practice.readSong(path)
   return base64 ? { fileName: basename(path), filePath: path, base64 } : null
 }
 function statFiles(paths: string[]) {
@@ -164,11 +167,12 @@ async function move(path: string, target: string) {
 }
 async function copy(path: string, folder: string) {
   if (dirname(path) === folder) return path
-  const result = await load(path)
-  if (!result) throw new Error('Could not read the MIDI file')
+  fileOptions(path)
+  const source = await practice.readSong(path)
+  if (!source) throw new Error('Could not read the song')
   const target = childPath(folder, basename(path))
   fileOptions(target)
-  return (await practice.importSong(target, result.base64)).path
+  return (await practice.importSong(target, source)).path
 }
 
 const unsupported = async (): Promise<never> => { throw new Error('This action is unavailable on Android') }

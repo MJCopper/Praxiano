@@ -12,7 +12,9 @@ Choose **Files → Filters → Recently practised** to see the arrangements you�
 
 Praxiano saves a copy of each song. You can disconnect the original drive after importing. If you edit the original, import it again to add the new version.
 
-Open **Library → Manage library**. Choose **Import file** (**Import files** on Android) or **Import folder**. **Export library…** saves your songs in a folder on desktop or a ZIP file on Android. Keep a separate backup of your practice history.
+Open **Library → Manage library**. Choose **Import MIDI / XML** for a MIDI file or a MusicXML score (`.musicxml`, `.xml` or `.mxl`). Choose **Import folder** for a collection. Praxiano keeps the original score and prepares it for playback automatically. To [sync MusicXML scores](PERSONAL_SYNC.md), use Praxiano Server 1.2.0 or later.
+
+**Export library…** saves your songs in a folder on desktop or a ZIP file on Android. Keep a separate backup of your practice history.
 
 On desktop, right-click one MIDI song in **Manage library**, choose **Export chord chart (PDF)…**, and select where to save it. The chart uses the original bar numbers even when **Skip empty bars** is on. The PDF stays on your device.
 

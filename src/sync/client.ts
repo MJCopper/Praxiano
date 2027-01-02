@@ -1,3 +1,4 @@
+import { nativeFormats, sourceExtension, syncSource } from './formats'
 import { newReport, record, remoteMetrics, verifyFiles, type Metrics, type Report } from './diagnostics'
 import { base64ToBytes, bytesToBase64 } from '../utils/base64'
 import type { Change, LocalSong, SyncCall } from './local'
@@ -62,7 +63,7 @@ function uploadBody(bytes: Uint8Array): ArrayBuffer {
 function validPath(path: string) {
   return (
     typeof path === 'string' &&
-    /\.(midi?|kar)$/i.test(path) &&
+    syncSource(path) &&
     path.split('/').every((p) => p && !/[\\:*?"<>|\x00-\x1f]|[. ]$/.test(p))
   )
 }
@@ -91,7 +92,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
   report.progressOnly = options.progressOnly
   const url = serverUrl(options.url)
   const folder = options.folder.trim().replace(/^\/+|\/+$/g, '')
-  const selected = (path: string) => validPath(path) && (!folder || path.startsWith(folder + '/'))
+  const inScope = (path: string) => validPath(path) && (!folder || path.startsWith(folder + '/'))
   const meta = (key: string) => local('meta', { key })
   const set = (key: string, value: string) => local('set', { key, value })
   async function api(route: string, input?: any, method = input === undefined ? 'GET' : 'POST') {
@@ -127,6 +128,8 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
   report.version = info.version || ''
   report.protocol = info.protocol
   if (info.protocol !== 1 || !info.instance || !info.generation) throw Error('Unsupported sync server.')
+  const formats = new Set<string>(Array.isArray(info.formats) ? info.formats : nativeFormats)
+  const selected = (path: string) => inScope(path) && formats.has(sourceExtension(path))
   const device = (await meta('device')) || crypto.randomUUID()
   const generation = info.generation
   const cursor = JSON.parse((await meta('cursor')) || '{}')
@@ -211,6 +214,9 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     writes.clear()
   }
   let inventory: LocalSong[] = await local('inventory')
+  const unsupported = inventory.filter(s => !s.removed && inScope(s.path) && !selected(s.path))
+  for (const song of unsupported) record(report, 'excluded', song.path + ' · update server for MusicXML')
+  const warning = unsupported.length ? ' Update Praxiano Server for MusicXML. ' + unsupported.length + ' scores skipped.' : ''
   const selectedSongs = inventory.filter(s => selected(s.path))
   const songs = selectedSongs.filter(s => !s.removed)
   const remoteSongs: Change[] = []
@@ -489,7 +495,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     }
     const id = prior?.id || crypto.randomUUID()
     if (preview) {
-      if (song.size > info.maxMidi) conflict(song.path + ' · MIDI too large')
+      if (song.size > info.maxMidi) conflict(song.path + ' · file too large')
       else {
         record(report, other?.data.digest === song.digest ? other.data.path===song.path ? 'send' : 'rename' : 'upload', song.path)
         linked.set(id, song)
@@ -499,7 +505,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     if (!prior) base(key, { id, version: 0, ...data })
     if (!available.has(song.digest)) {
       if (song.size > info.maxMidi) {
-        conflict(song.path + ' · MIDI too large')
+        conflict(song.path + ' · file too large')
         continue
       }
       {
@@ -510,8 +516,8 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
         const result = await api('blobs/' + song.digest, bytes, 'PUT')
         report.checking = ''
         if (result.invalid) {
-          record(report, 'failed', song.path + ' · invalid MIDI')
-          conflict(song.path + ' · invalid MIDI')
+          record(report, 'failed', song.path + ' · invalid source')
+          conflict(song.path + ' · invalid source')
           continue
         }
         report.uploaded = ++uploaded
@@ -803,7 +809,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
       throw Error('The server changed during verification. Verify again.')
     report.verified = !!verify
     return songs.length + ' local songs, ' + matched + ' matches, ' + collisions + ' name conflicts. ' +
-      (skipMidi ? 'Progress only.' : (bytes / 1048576).toFixed(1) + ' MiB maximum upload, ' + incoming.length + ' downloads.')
+      (skipMidi ? 'Progress only.' : (bytes / 1048576).toFixed(1) + ' MiB maximum upload, ' + incoming.length + ' downloads.') + warning
   }
   finishing = true
   await pull(false)
@@ -816,7 +822,7 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     downloaded +
     ' downloaded' + (replaced ? ' (' + replaced + ' updated)' : '') + ', ' +
     applied +
-    ' progress updates.' +
+    ' progress updates.' + warning +
     (conflicts.length ? ' Review ' + conflicts.length + ': ' + conflicts.slice(0, 4).join(', ') : '')
   )
 }

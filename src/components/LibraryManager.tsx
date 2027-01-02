@@ -1,3 +1,4 @@
+import { musicXmlPath } from '../practice/midiLibrarySql'
 import { TagsManager } from './SettingsPanel/LibraryTags'
 import { clientPref, setClientPref } from '../utils/clientPrefs'
 import { isAndroidApp } from '../platform/android/runtime'
@@ -26,7 +27,11 @@ const ref = (s: LocalSong) => ({ path: s.absolute, digest: s.digest })
 const join = (a: string, b: string) => (a ? a + '/' + b : b)
 const conforms = (path: string) => /\.(midi?|kar)$/i.test(path)
 const bytes = (n: number) => (n < 1048576 ? Math.ceil(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB')
-const title = (s: LocalSong) => s.lesson ?? describe(s.path, s.digest, '')
+function title(s: LocalSong) {
+  if (s.lesson) return s.lesson
+  const fallback = describe(s.path, s.digest, '')
+  return { ...fallback, title: s.scoreTitle || fallback.title, artist: s.composer || fallback.artist }
+}
 function index(rows: LocalSong[], key: (s: LocalSong) => string) {
   const map = new Map<string, LocalSong[]>()
   for (const row of rows) {
@@ -45,7 +50,7 @@ const filters = [
   'Older revisions',
   'Missing partner',
   'Uncategorised',
-  'Invalid MIDI',
+  'Invalid files',
   'Empty folders',
   'Recycle Bin',
 ]
@@ -57,7 +62,7 @@ const operations = [
   'Song details',
   'Edit metadata',
   'Generate filenames',
-  'Replace MIDI',
+  'Replace file',
   'Favourite',
   'Unfavourite',
   'Add tags',
@@ -70,7 +75,7 @@ const operations = [
 ]
 const folderOps = ['New folder', 'Rename folder', 'Move folder', 'Delete folder', 'Move contents up']
 const songActions = (count: number) => operations.filter(op =>
-  count === 1 || !['Rename', 'Song details', 'Replace MIDI'].includes(op))
+  count === 1 || !['Rename', 'Song details', 'Replace file'].includes(op))
 type FileTarget = { path: string; name: string }
 type Props = {
   refresh: () => Promise<void>
@@ -203,7 +208,7 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
           const category = title(s).category
           return !category || /unknown|uncategor/i.test(category)
         }
-        case 'Invalid MIDI': return invalid?.has(s.path)
+        case 'Invalid files': return invalid?.has(s.path)
         default: return true
       }
     })
@@ -364,15 +369,17 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
   }
   async function validate() {
     const bad = new Set<string>()
-    for (const s of live.filter((s) => /\.midi?$|\.kar$/i.test(s.path))) {
+    for (const s of live.filter(s => conforms(s.path) || musicXmlPath.test(s.path))) {
       try {
-        checkReplacement(s.path, base64ToBytes(await api('read', { path: s.absolute })))
+        const file = await window.electronAPI.loadMidiFromPath(s.absolute)
+        if (!file) throw Error('Unreadable file')
+        checkReplacement('playback.mid', base64ToBytes(file.base64))
       } catch {
         bad.add(s.path)
       }
     }
     clear()
-    setFilter('Invalid MIDI')
+    setFilter('Invalid files')
     setFolder('')
     setQuery('')
     setInvalid(bad)
@@ -507,8 +514,10 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
       await manage('analyse', { items: live.map(ref) })
       scan(state.libraryFiles, true)
       result = 'Analysis started'
-    } else if (action === 'Replace MIDI') {
-      if (!file || !conforms(one.path)) throw Error('Choose a MIDI file and an existing MIDI song.')
+    } else if (action === 'Replace file') {
+      const score = musicXmlPath.test(one.path)
+      if (!file || !(score ? musicXmlPath.test(file.name) && /\.mxl$/i.test(file.name) === /\.mxl$/i.test(one.path)
+        : conforms(one.path) && conforms(file.name))) throw Error('Choose a replacement in the same format.')
       const data = new Uint8Array(await file.arrayBuffer())
       checkReplacement(one.path, data)
       const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)), (b) =>
@@ -533,7 +542,7 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
           digest,
           updated: new Date().toISOString(),
           engine: 'unverified',
-          validation: 'MIDI parsed',
+          validation: score ? 'MusicXML parsed' : 'MIDI parsed',
         },
       })
     } else if (action === 'Edit metadata') {
@@ -846,7 +855,7 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
       <header>
         <strong>{action || 'Manage library'}</strong>
         {!action && <div className="lm-controls lm-transfers">
-          <button disabled={busy} onClick={() => run(() => importSongs(false))}>{isAndroidApp ? t`Import files` : t`Import file`}</button>
+          <button disabled={busy} onClick={() => run(() => importSongs(false))}>{t`Import MIDI / XML`}</button>
           <button disabled={busy} onClick={() => run(() => importSongs(true))}>{t`Import folder`}</button>
           <button disabled={busy || !live.length || (!isAndroidApp && !root)} onClick={() => run(exportLibrary)}>{t`Export library…`}</button>
         </div>}
@@ -881,7 +890,7 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
                   setFilter(next)
                   setFolder('')
                   setQuery('')
-                  if (next === 'Invalid MIDI') void run(validate)
+                  if (next === 'Invalid files') void run(validate)
                 }}
               >
                 {actions(filters)}
@@ -1096,10 +1105,11 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
                 </select>
               </label>
             )}
-            {['Replace MIDI', 'Restore backup'].includes(action) && (
+            {['Replace file', 'Restore backup'].includes(action) && (
               <input
                 type="file"
-                accept={action === 'Replace MIDI' ? '.mid,.midi,.kar' : '.zip'}
+                accept={action === 'Restore backup' ? '.zip' : /\.mxl$/i.test(first?.path) ? '.mxl'
+                  : musicXmlPath.test(first?.path) ? '.xml,.musicxml' : '.mid,.midi,.kar'}
                 onChange={(e) => setFile(e.target.files?.[0])}
               />
             )}

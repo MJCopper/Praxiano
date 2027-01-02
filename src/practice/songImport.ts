@@ -42,7 +42,7 @@ export function describe(path: string, digest: string, id: string): Lesson {
   const parts = path.split(/[\\/]/)
   const file = parts.pop()!
   const difficulty = file.match(suffix)?.[1] ?? ''
-  const names = file.replace(suffix, '').replace(/\.midi?$/i, '').split(' - ')
+  const names = file.replace(suffix, '').replace(/\.(midi?|kar|musicxml|xml|mxl)$/i, '').split(' - ')
   const artist = names.length > 1 ? names.shift()! : ''
   return { id, category: parts.pop() ?? '', artist, title: names.join(' - '), difficulty,
     simple: difficulty.toLowerCase() === 'simple', digest, revision: 1 }

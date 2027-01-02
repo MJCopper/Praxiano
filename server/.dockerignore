@@ -1,3 +1,6 @@
 *
 !server.mts
 !Dockerfile
+!package.json
+!package-lock.json
+!musicXml.mjs

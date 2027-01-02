@@ -1,3 +1,4 @@
+import { syncSource } from './formats'
 import { folders, groups, newReport, record, type Activity, type Group, type Metrics, type Report } from './diagnostics'
 import { useWaiting } from '../practice/listen'
 import { pendingSyncWrites } from './changes'
@@ -167,7 +168,7 @@ async function execute(config: Config, provided: string, mode: RunMode) {
       ...(!preview && { preview: undefined }),
     })
     else useSync.setState(state => ({ report: state.report && { ...state.report, latency: report.latency } }))
-    status((verify ? 'Verification completed. ' : '') + (result || 'Up to date.') + (waitingForWifi ? ' MIDI transfers waiting for Wi-Fi.' : ''))
+    status((verify ? 'Verification completed. ' : '') + (result || 'Up to date.') + (waitingForWifi ? ' Song transfers waiting for Wi-Fi.' : ''))
   } catch (error) {
     if (abort.signal.aborted) {
       resultLabel = 'Interrupted'
@@ -313,7 +314,7 @@ function StorageCounts({ url, report }: { url: string; report?: Checked }) {
   const [device, setDevice] = useState<SyncCounts & Metrics>()
   const paths = useMemo(() => {
     const prefix = (root || '').replace(/[\\/]$/, '').length + 1
-    const midi = files.filter(f => /\.(midi?|kar)$/i.test(f.path))
+    const midi = files.filter(f => syncSource(f.path))
     return { folders: folders(midi.map(f => f.path.slice(prefix).replace(/\\/g, '/'))),
       favourite: midi.filter(f => favourites.has(f.path)).length }
   }, [root, files, favourites])
@@ -339,7 +340,7 @@ function StorageCounts({ url, report }: { url: string; report?: Checked }) {
   const remote = { ...server?.counts, ...server?.metrics, database: report?.info?.database, bytes: report?.info?.bytes }
   type Key = keyof (SyncCounts & Metrics)
   const labels: Record<Key, string> = {
-    song: t`MIDI files`, bytes: 'MIDI storage', folders: 'Folders', practised: 'Practised songs',
+    song: t`Song files`, bytes: 'Song storage', folders: 'Folders', practised: 'Practised songs',
     take: t`Practice takes`, checkpoint: t`Lesson checkpoints`, attempt: t`Exercise attempts`,
     favourite: 'Favourites', seconds: 'Practice time', database: 'Database size',
   }
@@ -434,7 +435,7 @@ function Dashboard({ form }: { form: Config }) {
             <td>{h.result}<br/>{h.duration.toLocaleString()} ms</td>
           </tr>)}</tbody>
         </table>}
-        <p>Counts show MIDI file transfers / progress and library records. Last 50 runs on this device, excluding unchanged automatic checks.</p>
+        <p>Counts show song file transfers / progress and library records. Last 50 runs on this device, excluding unchanged automatic checks.</p>
       </div>
     </details>
     <details><summary>Advanced diagnostics</summary>
@@ -445,7 +446,7 @@ function Dashboard({ form }: { form: Config }) {
         <span>Generation</span><strong>{info?.generation || '—'}</strong>
         <span>Latest event</span><strong>{info?.through ?? '—'}</strong>
       </div>
-      <p>Verify Sync checks selected MIDI checksums and compares saved progress without applying changes. Older servers require downloading MIDI for verification.</p>
+      <p>Verify Sync checks selected file checksums and compares saved progress without applying changes. Older servers require downloading songs for verification.</p>
     </details>
   </>
 }
@@ -545,7 +546,7 @@ export function SyncPanel() {
             checked={form.wifi}
             onChange={(e) => edit({ ...form, wifi: e.target.checked })}
           />{' '}
-          Transfer MIDI only on confirmed Wi-Fi
+          Transfer song files only on confirmed Wi-Fi
         </label>
       )}
       </div>

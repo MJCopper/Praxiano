@@ -1,3 +1,4 @@
+import { musicXmlPath } from '../src/practice/midiLibrarySql'
 import { summaryText, type ChooseImport } from '../src/practice/songImport'
 import "./sheetPrint"
 import { checkedSheet, maxSheetBytes, siblingPdf } from '../src/practice/sheets'
@@ -188,10 +189,10 @@ function nextAvailablePraxianoPath(praxianoDir: string, rawBase: string): string
 // original is never overwritten. ────────────────────────────────────────────
 function saveOutputPath(sourcePath: string, newVersion: boolean): string {
   const praxianoDir = getPraxianoOutputDir(sourcePath)
-  const rawBase  = basename(sourcePath).replace(/\.midi?$/i, '')
+  const rawBase  = basename(sourcePath).replace(/\.(midi?|musicxml|xml|mxl)$/i, '')
   const same = (a: string) => resolve(a).toLowerCase()   // either slash, any case (resolve also drops a trailing slash)
   const inPraxianoDir = same(dirname(sourcePath)) === same(praxianoDir)
-  if (!newVersion && inPraxianoDir && isPraxianoVersionBase(rawBase)) return sourcePath
+  if (!musicXmlPath.test(sourcePath) && !newVersion && inPraxianoDir && isPraxianoVersionBase(rawBase)) return sourcePath
   return nextAvailablePraxianoPath(praxianoDir, rawBase)
 }
 
@@ -534,7 +535,7 @@ ipcMain.handle('sync:local',async (_e,action:string,input:any)=>{
   if(action==='restoreFile'){
     const path=join(lib.root(),input.path)
     if(!lib.inside(path)||lib.info(path))throw Error('Invalid restore location')
-    return lib.replaceSong(path,Buffer.from(input.bytes,'base64'),undefined,input.lesson)
+    return lib.importBytes(path,Buffer.from(input.bytes,'base64'),undefined,input.lesson)
   }
   if(action==='archive'){
     const result=await saveDialog({defaultPath:join(app.getPath('documents'), 'Praxiano-'+Date.now()+'.zip'),filters:[{name:'ZIP',extensions:['zip']}]})
@@ -545,8 +546,8 @@ ipcMain.handle('sync:local',async (_e,action:string,input:any)=>{
   if(action==='read')return lib.read(input.path).toString('base64')
   if(action==='import'||action==='rename'){
     const path=join(lib.root(),action==='import'?input.path:input.to)
-    if(!lib.inside(path)||!/[.](midi?|kar)$/i.test(path))throw Error('Invalid song')
-    if(action==='import')return lib.replaceSong(path,Buffer.from(input.bytes,'base64'),input.previous,input.lesson)
+    if(!lib.inside(path)||!/[.](midi?|kar|musicxml|mxl|xml)$/i.test(path))throw Error('Invalid song')
+    if(action==='import')return lib.importBytes(path,Buffer.from(input.bytes,'base64'),input.previous,input.lesson)
     if(lib.info(input.path)?.digest!==input.digest)throw Error('Song changed')
     return lib.move([{oldPath:input.path,newPath:path}])
   }
@@ -558,6 +559,14 @@ ipcMain.handle('sync:local',async (_e,action:string,input:any)=>{
 function library() { return practice().library }
 function libraryNames(dir: string) {
   return library().names(dir)
+}
+async function playbackBytes(path: string) {
+  if (!musicXmlPath.test(path)) return songBytes(path)
+  const lib = library()
+  const digest = lib.info(path)?.digest
+  const data = digest && await lib.scorePlayback(path, digest)
+  if (!data) throw Error('Score changed during playback preparation')
+  return Buffer.from(data, 'base64')
 }
 function songBytes(path: string) { return library().read(path) }
 
@@ -907,10 +916,11 @@ const chooseImport: ChooseImport = async summary => {
 }
 ipcMain.handle('dialog:openMidi', async () => {
   const result = await openDialog({
-    title: t`Open MIDI File`,
+    title: t`Import MIDI or MusicXML`,
     defaultPath: dialogDir('midi'),
     filters: [
       { name: t`MIDI & Score Files`, extensions: ['mid', 'midi', 'kar', 'musicxml', 'xml', 'mxl', 'gp', 'gp3', 'gp4', 'gp5', 'gpx', 'cap'] },
+      { name: 'MusicXML', extensions: ['musicxml', 'xml', 'mxl'] },
     ],
     properties: ['openFile'],
   })
@@ -919,7 +929,7 @@ ipcMain.handle('dialog:openMidi', async () => {
   rememberDialogDir('midi', dirname(filePath))
   const path = await library().importFile(filePath, chooseImport)
   if (!path) return null
-  return { fileName: basename(path), filePath: path, base64: songBytes(path).toString('base64') }
+  return { fileName: basename(path), filePath: path, base64: (await playbackBytes(path)).toString('base64') }
 })
 
 async function importDirectory(path: string, legacy = false) {
@@ -1043,7 +1053,7 @@ ipcMain.handle('fs:loadMidiFromPath', async (_e, filePath: string) => {
   try {
     const path = library().info(filePath)?.path
     if (!path) return null
-    return { fileName: basename(path), filePath: path, base64: songBytes(path).toString('base64') }
+    return { fileName: basename(path), filePath: path, base64: (await playbackBytes(path)).toString('base64') }
   } catch { return null }
 })
 ipcMain.handle('fs:getCachedImport', (_e, source: string, path: string) => {
@@ -1209,7 +1219,7 @@ ipcMain.handle('editor:save', async (_e, payload: {
 }) => {
   try {
     if (!payload.filePath) return { ok: false, message: t`No source file loaded` }
-    const midi = readMidi(songBytes(payload.filePath))
+    const midi = readMidi(await playbackBytes(payload.filePath))
 
     // ── Restore any hand tags the file already carries — name-suffix (whole-
     // track) or PRAXIANO_HAND_MAP (mixed-track, now possibly with a parallel
@@ -1584,7 +1594,7 @@ ipcMain.handle('mixer:save', async (_e, payload: {
 }) => {
   try {
     if (!payload.filePath) return { ok: false, message: t`No source file loaded` }
-    const midi = readMidi(songBytes(payload.filePath))
+    const midi = readMidi(await playbackBytes(payload.filePath))
 
     const noteTrackIndices: number[] = []
     midi.tracks.forEach((t, i) => { if (t.notes.length > 0) noteTrackIndices.push(i) })
@@ -1640,7 +1650,7 @@ ipcMain.handle('tempoKey:save', async (_e, payload: {
 }) => {
   try {
     if (!payload.filePath) return { ok: false, message: t`No source file loaded` }
-    const midi = readMidi(songBytes(payload.filePath))
+    const midi = readMidi(await playbackBytes(payload.filePath))
 
     if (payload.bpmRatio !== 1) {
       if (midi.header.tempos.length === 0) {
@@ -1848,7 +1858,7 @@ ipcMain.handle('transcript:generate', async (_e, midiFilePath: string, noteNamin
     })
     if (choice.canceled || !choice.filePath) return { success: false, canceled: true }
     const outputPath = /\.pdf$/i.test(choice.filePath) ? choice.filePath : choice.filePath + '.pdf'
-    const midi = readMidi(songBytes(midiFilePath))
+    const midi = readMidi(await playbackBytes(midiFilePath))
     const tempos = midi.header.tempos.length > 0
       ? midi.header.tempos
       : [{ ticks: 0, bpm: 120 }]

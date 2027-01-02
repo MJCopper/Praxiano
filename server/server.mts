@@ -1,10 +1,11 @@
+import { scoreDocument, scoreRoot } from './musicXml.mjs'
 import { createServer, type IncomingMessage } from 'node:http'
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import { DatabaseSync, backup } from 'node:sqlite'
 import { readFileSync, existsSync, renameSync, rmSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
-const serverVersion = '1.1.1'
+const serverVersion = '1.2.0'
 const routes = new Set(['/health', '/info', '/diagnostics', '/snapshot', '/changes', '/operations', '/ack',
   '/blobs/missing', '/blobs/verify'])
 function log(event: string, fields: Record<string, unknown> = {}) {
@@ -64,8 +65,22 @@ function validateMidi(b: Buffer) {
   }
   check(pos === b.length, 'Unexpected MIDI data')
 }
+const formats = ['mid', 'midi', 'kar', 'xml', 'musicxml', 'mxl']
+function sourceFormat(bytes: Buffer) {
+  if (bytes.toString('latin1', 0, 4) === 'MThd') {
+    validateMidi(bytes)
+    return 'midi'
+  }
+  try {
+    const xml = scoreDocument(bytes)
+    scoreRoot(xml)
+    return xml === bytes ? 'musicxml' : 'mxl'
+  } catch {
+    throw new Fault(422, 'Invalid MusicXML or MIDI source')
+  }
+}
 function pathKey(path: string) {
-  check(typeof path === 'string' && path.length <= 1024 && /\.(midi?|kar)$/i.test(path), 'Invalid filename')
+  check(typeof path === 'string' && path.length <= 1024 && formats.includes(path.match(/\.([a-z]+)$/i)?.[1].toLowerCase() ?? ''), 'Invalid filename')
   for (const part of path.split('/'))
     check(
       part &&
@@ -104,6 +119,8 @@ function database(file: string) {
     CREATE TABLE IF NOT EXISTS device_details(id TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
       platform TEXT,version TEXT,synced INTEGER,review INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS midi_blobs(digest TEXT PRIMARY KEY,content BLOB NOT NULL,created INTEGER);
+    CREATE TABLE IF NOT EXISTS score_formats(
+      digest TEXT PRIMARY KEY REFERENCES midi_blobs(digest) ON DELETE CASCADE, format TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT,id TEXT,version INTEGER,deleted INTEGER,data TEXT,device TEXT,at INTEGER,UNIQUE(kind,id,version));
     CREATE TABLE IF NOT EXISTS heads(kind TEXT,id TEXT,seq INTEGER REFERENCES events(seq),path TEXT UNIQUE,PRIMARY KEY(kind,id));
     CREATE TABLE IF NOT EXISTS receipts(op TEXT PRIMARY KEY,hash TEXT,result TEXT);
@@ -126,7 +143,9 @@ export function service(file: string, token: string, report?: typeof log) {
     AND NOT EXISTS(SELECT 1 FROM events n WHERE n.kind=e.kind AND n.id=e.id AND n.seq>e.seq AND n.seq<=?)
     ORDER BY seq LIMIT ?`)
   const head = db.prepare('SELECT e.* FROM heads h JOIN events e USING(seq) WHERE h.kind=? AND h.id=?')
-  const blob = db.prepare('SELECT length(content) AS size FROM midi_blobs WHERE digest=?')
+  // Databases from MIDI-only servers have no score_formats rows.
+  const blob = db.prepare(`SELECT length(content) AS size,coalesce(format,'midi') AS format
+    FROM midi_blobs LEFT JOIN score_formats USING(digest) WHERE digest=?`)
   const auth = Buffer.from(sha('Bearer ' + token))
   const receiptById = db.prepare('SELECT hash,result FROM receipts WHERE op=?')
   const collisionByPath = db.prepare('SELECT id FROM heads WHERE path=? AND id<>?')
@@ -155,9 +174,12 @@ export function service(file: string, token: string, report?: typeof log) {
     check(encoded.length < 200000)
     let path = null
     if (kind === 'song') {
-      check(typeof value.digest==='string' && digest.test(value.digest) && blob.get(value.digest), 'Missing MIDI')
+      const source = typeof value.digest === 'string' && digest.test(value.digest) && blob.get(value.digest)
+      check(source, 'Missing source')
       if (!deleted) {
         path = pathKey(value.path)
+        const expected = path.endsWith('.mxl') ? 'mxl' : /\.(musicxml|xml)$/.test(path) ? 'musicxml' : 'midi'
+        check(source.format === expected, 'Source does not match filename')
         const collision = collisionByPath.get(path, id)
         if (collision) return { status: 'conflict', other: collision.id }
       }
@@ -209,7 +231,7 @@ export function service(file: string, token: string, report?: typeof log) {
   const server = createServer({ requestTimeout: 60000, headersTimeout: 10000 }, async (req, res) => {
     const started = performance.now()
     let route = 'unknown'
-    const details: Record<string, number | boolean> = {}
+    const details: Record<string, string | number | boolean> = {}
     if (report) res.once('close', () => {
       const status = res.writableFinished ? res.statusCode : 'aborted'
       if (status === 200 && (route === '/health' || req.method === 'OPTIONS')) return
@@ -247,7 +269,7 @@ export function service(file: string, token: string, report?: typeof log) {
         throw new Fault(++failures > 30 ? 429 : 401, 'Authentication required')
       }
       if (p === '/info' && m === 'GET') return send({ ...state, protocol: 1, maxMidi, maxJson, limit: 100,
-        version: serverVersion, diagnostics: true })
+        version: serverVersion, diagnostics: true, formats })
       if (p === '/diagnostics' && m === 'GET') {
         const devices = db.prepare(`SELECT d.id,d.label,d.cursor,x.platform,x.version,x.synced,x.review
           FROM devices d LEFT JOIN device_details x USING(id) ORDER BY x.synced DESC,d.label`).all()
@@ -337,18 +359,28 @@ export function service(file: string, token: string, report?: typeof log) {
           try {
             const bytes = await body(req, maxMidi)
             check(sha(bytes) === key, 'Digest mismatch')
-            validateMidi(bytes)
-            const result = db.prepare('INSERT OR IGNORE INTO midi_blobs VALUES(?,?,?)').run(key, bytes, Date.now())
+            const format = sourceFormat(bytes)
+            db.exec('BEGIN IMMEDIATE')
+            try {
+              const result = db.prepare('INSERT OR IGNORE INTO midi_blobs VALUES(?,?,?)').run(key, bytes, Date.now())
+              if (format !== 'midi') db.prepare('INSERT OR IGNORE INTO score_formats VALUES(?,?)').run(key, format)
+              db.exec('COMMIT')
+              details.stored = !!result.changes
+            } catch (error) {
+              if (db.isTransaction) db.exec('ROLLBACK')
+              throw error
+            }
             details.bytes = bytes.length
-            details.stored = !!result.changes
-            return send({ stored: !!result.changes })
+            details.format = format
+            return send({ stored: details.stored })
           } finally {
             uploads--
           }
         }
         if (m === 'GET') {
-          const size = Number(blob.get(key)?.size)
-          check(size, 'Missing MIDI', 404)
+          const source = blob.get(key)
+          const size = Number(source?.size)
+          check(size, 'Missing source', 404)
           const range = req.headers.range,
             match = range?.match(/^bytes=(\d+)-(\d*)$/)
           const start = Number(match?.[1] || 0),
@@ -357,7 +389,10 @@ export function service(file: string, token: string, report?: typeof log) {
           details.bytes = end - start + 1
           if (range) res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`)
           res.writeHead(range ? 206 : 200, {
-            'Content-Type': 'audio/midi',
+            'Content-Type': source?.format === 'mxl' ? 'application/vnd.recordare.musicxml'
+              : source?.format === 'musicxml' ? 'application/vnd.recordare.musicxml+xml' : 'audio/midi',
+            'X-Content-Type-Options': 'nosniff',
+            'Content-Disposition': 'attachment',
             'Content-Length': end - start + 1,
             'Accept-Ranges': 'bytes',
           })
@@ -432,7 +467,7 @@ function verify(db: DatabaseSync) {
     'Unknown database',
   )
   for (const row of db.prepare('SELECT * FROM midi_blobs').iterate())
-    check(sha(Buffer.from(row.content as Uint8Array)) === row.digest, 'Damaged MIDI')
+    check(sha(Buffer.from(row.content as Uint8Array)) === row.digest, 'Damaged source')
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [cmd = 'start', target] = process.argv.slice(2)

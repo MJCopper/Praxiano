@@ -92,7 +92,7 @@ export async function scanForPracticeReady(): Promise<void> {
   stopRequested = false
   const queued = new Set(useStore.getState().queue.paths.map(norm))
   const files = useStore.getState().libraryFiles
-    .filter(f => /\.(mid|midi|kar)$/i.test(f.path) && !queued.has(norm(f.path)))
+    .filter(f => /\.(mid|midi|kar|musicxml|mxl|xml)$/i.test(f.path) && !queued.has(norm(f.path)))
   useReadyScan.setState({ running: true, done: 0, total: files.length, added: null, versions: 0 })
   const found: SongId[] = []
   for (let i = 0; i < files.length && !stopRequested; i++) {

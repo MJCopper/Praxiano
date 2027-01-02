@@ -1,3 +1,4 @@
+import { syncSourceSql } from './formats'
 import { manageLibrary } from '../practice/libraryManager'
 import type { Lesson } from '../practice/songImport'
 import {
@@ -13,6 +14,8 @@ import {
 import type { SongHistory, SessionRecord } from '../practice/history'
 
 export interface LocalSong {
+  scoreTitle?: string
+  composer?: string
   absolute: string
   path: string
   digest: string
@@ -73,8 +76,7 @@ export function localSync(query: Query, batch: Batch, root = () => '/Library', e
         ])
       case 'details': {
         const stats = (await query(statement(`SELECT
-          (SELECT coalesce(sum(size),0) FROM midi_files WHERE path_key NOT IN (SELECT path_key FROM midi_bin) AND (lower(path) GLOB '*.mid'
-            OR lower(path) GLOB '*.midi' OR lower(path) GLOB '*.kar')) AS bytes,
+          (SELECT coalesce(sum(size),0) FROM midi_files WHERE path_key NOT IN (SELECT path_key FROM midi_bin) AND (${syncSourceSql})) AS bytes,
           (SELECT count(DISTINCT song_id) FROM takes) AS practised`)))[0]
         // SQLite extensions vary across mobile OS versions. An unavailable
         // optional statistic must not hide the other counts.
@@ -91,18 +93,17 @@ export function localSync(query: Query, batch: Batch, root = () => '/Library', e
       }
       case 'counts':
         return (await query(statement(`SELECT
-          (SELECT count(*) FROM midi_files WHERE path_key NOT IN (SELECT path_key FROM midi_bin) AND (lower(path) GLOB '*.mid'
-            OR lower(path) GLOB '*.midi' OR lower(path) GLOB '*.kar')) AS song,
+          (SELECT count(*) FROM midi_files WHERE path_key NOT IN (SELECT path_key FROM midi_bin) AND (${syncSourceSql})) AS song,
           (SELECT count(*) FROM takes) AS take,
           (SELECT count(*) FROM lesson_checkpoints) AS checkpoint,
           (SELECT count(*) FROM training_attempts) AS attempt`)))[0]
       case 'inventory':
         return (
           await query(
-            statement(`SELECT f.path,f.digest,f.size,f.fingerprint,s.id AS local,m.data AS metadata,b.removed,r.data AS resetAt,
+            statement(`SELECT f.path,f.digest,f.size,coalesce(x.playback_key,f.fingerprint) AS fingerprint,x.title AS scoreTitle,x.composer,s.id AS local,m.data AS metadata,b.removed,r.data AS resetAt,
         (SELECT count(*) FROM takes WHERE song_id=s.id) AS takes,
         s.history IS NOT NULL AS history,v.data AS curriculum,c.data AS progress,c.saved_at AS saved
-        FROM midi_files f JOIN songs s USING(path_key) LEFT JOIN lesson_checkpoints c ON s.id=c.song_id
+        FROM midi_files f JOIN songs s USING(path_key) LEFT JOIN score_documents x ON x.digest=f.digest LEFT JOIN lesson_checkpoints c ON s.id=c.song_id
         LEFT JOIN sync_meta r ON r.key='reset:'||s.id LEFT JOIN midi_bin b USING(path_key) LEFT JOIN midi_lessons m ON s.id=m.song_id LEFT JOIN curriculum_versions v ON s.id=v.song_id`),
           )
         ).map(({ curriculum, metadata, ...row }) => ({

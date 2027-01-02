@@ -1,3 +1,4 @@
+import { zipSync } from 'fflate'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -46,6 +47,12 @@ test('two clients, retries, stale edits, pagination, restart and restore', async
   assert.equal((await fetch(url + 'info')).status, 401)
   const { generation, diagnostics } = await api('info')
   assert.equal(diagnostics, true)
+  assert.deepEqual((await api('info')).formats, ['mid','midi','kar','xml','musicxml','mxl'])
+  for (const invalid of ['<unrelated/>','<score-partwise/>','PKinvalid']) {
+    const data = Buffer.from(invalid)
+    const hash = createHash('sha256').update(data).digest('hex')
+    assert.equal((await request('blobs/'+hash,'PUT',data)).status,422)
+  }
   assert.equal((await request('diagnostics','GET',undefined,{},'wrong')).status,401)
   for (const device of ['phone', 'pc']) await api('devices/' + device, 'PUT', { label: device })
   const bytes = Buffer.from('4d546864000000060000000101e04d54726b0000000400ff2f00', 'hex')
@@ -62,6 +69,7 @@ test('two clients, retries, stale edits, pagination, restart and restore', async
   const push = async (device, ...operations) =>
     (await api('operations', 'POST', { device, generation, operations })).results.map((r) => r.status)
   const song = { op: 'one', kind: 'song', id: 'song', base: 0, data: { path: 'Piano/A.mid', digest } }
+  assert.deepEqual(await push('pc', {...song,op:'mismatch',data:{path:'Bad.xml',digest}}), ['rejected'])
   assert.deepEqual(await push('pc', song), ['accepted'])
   assert.deepEqual(await push('pc', song), ['duplicate'])
   assert.deepEqual(await push('pc', { ...song, op: 'bad', id: 'bad', data: { path: '../file.mid', digest } }), [
@@ -115,10 +123,29 @@ test('two clients, retries, stale edits, pagination, restart and restore', async
     assert.equal(rest.next, first.through)
     assert.deepEqual([...first.events, ...rest.events].map(e => e.id), large.map(e => e.id))
   }
+  const xml = Buffer.from('<score-partwise><part id="P1"><measure number="1"/></part></score-partwise>')
+  const compressed = Buffer.from(zipSync({
+    'META-INF/container.xml': Buffer.from('<container><rootfiles><rootfile full-path="part.xml"/></rootfiles></container>'),
+    'part.xml': xml,
+  }))
+  const scores = [
+    ['musicxml',xml,'application/vnd.recordare.musicxml+xml'],
+    ['mxl',compressed,'application/vnd.recordare.musicxml'],
+  ]
+  for (const [ext,data,mime] of scores) {
+    const hash = createHash('sha256').update(data).digest('hex')
+    assert.equal((await api('blobs/'+hash,'PUT',data)).stored,true)
+    const item = { ...song,op:ext,id:ext,data:{path:'Study.'+ext,digest:hash} }
+    assert.deepEqual(await push('pc',{...item,op:ext+'wrong',data:{...item.data,path:'Wrong.mid'}}),['rejected'])
+    assert.deepEqual(await push('pc',item),['accepted'])
+    const downloaded = await request('blobs/'+hash)
+    assert.equal(downloaded.headers.get('Content-Type'),mime)
+    assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()),data)
+  }
   const copy = join(dir, 'backup.sqlite'),
     restore = join(dir, 'restored.sqlite')
   const cli = (db, ...args) =>
-    execFileSync(process.execPath, ['--experimental-strip-types', 'server.mts', ...args], {
+    execFileSync(process.execPath, ['--experimental-strip-types', join(import.meta.dirname, '..', 'server.mts'), ...args], {
       env: { ...process.env, PRAXIANO_DB: db },
     })
   cli(file, 'backup', copy)
@@ -139,6 +166,12 @@ test('two clients, retries, stale edits, pagination, restart and restore', async
   assert.equal((await request('info')).status, 401)
   assert.notEqual((await api('info', 'GET', undefined, {}, rotated)).generation, generation)
   assert.equal((await request('ack', 'POST', { generation, cursor: 1, device: 'pc' }, {}, rotated)).status, 410)
+  for (const [,data,mime] of scores) {
+    const hash = createHash('sha256').update(data).digest('hex')
+    const res = await request('blobs/'+hash,'GET',undefined,{},rotated)
+    assert.equal(res.headers.get('Content-Type'),mime)
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()),data)
+  }
   // Damage only the disposable restored copy. The digest still exists,
   // so a missing-blob query alone would not detect this problem.
   const damaged = new DatabaseSync(restore)

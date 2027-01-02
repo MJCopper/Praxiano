@@ -13,7 +13,7 @@ export type Activity = {
   at: number; duration: number; result: string; uploaded: number; downloaded: number; sent: number; received: number
 }
 export const groups = {
-  upload: 'MIDI uploads', download: 'MIDI downloads', rename: 'Renames',
+  upload: 'Song uploads', download: 'Song downloads', rename: 'Renames',
   send: 'Progress and library updates to send', receive: 'Progress and library updates to receive',
   wifi: 'Waiting for Wi-Fi', excluded: 'Excluded or removed on this device',
   conflict: 'Needs review', failed: 'Failed transfers', duplicate: 'Possible duplicates',
@@ -79,7 +79,7 @@ export async function verifyFiles(report: Report, songs: LocalSong[], remote: Ch
   for (const song of songs) {
     signal?.throwIfAborted()
     duplicate('Device', song.digest, song.path)
-    if (report.localVerified % 25 === 0) status?.('Checking local MIDI ' + (report.localVerified + 1) + ' / ' + songs.length)
+    if (report.localVerified % 25 === 0) status?.('Checking local file ' + (report.localVerified + 1) + ' / ' + songs.length)
     try {
       if (await read(song) !== song.digest) record(report, 'integrity', song.path + ' · device checksum mismatch')
     } catch (error) {
@@ -94,7 +94,7 @@ export async function verifyFiles(report: Report, songs: LocalSong[], remote: Ch
   for (let i = 0; i < digests.length; i += 32) {
     signal?.throwIfAborted()
     const batch = digests.slice(i, i + 32)
-    status?.('Checking server MIDI ' + (i + 1) + ' / ' + digests.length)
+    status?.('Checking server file ' + (i + 1) + ' / ' + digests.length)
     for (const digest of await check(batch))
       record(report, 'integrity', seen.get(digest) + ' · missing or damaged server copy')
     report.serverVerified += batch.length

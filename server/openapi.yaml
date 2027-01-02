@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Praxiano personal sync
-  version: 1.1.1
+  version: 1.2.0
   description: Single collection. Use the same bearer token on each device.
 servers:
   - url: /api/v1
@@ -36,7 +36,7 @@ paths:
   /diagnostics:
     get:
       responses:
-        '200': {description: Server generation, event position, MIDI and database bytes and registered devices with last acknowledgement}
+        '200': {description: Server generation, event position, source and database bytes and registered devices with last acknowledgement}
   /blobs/verify:
     post:
       requestBody:
@@ -56,7 +56,7 @@ paths:
   /info:
     get:
       responses:
-        '200': {description: Instance UUID, generation, protocol and transfer limits}
+        '200': {description: Instance UUID, generation, protocol, supported source extensions (formats) and transfer limits}
         '401': {description: Invalid token}
   /devices/{id}:
     put:
@@ -128,12 +128,12 @@ paths:
       responses:
         '200': {description: Stored or already present}
         '413': {description: Over 16 MiB}
-        '422': {description: Invalid MIDI or digest}
+        '422': {description: Invalid MIDI, MusicXML, MXL or digest}
     get:
       parameters:
         - {in: header, name: Range, schema: {type: string}}
       responses:
-        '200': {description: Original MIDI bytes}
+        '200': {description: Original MIDI, MusicXML or MXL bytes}
         '206': {description: Byte range}
         '404': {description: Unavailable}
         '416': {description: Invalid byte range}

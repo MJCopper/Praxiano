@@ -82,6 +82,7 @@ export function androidPracticeDatabase(legacy: () => { path: string; data: unkn
     songInfo: library.info,
     songStats: library.stats,
     checkLyrics: library.checkLyrics,
+    scorePlayback: library.scorePlayback,
     readSong: library.read,
     importInventory: library.inventory,
     importSong: (...args: Parameters<typeof library.save>) => mutate(() => {

@@ -194,8 +194,8 @@ export function scan(files: { path: string }[], retry = false) {
         : /[\\/]Lessons[\\/]| - (Simple|Easy|Medium|Hard)\.midi?$/i.test(p)
           ? 1
           : 2
-    const paths = [...new Set(files.map((f) => f.path).filter((p) => /\.(midi?|kar)$/i.test(p)))]
-    if (selected && !paths.includes(selected) && /\.(midi?|kar)$/i.test(selected)) paths.unshift(selected)
+    const paths = [...new Set(files.map((f) => f.path).filter((p) => /\.(midi?|kar|musicxml|mxl|xml)$/i.test(p)))]
+    if (selected && !paths.includes(selected) && /\.(midi?|kar|musicxml|mxl|xml)$/i.test(selected)) paths.unshift(selected)
     const priorities = new Map(paths.map((path) => [path, priority(path)]))
     paths.sort((a, b) => priorities.get(a)! - priorities.get(b)! || collator.compare(a, b))
     const previous = new Map(useCourse.getState().items.map((i) => [i.path, i]))

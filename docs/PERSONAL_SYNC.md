@@ -12,6 +12,10 @@ You’ll need your private server address and API token. If you run your own ser
 4. Choose **Preview** to see what will change. Select **Connect and sync** and wait for it to finish.
 5. Repeat on your other device using the same address and token. Give it a different name.
 
+## Sync MusicXML scores
+
+Use Praxiano Server 1.2.0 or later and update the app on each device. Sync transfers the original score, including compressed MXL files. Each device prepares playback automatically. If you see a message about skipped scores, [update your server](SERVER.md#update-the-server) and choose **Sync now**.
+
 ## Switch devices
 
 You can practise offline. When you’re back online, pause playback and keep Praxiano open. Choose **Sync now** before switching devices, then **Sync now** on the other device.
@@ -22,7 +26,7 @@ You can practise offline. When you’re back online, pause playback and keep Pra
 
 Update Praxiano on each device and sync them before replacing songs. [Import the revised lessons](LIBRARY_TRAINING.md#update-your-lessons) on one device and choose **Sync now**. On the other devices, close the song, turn off **Progress only** and choose **Sync now**. An unchanged copy will update in place.
 
-If two devices edited the same MIDI independently, check **Preview**. Praxiano keeps a separate copy marked **local** when it can safely save both. Compare the two versions before deleting either one.
+If two devices edited the same song independently, check **Preview**. Praxiano keeps a separate copy marked **local** when it can safely save both. Compare the two versions before deleting either one.
 
 ## If something is missing
 

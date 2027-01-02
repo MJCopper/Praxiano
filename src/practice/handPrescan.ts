@@ -216,7 +216,7 @@ export async function prescanLibrary(): Promise<void> {
       return generation === revision && s.libraryFiles === libraryFiles && s.handPlans === handPlans &&
         s.rhMaxFingers === rhMaxFingers && s.lhMaxFingers === lhMaxFingers && s.handSize === handSize
     }
-    const eligible = libraryFiles.filter(f => /\.(mid|midi|kar)$/i.test(f.path))
+    const eligible = libraryFiles.filter(f => /\.(mid|midi|kar|musicxml|mxl|xml)$/i.test(f.path))
     const queued = new Set(useStore.getState().queue.paths.map(norm))
     const first: typeof eligible = [], later: typeof eligible = []
     const present = new Set<string>()

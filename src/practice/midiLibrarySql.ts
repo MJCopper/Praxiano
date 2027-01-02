@@ -1,7 +1,17 @@
+import type { MusicalDocument } from './musicalDocument'
+import { indexMidi } from '../utils/midiIndex'
 import { fileHasLyrics, LYRICS_VERSION } from '../utils/lyricsCheck'
-import { statement, type SqlStatement, type SqlRow } from './historySql'
+import { statement, type SqlStatement, type SqlRow, type SqlValue } from './historySql'
 
-// File paths are logical library names. Only the content table holds bytes.
+// Source bytes stay in midi_blobs. Playback is disposable and never a second library file.
+// Increment when the canonical index or playback conversion changes. Older
+// rows are rebuilt on demand, without touching history or the source bytes.
+export const scoreVersion = 1
+export const nativeMidiPath = /\.(midi?|kar)$/i
+export const musicXmlPath = /\.(musicxml|xml|mxl)$/i
+export const saveScoreSql = `INSERT OR REPLACE INTO score_playback
+  (digest,format,version,content) VALUES (?,'midi',${scoreVersion},?)`
+
 // Keep entries independent of the practice index so resetting progress is safe.
 export const midiLibrarySchema = [
   "CREATE TABLE IF NOT EXISTS midi_bin_folders (path_key TEXT PRIMARY KEY, path TEXT NOT NULL, removed INTEGER NOT NULL)",
@@ -9,6 +19,36 @@ export const midiLibrarySchema = [
   "CREATE TABLE IF NOT EXISTS midi_lessons (song_id INTEGER PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE, data TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS midi_revisions (song_id INTEGER REFERENCES songs(id) ON DELETE CASCADE, digest TEXT, retired INTEGER, checkpoint TEXT, metadata TEXT, PRIMARY KEY(song_id,digest))",
   'CREATE TABLE IF NOT EXISTS midi_blobs (digest TEXT PRIMARY KEY, content BLOB NOT NULL CHECK(typeof(content) = \'blob\'))',
+  `CREATE TABLE IF NOT EXISTS score_playback (
+    digest TEXT NOT NULL REFERENCES midi_blobs(digest) ON DELETE CASCADE,
+    format TEXT NOT NULL, version INTEGER NOT NULL,
+    content BLOB NOT NULL CHECK(typeof(content)='blob' AND length(content)>0),
+    PRIMARY KEY(digest,format)
+  )`,
+  `CREATE TABLE IF NOT EXISTS score_documents (
+    id INTEGER PRIMARY KEY, digest TEXT UNIQUE NOT NULL REFERENCES midi_blobs(digest) ON DELETE CASCADE,
+    format TEXT NOT NULL, version INTEGER NOT NULL, title TEXT NOT NULL, composer TEXT NOT NULL,
+    credits TEXT NOT NULL, playback_key TEXT NOT NULL
+  )`,
+  'CREATE INDEX IF NOT EXISTS score_title ON score_documents(title COLLATE NOCASE)',
+  'CREATE INDEX IF NOT EXISTS score_composer ON score_documents(composer COLLATE NOCASE)',
+  'CREATE INDEX IF NOT EXISTS score_identity ON score_documents(playback_key)',
+  `CREATE TABLE IF NOT EXISTS score_parts (
+    document INTEGER NOT NULL REFERENCES score_documents(id) ON DELETE CASCADE,
+    part TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY(document,part)
+  )`,
+  `CREATE TABLE IF NOT EXISTS score_measures (
+    document INTEGER NOT NULL REFERENCES score_documents(id) ON DELETE CASCADE,
+    part TEXT NOT NULL, measure INTEGER NOT NULL, label TEXT NOT NULL, length REAL NOT NULL,
+    PRIMARY KEY(document,part,measure)
+  )`,
+  `CREATE TABLE IF NOT EXISTS score_events (
+    document INTEGER NOT NULL REFERENCES score_documents(id) ON DELETE CASCADE,
+    part TEXT NOT NULL, measure INTEGER NOT NULL, position INTEGER NOT NULL, kind TEXT NOT NULL,
+    onset REAL NOT NULL, duration REAL NOT NULL, voice TEXT, staff TEXT, pitch REAL,
+    fingers TEXT, lyrics TEXT, harmony TEXT, markings TEXT, channel INTEGER, velocity INTEGER,
+    PRIMARY KEY(document,part,measure,position)
+  ) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS midi_lyrics (
     digest TEXT PRIMARY KEY REFERENCES midi_blobs(digest) ON DELETE CASCADE,
     version INTEGER NOT NULL, present INTEGER NOT NULL
@@ -22,8 +62,8 @@ export const midiLibrarySchema = [
   'CREATE TABLE IF NOT EXISTS midi_library_state (id INTEGER PRIMARY KEY, root TEXT NOT NULL, imported INTEGER NOT NULL)',
 ].map(sql => statement(sql))
 
-export function lyricsMetadata(digest: string, bytes: Uint8Array) {
-  const lyrics = fileHasLyrics(bytes)
+export function lyricsMetadata(digest: string, bytes: Uint8Array, writtenLyrics = false) {
+  const lyrics = writtenLyrics || fileHasLyrics(bytes)
   return { lyrics, command: statement(
     'INSERT OR REPLACE INTO midi_lyrics(digest,version,present) VALUES (?,?,?)',
     digest, LYRICS_VERSION, Number(lyrics)) }
@@ -74,4 +114,39 @@ export async function midiStats(
     }
   }
   return results
+}
+
+// One index per source digest. Bind the digest once per batch, keeping note
+// rows compact even on older Android devices with a 999-parameter limit.
+export function writtenScoreWrites(digest: string, score: MusicalDocument, playbackKey: string): SqlStatement[] {
+  const commands = [
+    statement('DELETE FROM score_documents WHERE digest=?', digest),
+    statement(`INSERT INTO score_documents(digest,format,version,title,composer,credits,playback_key)
+      VALUES (?,?,?,?,?,?,?)`, digest, score.format, scoreVersion, score.title, score.composer, score.credits, playbackKey),
+  ]
+  function append(table: string, rows: SqlValue[][]) {
+    if (!rows.length) return
+    const width = rows[0].length
+    const limit = Math.floor(998 / width)
+    const tuple = '(' + Array(width).fill('?').join(',') + ')'
+    for (let i = 0; i < rows.length; i += limit) {
+      const group = rows.slice(i, i + limit)
+      commands.push(statement(`INSERT INTO ${table} SELECT d.id, v.* FROM score_documents d
+        CROSS JOIN (VALUES ${group.map(() => tuple).join(',')}) v WHERE d.digest=?`, ...group.flat(), digest))
+    }
+  }
+  append('score_parts', score.parts.map(p => [p.id,p.name]))
+  append('score_measures', score.measures.map(m => [m.part,m.index,m.label,m.length]))
+  append('score_events', score.events.map(e => [e.part,e.measure,e.order,e.kind,e.onset,e.duration,
+    e.voice,e.staff,e.pitch,e.fingers,e.lyrics,e.harmony,e.markings,e.channel ?? null,e.velocity ?? null]))
+  return commands
+}
+
+export const sourceIndexJoin = `LEFT JOIN score_documents d ON d.digest=f.digest AND d.version=${scoreVersion}`
+export const playbackLookup = `FROM score_playback p JOIN score_documents d USING(digest)
+  WHERE p.digest=? AND p.format='midi' AND p.version=${scoreVersion} AND d.version=${scoreVersion}`
+
+export function midiIndexWrites(digest: string, bytes: Uint8Array, key: string) {
+  const doc = indexMidi(bytes)
+  return doc ? writtenScoreWrites(digest, doc, key) : []
 }

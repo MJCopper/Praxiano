@@ -6,5 +6,11 @@
     "start": "node --experimental-strip-types server.mts",
     "test": "node --experimental-strip-types --test tests/server.mjs"
   },
-  "engines": {"node": ">=22.18"}
+  "engines": {
+    "node": ">=22.18"
+  },
+  "dependencies": {
+    "@xmldom/xmldom": "0.8.15",
+    "fflate": "0.8.3"
+  }
 }

@@ -9,7 +9,7 @@
 
 <p align="center"><strong>Learn piano at your own pace with the songs you love.</strong></p>
 
-Open a MIDI file and follow the falling notes. Play on a MIDI keyboard, your computer keyboard or the on-screen piano. In **Wait mode**, the song waits for you to play each note or chord.
+Open a MIDI or MusicXML file and follow the falling notes. Play on a MIDI keyboard, your computer keyboard or the on-screen piano. In **Wait mode**, the song waits for you to play each note or chord.
 
 [Install Praxiano](docs/INSTALLATION.md) · [Player guide](docs/README.md) · [Personal sync](docs/PERSONAL_SYNC.md) · [What's new](docs/CHANGELOG.md)
 
@@ -17,7 +17,7 @@ Open a MIDI file and follow the falling notes. Play on a MIDI keyboard, your com
 
 ## Play your first song
 
-1. Choose **Library → Manage library → Import file** and select a MIDI song.
+1. Choose **Library → Manage library → Import MIDI / XML** and select a song.
 2. Choose **Practice**. If asked, select **Make it a lesson** to practise each hand separately and track your progress.
 3. Open **☰ → Practice Controls**, check that **Wait** is on and choose a hand. Close the window and press **Play** if needed. When a note reaches the line above the piano, play the matching key. For a chord, play all the highlighted keys.
 
@@ -44,7 +44,7 @@ By default, **blue** guides your right hand and **orange** guides your left. To 
 | See which bars need another try | **Progress** |
 | Record MIDI or simplify a song | **Studio** |
 
-Praxiano uses your own MIDI files. You can start with **Exercises** without adding a song.
+Praxiano uses your own MIDI and MusicXML files. You can start with **Exercises** without adding a song.
 
 ## Credits and licence
 

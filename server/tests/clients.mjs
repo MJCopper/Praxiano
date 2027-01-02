@@ -1,3 +1,5 @@
+import { zipSync } from 'fflate'
+import { songKey } from '../../src/utils/songIdentity.ts'
 import { newReport } from '../../src/sync/diagnostics.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -56,7 +58,7 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
           sent++
           return lib.read(p.path).toString('base64')
         }
-        if (action === 'import') return lib.replaceSong(join(root, p.path), Buffer.from(p.bytes, 'base64'), p.previous, p.lesson)
+        if (action === 'import') return lib.importBytes(join(root, p.path), Buffer.from(p.bytes, 'base64'), p.previous, p.lesson)
         if (action === 'rename') return lib.move([{ oldPath: p.path, newPath: join(root, p.to) }])
         return db.sync(action, p)
       },
@@ -286,4 +288,67 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
   assert.equal(b.lib.files().length,2)
   assert.deepEqual(b.lib.read(b.path),bytes)
   assert.deepEqual(b.lib.read(b.lib.files().find(f => f.name.includes('local')).path),divergent)
+
+  const scores = create('Score-PC'), receiver = create('Score-Phone')
+  options.folder = 'Scores'
+  const makeXml = pitch => Buffer.from(`<?xml version="1.0"?>
+    <score-partwise version="4.0">
+      <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+      <part id="P1"><measure number="1">
+        <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+        <note><pitch><step>${pitch}</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>
+      </measure></part>
+    </score-partwise>`)
+  const mxl = Buffer.from(zipSync({
+    'META-INF/container.xml': Buffer.from('<container><rootfiles><rootfile full-path="score.xml"/></rootfiles></container>'),
+    'score.xml': makeXml('C'),
+  }))
+  const sourceFiles = [['Piece.xml', makeXml('C')], ['Other.musicxml', makeXml('D')], ['Test.mxl', mxl]]
+  for (const [name,data] of sourceFiles) await scores.lib.importBytes(join(scores.lib.root(),'Scores',name), data)
+  const song = join(scores.lib.root(),'Scores','Piece.xml')
+  const target = join(receiver.lib.root(),'Scores','Piece.xml')
+  scores.db.save(song,{v:1,sessions:[{id:201,notes:1,takes:[{at:202,hand:'R',realSec:1}]}]})
+  scores.db.checkpoint(song,{cue:2})
+  scores.marks({favourite:true,tags:['score'],hands:{...hands,count:1,manual:{0:'R'},auto:{}}})
+  const scoreFetch = globalThis.fetch
+  globalThis.fetch = async (...args) => {
+    const res = await scoreFetch(...args)
+    if (!String(args[0]).endsWith('/info')) return res
+    const info = await res.json()
+    delete info.formats
+    return Response.json(info)
+  }
+  try { assert.match(await scores.sync(true), /3 scores skipped/) }
+  finally { globalThis.fetch = scoreFetch }
+  await scores.sync()
+  options.progressOnly = true
+  await receiver.sync()
+  assert.equal(receiver.lib.files().length,0)
+  options.progressOnly = false
+  await receiver.sync()
+  assert.equal((await receiver.db.sync('counts')).song,3)
+  assert.equal((await receiver.db.sync('details')).bytes,sourceFiles.reduce((n,[,data])=>n+data.length,0))
+  const rows = await receiver.db.sync('inventory')
+  for (const [name,data] of sourceFiles) {
+    const path = join(receiver.lib.root(),'Scores',name)
+    assert.deepEqual(receiver.lib.read(path),data)
+    const row = rows.find(r=>r.path===path)
+    const playback = Buffer.from(await receiver.lib.scorePlayback(path,row.digest),'base64')
+    assert.equal(playback.toString('ascii',0,4),'MThd')
+    assert.equal(row.fingerprint,songKey(Uint8Array.from(playback).buffer))
+  }
+  assert.equal((await receiver.db.sync('counts')).take,1)
+  assert.deepEqual(receiver.marks(),scores.marks())
+  const prior=rows.find(r=>r.path===target)
+  assert.equal(JSON.parse(prior.progress).cue,2)
+  assert.equal((await receiver.inspect(true)).localVerified,3)
+  await scores.lib.importBytes(song,makeXml('E'),{from:song,digest:scores.lib.info(song).digest})
+  await scores.sync()
+  await receiver.sync()
+  assert.deepEqual(receiver.lib.read(target),makeXml('E'))
+  const current=(await receiver.db.sync('inventory')).find(r=>r.path===target)
+  assert.equal(current.local,prior.local)
+  assert.notEqual(current.fingerprint,prior.fingerprint)
+  assert.equal(current.progress,null)
+  assert.equal((await receiver.db.sync('counts')).take,1)
 })
