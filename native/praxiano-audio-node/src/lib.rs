@@ -16,6 +16,7 @@ pub struct StartOptions {
     /// Loaded in order; later sets win for presets they have
     pub soundfonts: Vec<String>,
     pub exclusive: bool,
+    pub device_config: Option<String>,
 }
 
 #[napi(object)]
@@ -62,16 +63,19 @@ pub struct NativeEngine { e: Option<Engine> }
 impl NativeEngine {
     #[napi(constructor)]
     pub fn new(o: StartOptions) -> Result<Self> {
-        let e = Engine::start(EngineConfig {
+        let e = Engine::start_with_device(EngineConfig {
             fluid_dir: o.fluid_dir.into(),
             soundfonts: o.soundfonts.into_iter().map(Into::into).collect(),
             mode: if o.exclusive { OutputMode::Exclusive } else { OutputMode::Shared },
             // Praxiano's renderer owns the keyboard (Web MIDI, its filters and
             // settings) and forwards live keys with `midi()`
             midi_inputs: false,
-        }).map_err(Error::from_reason)?;
+        }, o.device_config).map_err(Error::from_reason)?;
         Ok(NativeEngine { e: Some(e) })
     }
+
+    #[napi]
+    pub fn show_device(&self) { if let Some(engine) = &self.e { engine.show_device(); } }
 
     fn send(&self, c: Command) { if let Some(e) = &self.e { e.send(c); } }
 
@@ -140,7 +144,7 @@ impl NativeEngine {
         Ok(Status {
             position: s.position(),
             playing: s.playing.load(Relaxed),
-            mode: match s.mode.load(Relaxed) { 0 => "exclusive", 1 => "shared", _ => "none" }.into(),
+            mode: match s.mode.load(Relaxed) { 0 => "exclusive", 1 => "shared", 2 => "asio", _ => "none" }.into(),
             rate: s.rate.load(Relaxed),
             period_frames: s.period_frames.load(Relaxed),
             buffer_frames: s.buffer_frames.load(Relaxed),

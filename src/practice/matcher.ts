@@ -12,6 +12,7 @@ import { eventCursor } from '../audio/eventCursor'
 export type Hand = 'L' | 'R'
 
 export interface Expected {
+  velocity?: number
   octave?: number
   midi: number          // as you should play it (the key change already added)
   time: number          // in the song, seconds

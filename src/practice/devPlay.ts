@@ -12,7 +12,7 @@ import type { Expected } from './matcher'
 // ── Dev Tools for practice mode: playing without a USB keyboard ──────────────
 // Everything goes through a simulated keyboard (Settings › Dev Tools ›
 // Simulated keyboards), so Praxiano hears it exactly as it hears a real one:
-// - clicking the on-screen keys, or the computer keyboard's two letter rows;
+// - the computer keyboard’s two letter rows;
 // - a virtual pianist who plays your part the way you ask: spot on, early,
 //   late, wrong or missed notes, hesitating, rolled chords, one hand only.
 // Session only, nothing saved; dev mode and test builds only.
@@ -32,24 +32,6 @@ export function pluggedSim(): string | null {
   return sim.models.find(m => sim.isPlugged(m.key))?.key ?? null
 }
 const playing = () => simAvailable && usePractice.getState().active && useDevPractice.getState().keysPlay
-
-// ── Clicking the on-screen keys (Keyboard.tsx asks first) ────────────────────
-const clicked = new Set<number>()
-/** True when the click was taken as playing */
-export function devClickKey(midi: number, glide = false): boolean {
-  const key = pluggedSim()
-  if (!playing() || !key) return false
-  if (glide) { for (const n of clicked) sim.noteOff(key, n); clicked.clear() }
-  if (!clicked.has(midi)) { sim.noteOn(key, midi, 90); clicked.add(midi) }
-  return true
-}
-if (typeof window !== 'undefined') {
-  window.addEventListener('mouseup', () => {
-    const key = pluggedSim()
-    if (key) for (const n of clicked) sim.noteOff(key, n)
-    clicked.clear()
-  })
-}
 
 // ── The computer keyboard: two rows, as in a tracker ─────────────────────────
 // Upper row Q 2 W 3 E R 5 T 6 Y 7 U I 9 O 0 P (from C of the chosen octave),

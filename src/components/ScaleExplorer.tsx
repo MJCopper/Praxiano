@@ -362,7 +362,6 @@ export default function ScaleExplorer() {
   const setProgressionVoicing = useStore(s => s.setProgressionVoicing)
   const setAccidentals = useStore(s => s.setAccidentals)
   const explorerOctave = useStore(s => s.explorerOctave)
-  const starmapEnabled = useStore(s => s.starmapEnabled)
 
   // ── Window position — where you last dragged it, else centred on the window
   // with its bottom edge just above the keyboard's chord display row. Read each
@@ -387,11 +386,8 @@ export default function ScaleExplorer() {
   // ── The chord sounding now, for the Starmap's star — set beside every
   // chord the explorer strikes, cleared when the key or scale changes. ────
   const [litChord, setLitChord] = useState<LitChord | null>(null)
-  // ── Circle shown: the Circle of Fifths by default, the Starmap when the
-  // STARMAP row's switch is on — available once Settings › Appearance ›
-  // Starmap is on. Kept for the session (closing the explorer keeps it). ──
   const [starmapView, setStarmapView] = useState(false)
-  const showStarmap = starmapEnabled && starmapView
+  const showStarmap = starmapView
   const watchKeys = showStarmap && scaleExplorerOpen && !scaleExplorerMinimized
   const midiHeldKeys = useLiveKeys(s => watchKeys ? s.midiHeldKeys : null)
   // ── Starmap ring order: by semitone (default) or by fifths ───────────────
@@ -401,7 +397,6 @@ export default function ScaleExplorer() {
   // ── Progression state ─────────────────────────────────────────────────────
   const [selectedProg, setSelectedProg] = useState<number | null>(null)
   const [progPlaying, setProgPlaying] = useState(false)
-  const [progStep, setProgStep] = useState(0)
   const [progSpeed, setProgSpeed] = useState<ProgSpeed>('med')
 
   // ── Info row: currently playing chord context ─────────────────────────────
@@ -567,7 +562,6 @@ export default function ScaleExplorer() {
     progRunningRef.current = false
     if (progTimerRef.current) { clearTimeout(progTimerRef.current); progTimerRef.current = null }
     setProgPlaying(false)
-    setProgStep(0)
   }, [])
 
   // ── Cancel all scheduled scale-play note timers (any chord that sounds calls
@@ -824,7 +818,6 @@ export default function ScaleExplorer() {
       invCount: inversionOf(resolved.rootPc, semis, notes),
       noteCount: notes.length,
     })
-    setProgStep(step)
     const pcs = new Set(semis.map(st => (resolved.rootPc + st) % 12))
     const tileIdx = diatonicChords.findIndex(c => c.tonePcs.length === pcs.size && c.tonePcs.every(pc => pcs.has(pc)))
     setSelectedDegree(tileIdx >= 0 ? tileIdx : null)
@@ -1123,14 +1116,12 @@ export default function ScaleExplorer() {
               <StarmapRing
                 cx={CX} cy={CY}
                 layout={ringLayout}
-                scaleName={scale.name}
                 tonicPc={selectedRoot}
                 scalePcs={selectedRoot === null ? [] : scale.intervals.map(iv => (selectedRoot + iv) % 12)}
                 blueNotePc={selectedRoot !== null && scale.blueNote !== undefined ? (selectedRoot + scale.blueNote) % 12 : null}
                 litChord={heldChord ?? litChord}
                 naming={displayNaming}
                 accidentals={accidentals}
-                keyQuality={starmapSide}
                 morphMs={Math.min(400, Math.round(SPEED_MS[progSpeed] * 0.6))}
                 onPickNote={pc => pickKey(pc, starmapSide, true)}
               />
@@ -1588,23 +1579,22 @@ export default function ScaleExplorer() {
         </SettingRow>
 
         {/* Starmap — swaps the Circle of Fifths for the Starmap (made
-            available in Settings › Appearance); in Starmap mode Major | Minor
+            available here); in Starmap mode Major | Minor
             decides which key a clicked note picks */}
         <SettingRow
           title={t`Starmap`}
           oneLine
-          desc={!starmapEnabled ? t`Turn on in Settings › Appearance` : showStarmap ? t`Major or minor keys` : t`Swap the circle for the Starmap`}
+          desc={showStarmap ? t`Major or minor keys` : t`Swap the circle for the Starmap`}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Tooltip oneLine title={!starmapEnabled ? t`Turn on in Settings › Appearance` : showStarmap ? t`Back to the Circle of Fifths` : t`Show the Starmap`}>
+            <Tooltip oneLine title={showStarmap ? t`Back to the Circle of Fifths` : t`Show the Starmap`}>
               <button
-                onClick={() => { if (starmapEnabled) setStarmapView(v => !v) }}
-                disabled={!starmapEnabled}
+                onClick={() => { setStarmapView(v => !v) }}
                 aria-pressed={showStarmap}
                 style={{
                   display: 'flex', alignItems: 'center', background: 'none', border: 'none', padding: 0,
-                  cursor: starmapEnabled ? 'pointer' : 'default',
-                  color: !starmapEnabled ? 'var(--state-disabled)' : showStarmap ? 'var(--text-amber)' : 'var(--text-inactive)',
+                  cursor: 'pointer',
+                  color: showStarmap ? 'var(--text-amber)' : 'var(--text-inactive)',
                 }}
               >
                 {showStarmap ? <ToggleRight size={20} strokeWidth={1.5} /> : <ToggleLeft size={20} strokeWidth={1.5} />}

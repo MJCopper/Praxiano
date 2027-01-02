@@ -114,7 +114,7 @@ const ms = (t: number) => Math.round(t * 1000) / 1000
 
 // The source's beat layer, moved onto the target's time. Takes over from the
 // very start of the song, replacing every kept tempo.
-export function copiedSegment(source: ParsedMidi, target: ParsedMidi, match: SongMatch): TempoSegment | null {
+export function copiedSegment(source: ParsedMidi, match: SongMatch): TempoSegment | null {
   const grid = fileGridOf(source)
   const { warp, slope } = match
   const place = (ts: number[]) => ts.map(t => ms(warp(t))).filter(t => t >= 0)

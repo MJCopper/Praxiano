@@ -17,18 +17,22 @@ import { requestHandReview } from '../../practice/handPrescan'
 import { playBackNote } from '../../hooks/useMidiInput'
 import type { Hand, ParsedMidi } from '../../types'
 
-export function HandReview({ settings = false }: { settings?: boolean }) {
+export function HandReview({ editor = false }: { editor?: boolean }) {
   const song = useStore((s) => s.midi?._unmoved ?? s.midi)
   const key = useStore((s) => s.songKey)
   const [open, setOpen] = useState(false)
-  if (!key || !song) return settings ? <span>Open a piano song first.</span> : null
+  if (!key || !song) return editor ? <span>Open a piano song first.</span> : null
+  if (editor) return <section className="coach-options" aria-label="Hand assignment">
+    <h3>Hand assignment</h3>
+    <Review key={key} id={key} song={song._beforeHands ?? song} />
+  </section>
   return (
     <details
       onToggle={(e) => {
         if (e.target === e.currentTarget) setOpen(e.currentTarget.open)
       }}
     >
-      <summary>{settings ? 'Review this song' : 'Hand assignment'}</summary>
+      <summary>Hand assignment</summary>
       {open && <Review key={key} id={key} song={song._beforeHands ?? song} />}
     </details>
   )

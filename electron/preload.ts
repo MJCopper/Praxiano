@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
 // ── zoom:changed needs more than one live listener at once — App.tsx (the
-// hint toast) and SettingsPanel.tsx (the live Appearance readout) are both
+// hint toast) and SettingsPanel.tsx (the live Visual Settings readout) are both
 // mounted simultaneously. removeAllListeners (the offX pattern every other
 // push-event channel here uses) is only safe when a channel has at most one
 // listener for the app's whole lifetime; with two, either side's cleanup
@@ -33,8 +33,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
   vst: {
     available: () => ipcRenderer.invoke('vst:available'),
     scan: () => ipcRenderer.invoke('vst:scan'),
-    open: (id: string) => ipcRenderer.invoke('vst:open', id),
+    open: (id: string, driver?: string) => ipcRenderer.invoke('vst:open', id, driver),
+    release: () => ipcRenderer.invoke('vst:release'),
     command: (cmd: string | number[]) => ipcRenderer.send('vst:command', cmd),
+    onDevice: (fn: (id: string, description: string) => void) => {
+      const listener = (_event: unknown, id: string, description: string) => fn(id, description)
+      ipcRenderer.on('vst:device', listener)
+      return () => { ipcRenderer.removeListener('vst:device', listener) }
+    },
     onLatency: (fn:(id:string,us:number)=>void)=>{
       const listener=(_event:unknown,id:string,us:number)=>fn(id,us)
       ipcRenderer.on('vst:latency',listener)
@@ -57,7 +63,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getPrefs:           (keys?: string[]) => ipcRenderer.invoke('prefs:get', keys),
   setPrefs:           (data: any) => ipcRenderer.invoke('prefs:set', data),
   importClientPrefs:  (prefs: Record<string, unknown>) => ipcRenderer.invoke('prefs:client', prefs),
-  setLanguage:        (code: string) => ipcRenderer.invoke('language:set', code),
   i18nBoot:           () => ipcRenderer.sendSync('i18n:boot'),
   i18nRefresh:        (force?: boolean) => ipcRenderer.invoke('i18n:refresh', force),
   i18nDownload:       (code: string) => ipcRenderer.invoke('i18n:download', code),
@@ -67,11 +72,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openFolder:         () => ipcRenderer.invoke('dialog:openFolder'),
   scanMidiFolder:     (path: string) => ipcRenderer.invoke('fs:scanMidiFolder', path),
   originalOf:         (path: string) => ipcRenderer.invoke('library:originalOf', path),
-  findMovedSongs:     (wanted: string[], library: string[], dryRun?: boolean) => ipcRenderer.invoke('library:findMoved', wanted, library, dryRun),
   versionsOf:         (path: string) => ipcRenderer.invoke('library:versionsOf', path),
   removeVersion:      (path: string) => ipcRenderer.invoke('library:removeVersion', path),
-  getDemoFolder:      () => ipcRenderer.invoke('app:getDemoFolder'),
-  readLicenses:       () => ipcRenderer.invoke('app:readLicenses'),
   loadMidiFromPath:   (path: string) => ipcRenderer.invoke('fs:loadMidiFromPath', path),
   saveExport: async (songPath: string, libraryFolder: string | null, fileName: string, bytes: Uint8Array) => {
     const path = await ipcRenderer.invoke('export:save', songPath, libraryFolder, fileName, bytes)
@@ -164,13 +166,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // App zoom (Ctrl +/−/0)
   getZoom:             () => ipcRenderer.invoke('zoom:get'),
   setZoom:             (percent: number) => ipcRenderer.invoke('zoom:set', percent),
-  setFitToWindow:      (on: boolean) => ipcRenderer.invoke('zoom:fit', on),
-  onZoomChanged:       (fn: (data: { percent: number; capped: boolean }) => void) => {
+  onZoomChanged:       (fn: (data: { percent: number; capped: boolean; max: number; automatic: boolean }) => void) => {
     const wrapped = (_e: unknown, data: any) => fn(data)
     zoomListeners.set(fn, wrapped)
     ipcRenderer.on('zoom:changed', wrapped)
   },
-  offZoomChanged:      (fn: (data: { percent: number; capped: boolean }) => void) => {
+  offZoomChanged:      (fn: (data: { percent: number; capped: boolean; max: number; automatic: boolean }) => void) => {
     const wrapped = zoomListeners.get(fn)
     if (wrapped) { ipcRenderer.off('zoom:changed', wrapped); zoomListeners.delete(fn) }
   },

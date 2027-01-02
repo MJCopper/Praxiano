@@ -13,7 +13,7 @@ export function runPartRolesTest(): number {
   const beats = Array.from({ length: D * 2 }, (_, i) => i * 0.5)
   // a tune: steps up and down a scale, a breath every 8 bars
   const scale = [67, 69, 71, 72, 74, 72, 71, 69]
-  const tune = beats.filter((t, i) => i % 16 < 14).map((t, i) => n(scale[i % 8] + (Math.floor(i / 32) % 2 ? 2 : 0), t, 0.45))
+  const tune = beats.filter((_, i) => i % 16 < 14).map((t, i) => n(scale[i % 8] + (Math.floor(i / 32) % 2 ? 2 : 0), t, 0.45))
   const bass = beats.filter((_, i) => i % 2 === 0).map((t, i) => n([36, 41, 43, 36][Math.floor(i / 4) % 4], t, 0.9))
   const strum = beats.flatMap(t => [55, 59, 62].map(m => n(m, t, 0.2)))
   const chords = beats.filter((_, i) => i % 4 === 0).flatMap((t, i) => ([[60, 64, 67], [60, 65, 69], [62, 67, 71], [59, 62, 67]][i % 4]).map(m => n(m, t, 1.8)))

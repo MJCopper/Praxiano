@@ -69,12 +69,11 @@ export function parseRgb(css: string): Rgb | null {
 
 // ── Note messages ────────────────────────────────────────────────────────────
 // Lit before → lit now: note-offs for keys going dark, note-ons for new ones
-export function noteLightMessages(before: Iterable<number>, now: Iterable<number>, channel: number): number[][] {
-  const was = new Set(before), is = new Set(now)
+export function noteLightMessages(was: ReadonlyMap<number, Rgb>, is: ReadonlyMap<number, Rgb>, channel: number): number[][] {
   const ch = (channel - 1) & 0x0F
   const out: number[][] = []
-  for (const n of was) if (!is.has(n)) out.push([0x80 | ch, n, 0])
-  for (const n of is) if (!was.has(n)) out.push([0x90 | ch, n, LIGHT_VELOCITY])
+  for (const n of was.keys()) if (!is.has(n)) out.push([0x80 | ch, n, 0])
+  for (const n of is.keys()) if (!was.has(n)) out.push([0x90 | ch, n, LIGHT_VELOCITY])
   return out
 }
 
@@ -112,7 +111,7 @@ export function partyKeysColours(changes: Map<number, Rgb | null>): number[] | n
 export function colourChanges(before: Map<number, Rgb>, now: Map<number, Rgb>): Map<number, Rgb | null> {
   const out = new Map<number, Rgb | null>()
   for (const n of before.keys()) if (!now.has(n)) out.set(n, null)
-  for (const [n, c] of now) { const b = before.get(n); if (!b || b.join() !== c.join()) out.set(n, c) }
+  for (const [n, c] of now) { const b = before.get(n); if (!b || b[0] !== c[0] || b[1] !== c[1] || b[2] !== c[2]) out.set(n, c) }
   return out
 }
 
@@ -147,22 +146,20 @@ export const oneSmartEnter = (): number[][] => [
   [0xF0, 0x00, 0x20, 0x2B, 0x69, 0x00, 0x00, 0x55, 0x79, 0xF7],
   [0xF0, 0x00, 0x20, 0x2B, 0x69, 0x16, 0x02, 0x00, 0xF7],
 ]
-export function oneSmartMessages(before: Iterable<number>, now: Iterable<number>): number[][] {
-  const was = new Set(before), is = new Set(now)
+export function oneSmartMessages(was: ReadonlyMap<number, Rgb>, is: ReadonlyMap<number, Rgb>): number[][] {
   const msg = (n: number, on: boolean) => [0xA2, n - ONE_LOW, on ? 1 : 0]
   const fits = (n: number) => n >= ONE_LOW && n < ONE_LOW + ONE_KEYS
   const out: number[][] = []
-  for (const n of was) if (!is.has(n) && fits(n)) out.push(msg(n, false))
-  for (const n of is) if (!was.has(n) && fits(n)) out.push(msg(n, true))
+  for (const n of was.keys()) if (!is.has(n) && fits(n)) out.push(msg(n, false))
+  for (const n of is.keys()) if (!was.has(n) && fits(n)) out.push(msg(n, true))
   return out
 }
 
 // ── Vangoa ───────────────────────────────────────────────────────────────────
-export function vangoaMessages(before: Iterable<number>, now: Iterable<number>): number[][] {
-  const was = new Set(before), is = new Set(now)
+export function vangoaMessages(was: ReadonlyMap<number, Rgb>, is: ReadonlyMap<number, Rgb>): number[][] {
   const msg = (n: number, on: boolean) => [0xF0, 0x4D, 0x4C, 0x4E, 0x45, n & 0x7F, on ? 1 : 0, 0xF7]
   const out: number[][] = []
-  for (const n of was) if (!is.has(n)) out.push(msg(n, false))
-  for (const n of is) if (!was.has(n)) out.push(msg(n, true))
+  for (const n of was.keys()) if (!is.has(n)) out.push(msg(n, false))
+  for (const n of is.keys()) if (!was.has(n)) out.push(msg(n, true))
   return out
 }

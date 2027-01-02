@@ -191,13 +191,11 @@ void main(){
   if(r2>=1. || vAge>=1.) discard;
   float r=sqrt(r2), t=vAge, k=vStyle.y;
   float light;
-  if(k==1.) light=exp(-65.*abs(r-.12-.72*t));
-  else if(k==2.) light=1.-smoothstep(.35,.98,r);
+  if(k==2.) light=1.-smoothstep(.35,.98,r);
   else if(k==5.) light=exp(-12.*abs(p.x))*max(0.,1.-abs(p.y));
   else {
     light=exp(-4.5*r2);
     if(k==3.) light*=.65+.3*sin(p.x*7.+p.y*5.+t*6.);
-    else if(k==4.) light+=pow(abs(cos(5.*atan(p.y,p.x))),12.)*max(0.,1.-r);
   }
   float bloom=uParams.x*max(0.,light-uParams.y)*.32;
   float alpha=clamp((light+bloom)*vStyle.z*(1.-t)*(1.-smoothstep(.84,1.,r)),0.,1.);

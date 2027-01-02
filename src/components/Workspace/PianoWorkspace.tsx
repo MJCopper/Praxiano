@@ -1,3 +1,4 @@
+import { SongPosition } from './SongPosition'
 import { OctavePrompt } from '../Practice/RangeControl'
 import { createPortal } from 'react-dom'
 import { KeyboardOutlet } from '../Keyboard/KeyboardOutlet'
@@ -23,7 +24,8 @@ import { TrainingPanel } from '../Training/Training'
 import { CountInOverlay } from '../CountInOverlay'
 
 // Keep the renderer and keyboard in fixed React slots across every mode.
-export const PianoWorkspace = memo(function PianoWorkspace({ mobile, keyboardMode, keyboardHost }: {
+export const PianoWorkspace = memo(function PianoWorkspace({ mobile, keyboardMode, keyboardHost, showPosition }: {
+  showPosition: boolean
   mobile?: MobileUi
   keyboardMode: KeyboardMode
   keyboardHost: HTMLDivElement
@@ -54,6 +56,7 @@ export const PianoWorkspace = memo(function PianoWorkspace({ mobile, keyboardMod
           {scoreView && <ScoreView practicing={practicing} split={splitView} />}
           {reference && <ReferenceView view={reference} />}
           <div className="pf-roll-info" hidden={trainingOpen || editing || surface === 'overlay'}>
+            {showPosition && surface === 'song' && <SongPosition />}
             {practicing && surface === 'song' && !trainingOpen && !editing && <PracticeStats />}
             <div className="pf-chord" ref={setChordSlot} />
           </div>

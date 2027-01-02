@@ -1,20 +1,13 @@
-import { useState, useRef, useEffect, createContext, useContext, type ReactNode } from 'react'
+import { useState, useRef, useEffect, type ReactNode } from 'react'
 import {
-  ChevronDown, ChevronLeft, ChevronRight, Check, ToggleLeft, ToggleRight, ZoomIn, ZoomOut, RotateCcw, CloudDownload, Star,
+  ChevronLeft, ChevronRight, ToggleLeft, ToggleRight, ZoomIn, ZoomOut, RotateCcw, CloudDownload, Star,
 } from 'lucide-react'
 import { useStore } from '../../store'
-import { isHex } from '../../utils/handPalette'
-import { TRACK_COLOR_PALETTE } from '../../utils/colors'
 import Tooltip from '../Tooltip'
 import { useUpdateState, pressUpdateButton } from '../../hooks/useUpdateCheck'
 import { useStoreReview, requestStoreReview } from '../../hooks/useStoreReview'
 import { t } from '../../utils/i18n'
 import { simAvailable } from '../../utils/midiSimulator'
-
-// ── Which panel a control is drawn in — Setup (the drawer) or the Settings
-// window — for the few controls that differ between the two. ─────────────
-export const SurfaceContext = createContext<'setup' | 'window'>('window')
-export const useSurface = () => useContext(SurfaceContext)
 
 // Shared controls for the Settings window.
 
@@ -52,47 +45,10 @@ export function BetaBadge() {
   )
 }
 
-// ── Collapsible section — clickable header row (amber icon + label + chevron) that
-// mounts/unmounts children; amber color applied once here, propagates to all 7 groups.
-export function CollapsibleSection({ icon, label, defaultCollapsed = false, collapsed: controlledCollapsed, onToggle, action, children }: {
-  icon: React.ReactNode
-  label: string
-  // ── Optional button before the chevron — its clicks
-  // never fold the group. ──
-  action?: React.ReactNode
-  defaultCollapsed?: boolean
-  collapsed?: boolean
-  onToggle?: () => void
-  children: React.ReactNode
-}) {
-  const [internalCollapsed, setInternalCollapsed] = useState(defaultCollapsed)
-  const isControlled = controlledCollapsed !== undefined
-  const collapsed = isControlled ? controlledCollapsed : internalCollapsed
-  const toggle = isControlled ? (onToggle ?? (() => {})) : () => setInternalCollapsed(c => !c)
-
-  return (
-    <div>
-      <div className="settings-section-bar">
-        <button type="button" aria-expanded={!collapsed} onClick={toggle}>
-          {icon}
-          <span>{label}</span>
-          {collapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
-        </button>
-        {action}
-      </div>
-      {/* ── Content — unmounted when collapsed ── */}
-      {!collapsed && children}
-    </div>
-  )
-}
-
 // ── A row of buttons. Settings window: every button as wide as the widest
 // one's words, lined up from the left, the rest of the row left empty.
-// Setup (the narrow drawer): the buttons share the whole row, as before.
 // `vertical` (window only): one under another, all as wide as the widest.
 export function ButtonRow({ children, gap = 'var(--space-1)', vertical }: { children: ReactNode; gap?: string | number; vertical?: boolean }) {
-  const surface = useSurface()
-  if (surface === 'setup') return <div className="settings-options" style={{ display: 'flex', flexWrap: 'wrap', gap }}>{children}</div>
   if (vertical) return <div style={{ display: 'grid', gap, width: 'max-content', maxWidth: '100%' }}>{children}</div>
   return <div className="settings-button-row" style={{ display: 'grid', gridAutoFlow: 'column', gridAutoColumns: 'minmax(0, 1fr)', gap, width: 'max-content', maxWidth: '100%' }}>{children}</div>
 }
@@ -107,14 +63,13 @@ export function OptionBtn({ active, onClick, children, title, oneLine, comingSoo
   const activeBorder = activeColor === 'error' ? 'var(--status-error)' : 'var(--accent-amber-strong)'
   const activeBg    = activeColor === 'error' ? 'var(--status-error-tint-bg)' : 'var(--accent-amber-medium)'
   const activeText  = activeColor === 'error' ? 'var(--status-error)'    : 'var(--text-amber)'
-  const surface = useSurface()
 
   const btn = (
     <button
       className="settings-option" aria-pressed={active} aria-disabled={comingSoon || undefined}
       onClick={comingSoon ? undefined : onClick}
       style={{
-        flex: 1, padding: surface === 'window' ? '4px 12px' : '4px 6px', borderRadius: 8,
+        flex: 1, padding: '4px 12px', borderRadius: 8,
         border: active ? `1px solid ${activeBorder}` : '1px solid var(--border2)',
         background: active ? activeBg : 'var(--bg-modal)',
         color: active ? activeText : 'var(--text-inactive)',
@@ -170,21 +125,9 @@ export function FingerStepper({ value, onChange }: { value: 4 | 5; onChange: (v:
   )
 }
 
-// ── ZoomStepper — app zoom control (Settings → Appearance), same compact
-// bordered-pill shape as FingerStepper above. `percent`/`steps`/`max` come
-// from electron/main.ts (the one place that actually owns and persists the
-// zoom level) via SettingsPanel's zoomInfo state — this is purely a
-// display + dispatch component, same division of responsibility as the
-// Ctrl +/-/0 shortcuts it stays in sync with. ──────────────────────────────
-// the Settings window explains the zoom buttons in text, so no tooltips there
-function MaybeTip({ on, title, children }: { on: boolean; title: string; children: React.ReactElement }) {
-  return on ? <Tooltip title={title} oneLine>{children}</Tooltip> : children
-}
-
-export function ZoomStepper({ percent, steps, max, onStep, onReset, tooltips = true }: {
+export function ZoomStepper({ percent, steps, max, onStep, onReset }: {
   percent: number; steps: number[]; max: number
   onStep: (direction: 1 | -1) => void; onReset: () => void
-  tooltips?: boolean
 }) {
   const atMin = percent <= steps[0]
   const atMax = percent >= max
@@ -196,85 +139,31 @@ export function ZoomStepper({ percent, steps, max, onStep, onReset, tooltips = t
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 4, border: '1px solid var(--border2)', borderRadius: 4, padding: '1px 6px' }}>
-        <MaybeTip on={tooltips} title={t`Zoom out`}>
-        <button
+        <button aria-label={t`Zoom out`}
           onClick={() => onStep(-1)}
           disabled={atMin}
           style={chevronStyle(atMin)}
           onMouseEnter={e => { if (!atMin) e.currentTarget.style.color = 'var(--text-amber)' }}
           onMouseLeave={e => { e.currentTarget.style.color = atMin ? 'var(--state-disabled)' : 'var(--text-inactive)' }}
         ><ZoomOut size={12} strokeWidth={1.5} /></button>
-        </MaybeTip>
         <span style={{ fontSize: 'var(--text-xs)', fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--text-amber)', minWidth: 34, textAlign: 'center' }}>{percent}%</span>
-        <MaybeTip on={tooltips} title={t`Zoom in`}>
-        <button
+        <button aria-label={t`Zoom in`}
           onClick={() => onStep(1)}
           disabled={atMax}
           style={chevronStyle(atMax)}
           onMouseEnter={e => { if (!atMax) e.currentTarget.style.color = 'var(--text-amber)' }}
           onMouseLeave={e => { e.currentTarget.style.color = atMax ? 'var(--state-disabled)' : 'var(--text-inactive)' }}
         ><ZoomIn size={12} strokeWidth={1.5} /></button>
-        </MaybeTip>
       </div>
-      <MaybeTip on={tooltips} title={t`Reset to 100%`}>
-      <button
+      <button aria-label={t`Reset to 100%`}
         onClick={onReset}
         disabled={percent === 100}
         style={chevronStyle(percent === 100)}
         onMouseEnter={e => { if (percent !== 100) e.currentTarget.style.color = 'var(--text-amber)' }}
         onMouseLeave={e => { e.currentTarget.style.color = percent === 100 ? 'var(--state-disabled)' : 'var(--text-inactive)' }}
       ><RotateCcw size={12} strokeWidth={1.5} /></button>
-      </MaybeTip>
     </div>
   )
-}
-
-export function HexField({ value, label, onChange }: {
-  value: string | null; label: string; onChange: (color: string) => void
-}) {
-  const [draft, setDraft] = useState(value ?? '')
-  useEffect(() => setDraft(value ?? ''), [value])
-  const invalid = draft !== '' && !/^#?[0-9a-fA-F]{0,6}$/.test(draft)
-  return <input className="settings-hex" aria-label={label} placeholder="#RRGGBB"
-    autoComplete="off" autoCapitalize="off" spellCheck={false} aria-invalid={invalid}
-    value={draft} onChange={event => {
-      const text = event.target.value.trim()
-      setDraft(text)
-      const hex = text.startsWith('#') ? text : '#' + text
-      if (isHex(hex) && hex.toLowerCase() !== value?.toLowerCase()) onChange(hex)
-    }}
-    onKeyDown={event => {
-      if (event.key === 'Escape' || event.key === 'Enter') {
-        event.preventDefault()
-        event.currentTarget.blur()
-      }
-    }}
-    onBlur={() => setDraft(value ?? '')} />
-}
-
-export function HitEffectColorSwatch() {
-  const color = useStore(s => s.hitEffectColor)
-  const setColor = useStore(s => s.setHitEffectColor)
-  return <details className="particle-colour">
-    <summary>
-      <span className="particle-preview" style={{ background: color ?? 'linear-gradient(90deg, var(--hand-lh) 50%, var(--hand-rh) 50%)' }} />
-      {t`Particle colour`} · {color ?? t`Track colours`}
-    </summary>
-    <div className="particle-palette" role="group" aria-label={t`Particle colour`}>
-      {TRACK_COLOR_PALETTE.map(hex => {
-        const selected = color?.toLowerCase() === hex.toLowerCase()
-        return <button key={hex} type="button" aria-label={hex} aria-pressed={selected}
-          style={{ background: hex }} onClick={() => { if (!selected) setColor(hex) }}>
-          {selected && <Check size={20} aria-hidden="true" />}
-        </button>
-      })}
-    </div>
-    <div className="particle-actions">
-      <HexField label={t`Hit-effect color, hex value`} value={color} onChange={setColor} />
-      <button type="button" disabled={!color} onClick={() => setColor(null)}>{t`Use track colours`}</button>
-    </div>
-    <p className="visual-hint">{t`Only particles change colour. Notes and key glow keep their track colours.`}</p>
-  </details>
 }
 
 // ── SettingsDropdown — custom popover replacing native <select> ───────────────
@@ -386,28 +275,6 @@ export function ZoomStepBtn({ onClick, disabled, children }: {
   )
 }
 
-// ── App background button — color swatch + label toggle for theme selection
-export function AppBgBtn({ color, label, active, onClick, comingSoon }: {
-  color: string; label: string; active: boolean; onClick: () => void; comingSoon?: boolean
-}) {
-  const surface = useSurface()
-  return (
-    <button onClick={comingSoon ? undefined : onClick} style={{
-      flex: 1, padding: surface === 'window' ? '6px 14px' : '6px 4px', borderRadius: 4,
-      border: active ? '1px solid var(--accent-amber-strong)' : '1px solid var(--border2)',
-      background: active ? 'var(--accent-amber-medium)' : 'var(--bg-modal)',
-      color: active ? 'var(--text-amber)' : 'var(--text-inactive)',
-      fontSize: 10, cursor: comingSoon ? 'default' : 'pointer',
-      opacity: comingSoon ? 0.4 : 1,
-      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-1)',
-      transition: 'all 0.12s',
-    }}>
-      <div style={{ width: 28, height: 14, borderRadius: 'var(--radius-sm)', background: color, border: '1px solid var(--state-disabled)' }} />
-      <span style={{ fontFamily: 'var(--font-ui)', fontSize: 10 }}>{label}</span>
-    </button>
-  )
-}
-
 // ── Switch — the toggle icon every on/off setting uses (was inline in OptionRow)
 export function Switch({ value, onChange, label }: { value: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
@@ -430,8 +297,8 @@ export function InlineIcon({ children }: { children: ReactNode }) {
 }
 
 // ── At-a-glance line under a control (mono, dim) — Settings window
-export function GlanceLine({ children, center }: { children: ReactNode; center?: boolean }) {
-  return <div style={{ marginTop: 5, fontSize: 10, color: 'var(--text-inactive)', fontFamily: 'var(--font-mono)', lineHeight: 1.5, textAlign: center ? 'center' : 'left', whiteSpace: 'pre-line' }}>{children}</div>
+export function GlanceLine({ children }: { children: ReactNode }) {
+  return <div style={{ marginTop: 5, fontSize: 10, color: 'var(--text-inactive)', fontFamily: 'var(--font-mono)', lineHeight: 1.5, textAlign: 'left', whiteSpace: 'pre-line' }}>{children}</div>
 }
 
 // ── Preview strip (note names, chord spellings) — same look as before
@@ -531,6 +398,7 @@ export function RateButton({ placement = 'left' }: { placement?: 'left' | 'right
 export function UpdateButton({ placement = 'left', showStatus = true }: { placement?: 'left' | 'right' | 'top' | 'bottom'; showStatus?: boolean }) {
   const updateStatus = useUpdateState((s) => s.status)
   const updateInfo = useUpdateState((s) => s.info)
+  if (updateInfo.mode === 'manual') return null
   return (
     <>
       {showStatus && updateInfo.mode === 'auto' && updateStatus.state === 'up-to-date' && (
@@ -546,7 +414,6 @@ export function UpdateButton({ placement = 'left', showStatus = true }: { placem
       <Tooltip
         title={
           updateStatus.state === 'available'   ? t`Praxiano ${updateStatus.version ?? ''} is out. Click to download` :
-          updateInfo.mode === 'manual'         ? t`Check for updates on GitHub` :
           updateInfo.mode === 'store'          ? t`Updates come from the Microsoft Store — click to open Praxiano there` :
           updateStatus.state === 'checking'    ? t`Checking for updates…` :
           updateStatus.state === 'downloading' ? t`Downloading update${updateStatus.percent ? ` — ${Math.round(updateStatus.percent)}%` : '…'}` :

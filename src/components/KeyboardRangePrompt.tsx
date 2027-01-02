@@ -87,7 +87,7 @@ export function KeyboardRangePrompt() {
         {state.step === 'done' && (
           <>
             {t`${keyCount(state.range)} keys, ${rangeLabel(state.range, naming, acc)}.`}{' '}
-            {t`The on-screen keyboard now shows ${fitKeyboard(state.range, useStore.getState().portableKeyboards).size} keys.`}
+            {t`The on-screen keyboard now shows ${fitKeyboard(state.range).size} keys.`}
           </>
         )}
       </div>

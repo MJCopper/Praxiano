@@ -1,4 +1,4 @@
-import { finishAudio, encodeWav, encodeMp3, yieldToPage, MIN_USABLE_PEAK, MAX_BOOST_DB, type Stereo } from './exportEncode'
+import { planAudio, finishAudio, encodeWav, encodeMp3, yieldToPage, MIN_USABLE_PEAK, MAX_BOOST_DB, type Stereo } from './exportEncode'
 
 const RATE = 44100
 function signal(parts: { sec: number; amp: number }[]): Stereo {
@@ -60,6 +60,14 @@ export async function runExportEncodeTest(): Promise<number> {
 
   // 3. WAV: 44-byte header, PCM 16-bit stereo 44.1 kHz, data = samples × 4
   const one = signal([{ sec: 1, amp: 0.5 }])
+  for (const amp of [0.003, 0.3, 2]) {
+    const dry = signal([{sec:0.01,amp:0}, {sec:0.25,amp}])
+    const plan = planAudio(dry, 0.25)
+    const actual = encodeWav(plan, plan.gain)
+    const expected = encodeWav(finishAudio(dry, 0.25))
+    check(actual.length === expected.length && expected.every((byte, i) => actual[i] === byte),
+      `WAV gain matches Float32 normalization at amplitude ${amp}`)
+  }
   const w = encodeWav(one)
   const dv = new DataView(w.buffer, w.byteOffset, w.byteLength)
   const str = (o: number) => String.fromCharCode(w[o], w[o + 1], w[o + 2], w[o + 3])
@@ -103,10 +111,10 @@ export async function runExportEncodeTest(): Promise<number> {
   const long = { l: new Float32Array(44100 * 256), r: new Float32Array(44100 * 256), rate: RATE }
   for (let i = 0; i < long.l.length; i++) { long.l[i] = Math.sin(i / 30) * 0.3; long.r[i] = long.l[i] }
   let t = performance.now()
-  const lf = finishAudio(long, 254)
+  const lf = planAudio(long, 254)
   const tFinish = performance.now() - t
   t = performance.now()
-  encodeWav(lf)
+  encodeWav(lf, lf.gain)
   const tWav = performance.now() - t
   check(tFinish + tWav < 200, `finish + WAV of a 4-minute song under 200 ms, took ${Math.round(tFinish)} + ${Math.round(tWav)} ms`)
 

@@ -1,9 +1,9 @@
 // ── Room for a small floating keyboard under the Playbar ─────────────────────
-// When floated, 25 / 37 / 49-key keyboards open at the bottom of
+// When floated, 25 / 32 / 37 / 49-key keyboards open at the bottom of
 // the window. The piano roll gets just short enough that its Playbar sits above
 // that window, so the keyboard never covers the falling notes; the notes fall
 // a little shorter (user, 2. 12. 2026). Dragging the keyboard elsewhere leaves
-// the Playbar where it is. Nothing (height 0) for 61 / 73 / 88.
+// the Playbar where it is. Nothing (height 0) for 61 / 73 / 76 / 88 / 97.
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../../store'
 import { isPortableSize } from '../../utils/keyLayout'

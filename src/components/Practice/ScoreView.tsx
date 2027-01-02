@@ -27,7 +27,7 @@ import type { ScoreOptions } from '../../notation/scoreOptions'
 // scrolls. The bar you're in is lit, and the notes you're on use the accent (while
 // the song waits, the notes it waits for). How it's written (as written or
 // simplified, chord names, triplets, swing, two voices, pedal) is set in
-// Settings › Score; above the music, a note says when the writing is rounded
+// Settings › Chords & Notation; above the music, a note says when the writing is rounded
 // or swung.
 
 // Praxiano's colours on a printed page: its dark ink for the music, a softer
@@ -264,7 +264,7 @@ export default function ScoreView({ practicing, split }: { practicing: boolean; 
         </select>
       </div>
       <div className="score-tools" hidden={!tools}>
-        <button onClick={() => useStore.getState().openSettingsWindow('practice', 'score')}>{t`Score settings`}</button>
+        <button onClick={() => useStore.getState().openSettingsWindow('notation', 'score')}>{t`Score settings`}</button>
         {!isAndroidApp && <>
           <button onClick={undock}>{detached ? t`Dock score` : t`Pop out score`}</button>
           <button aria-pressed={reference} onClick={() => setReference(!reference)}>{t`PDF and notes`}</button>
@@ -306,7 +306,6 @@ export default function ScoreView({ practicing, split }: { practicing: boolean; 
           const a = bars[Math.min(start.bar, end.bar) - 1]?.start
           const b = bars[Math.max(start.bar, end.bar)]?.start ?? s.midi.duration
           if (a === undefined || a >= b) return
-          s.setLoopRegionEnabled(true)
           s.setLoopRegion(a, b)
           s.setLoopRegionActive(true)
           seekFromControl(a)

@@ -312,8 +312,7 @@ try {
         gpu.begin(720,320,0,100,300,true)
         gpu.end()
         const at = performance.now()
-        for (const pattern of ['neonGlow','mist','neonMist','glowBloom','rippleRing',
-          'particleBurst','smokePlume','colorAura','starburstNova','cometTrail']) {
+        for (const pattern of ['neonGlow','neonMist','particleBurst']) {
           gpu.spawn(pattern,200,280,0x318aff,at,20)
           gpu.update(at+100)
           app.render()
@@ -324,28 +323,28 @@ try {
         }
         // Expire the middle of an additive batch while another strike
         // arrives. Its surviving neighbours must stay in the same places.
-        gpu.spawn('colorAura',100,200,0x318aff,at,20)
-        gpu.spawn('glowBloom',250,200,0x318aff,at,20)
-        gpu.spawn('colorAura',400,200,0x318aff,at,20)
+        gpu.spawn('neonGlow',100,200,0x318aff,at,20)
+        gpu.spawn('neonGlow',250,200,0x318aff,at-180,20)
+        gpu.spawn('neonGlow',400,200,0x318aff,at,20)
         gpu.update(at+20)
         app.render()
-        gpu.spawn('colorAura',550,200,0x318aff,at+300,20)
-        gpu.update(at+310)
+        gpu.spawn('neonGlow',550,200,0x318aff,at+150,20)
+        gpu.update(at+200)
         app.render()
-        if (gpu.count!==3) throw Error('Mixed strike expiry failed')
+        if (gpu.count!==6) throw Error('Mixed strike expiry failed')
         for (const x of [100,250,400,550]) {
           read(x,200)
           if ((pixel[2]>20) !== (x!==250)) throw Error('Wrong strike survived at '+x)
         }
-        gpu.update(at+710)
+        gpu.update(at+365)
         app.render()
         read(550,200)
-        if (gpu.count!==1 || pixel[2]<20) throw Error('New strike dropped after compaction')
+        if (gpu.count!==2 || pixel[2]<20) throw Error('New strike dropped after compaction')
         gpu.update(at+1010)
         if (gpu.count || gpu.effects.visible) throw Error('Final strike did not expire')
         const brightness = velocity => {
           gpu.clear()
-          gpu.spawn('glowBloom',200,280,0x318aff,at,20,false,velocity)
+          gpu.spawn('neonGlow',200,280,0x318aff,at,20,false,velocity)
           gpu.update(at+130)
           app.render()
           read(200,279)

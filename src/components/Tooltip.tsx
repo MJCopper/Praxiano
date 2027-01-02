@@ -1,15 +1,45 @@
 import { useRef, useState, useEffect, useLayoutEffect, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { useStore } from '../store'
 import { tooltipParagraphs } from '../utils/tooltipText'
+
+// A hover gets one display window. Changes to the text or pointer position
+// do not restart it. Leaving and returning starts a fresh window.
+export function useTooltipWindow(target: object | boolean | null) {
+  const [shown, setShown] = useState<typeof target>(null)
+  useEffect(() => {
+    if (!target) return
+    let expiry: number | undefined
+    const delay = window.setTimeout(() => {
+      setShown(target)
+      expiry = window.setTimeout(() => setShown(null), 5000)
+    }, 1000)
+    const dismiss = () => {
+      window.clearTimeout(delay)
+      window.clearTimeout(expiry)
+      setShown(null)
+    }
+    document.addEventListener('pointerdown', dismiss, true)
+    document.addEventListener('keydown', dismiss, true)
+    document.addEventListener('scroll', dismiss, true)
+    window.addEventListener('blur', dismiss)
+    window.addEventListener('resize', dismiss)
+    return () => {
+      dismiss()
+      document.removeEventListener('pointerdown', dismiss, true)
+      document.removeEventListener('keydown', dismiss, true)
+      document.removeEventListener('scroll', dismiss, true)
+      window.removeEventListener('blur', dismiss)
+      window.removeEventListener('resize', dismiss)
+    }
+  }, [target])
+  return !!target && shown === target
+}
 
 // Shared renderer for short data-hint labels, detailed explanations and live readouts.
 export function AppHints() {
-  const enabled = useStore(s => s.tooltipsEnabled)
   const [hint, setHint] = useState<{ anchor: HTMLElement; title: string } | null>(null)
 
   useEffect(() => {
-    if (!enabled) return
     let current: HTMLElement | null = null
     const hide = () => {
       if (!current) return
@@ -29,25 +59,16 @@ export function AppHints() {
     }
     document.addEventListener('pointerover', show, true)
     document.addEventListener('pointerout', leave, true)
-    document.addEventListener('pointerdown', hide, true)
-    document.addEventListener('keydown', hide, true)
-    document.addEventListener('scroll', hide, true)
-    window.addEventListener('blur', hide)
-    window.addEventListener('resize', hide)
     return () => {
       document.removeEventListener('pointerover', show, true)
       document.removeEventListener('pointerout', leave, true)
-      document.removeEventListener('pointerdown', hide, true)
-      document.removeEventListener('keydown', hide, true)
-      document.removeEventListener('scroll', hide, true)
-      window.removeEventListener('blur', hide)
-      window.removeEventListener('resize', hide)
       hide()
     }
-  }, [enabled])
+  }, [])
 
+  const visible = useTooltipWindow(hint?.anchor ?? null)
   useEffect(() => {
-    if (!hint) return
+    if (!hint || !visible) return
     const { anchor } = hint
     const observer = new MutationObserver(() => {
       const title = anchor.dataset.hint
@@ -58,10 +79,13 @@ export function AppHints() {
       if (!anchor.isConnected || !anchor.getClientRects().length) setHint(null)
     }, 250)
     return () => { observer.disconnect(); clearInterval(timer) }
-  }, [hint])
+  }, [hint, visible])
 
-  return hint && enabled ? <TooltipBox visible oneLine placement="bottom"
-    anchorRect={hint.anchor.getBoundingClientRect()} content={{ title: hint.title }} /> : null
+  const anchor = hint?.anchor
+  return visible && anchor?.isConnected && anchor.dataset.hint && anchor.getClientRects().length
+    ? <TooltipSurface visible oneLine placement="bottom"
+        anchorRect={anchor.getBoundingClientRect()} content={{ title: anchor.dataset.hint }} />
+    : null
 }
 
 export interface TooltipContent {
@@ -108,12 +132,11 @@ function naiveRect(anchor: DOMRect, placement: Placement, w: number, h: number) 
 // the box's real rendered size (text length varies per call site), then a
 // layout effect clamps/flips against the real viewport and reveals it — all
 // before the browser paints, so there's no visible jump.
-export function TooltipBox({ anchorRect, content, visible, placement = 'top', oneLine = false, muted = false, readout = false }: {
+interface TooltipProps {
   anchorRect: DOMRect | null
   content: TooltipContent | null
   visible: boolean
-  // A live value while you drag (a knob's percentage): shown even with
-  // tooltips switched off (Settings › Appearance), which hides only the hints
+  // Live values during a drag bypass the hover timers.
   readout?: boolean
   placement?: Placement
   // Plain, single-tip styling (white/normal-case/normal-weight, no amber
@@ -123,7 +146,14 @@ export function TooltipBox({ anchorRect, content, visible, placement = 'top', on
   // oneLine only: the dimmed description colour instead of bright text —
   // for small icon buttons whose tip just says what a click does
   muted?: boolean
-}) {
+}
+
+export function TooltipBox(props: TooltipProps) {
+  const shown = useTooltipWindow(props.visible && !!props.anchorRect && !!props.content && !props.readout)
+  return shown || props.readout ? <TooltipSurface {...props} /> : null
+}
+
+function TooltipSurface({ anchorRect, content, visible, placement = 'top', oneLine = false, muted = false }: TooltipProps) {
   const boxRef = useRef<HTMLDivElement>(null)
   const textRef = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
@@ -176,8 +206,7 @@ export function TooltipBox({ anchorRect, content, visible, placement = 'top', on
     setPos({ top, left })
   }, [visible, anchorRect, content?.title, content?.description, content?.body, placement, oneLine])
 
-  const tooltipsOn = useStore(s => s.tooltipsEnabled)
-  if (!visible || !anchorRect || !content || (!tooltipsOn && !readout)) return null
+  if (!visible || !anchorRect || !content) return null
 
   return createPortal(
     <div

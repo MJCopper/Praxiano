@@ -1,50 +1,34 @@
-import { LYRICS_VERSION } from './lyricsCheck'
-
-// ── Library background check for the lyrics mark. A handful of songs at a time,
-// never while a song is playing, skipping songs already checked by the current
-// rule (same size and modified time). The reading itself happens in the main
-// program (lyrics:check), so no file travels to the page. Dependencies are
-// injected so the queue logic is testable without Electron. ────────────────
-export interface LyricsEntry { size: number; mtime: number; lyrics: boolean; v: number }
-
-export interface LyricsScanDeps {
-  stat: (paths: string[]) => Promise<{ path: string; size: number; mtime: number }[]>
-  check: (paths: string[]) => Promise<{ path: string; size: number; mtime: number; lyrics: boolean }[]>
-  getIndex: () => Record<string, LyricsEntry>
-  save: (entries: ({ path: string } & LyricsEntry)[]) => void
-  isActive: () => boolean     // switch still on, a newer run hasn't replaced this one
-  isBusy: () => boolean       // a song is playing: don't compete with the audio
-  pause: (ms: number) => Promise<void>
-}
-
+type Song = { path: string; lyrics?: boolean }
 export const LYRICS_BATCH = 20
-const SLICE_MS = 40
-const BUSY_WAIT_MS = 1000
 
-export const isMidiFamily = (path: string) => /\.(mid|midi|kar)$/i.test(path)
-
-export function needsLyricsCheck(entry: LyricsEntry | undefined, st: { size: number; mtime: number }): boolean {
-  return !entry || entry.v !== LYRICS_VERSION || entry.size !== st.size || entry.mtime !== st.mtime
-}
-
-export async function runLyricsScan(paths: string[], d: LyricsScanDeps): Promise<void> {
-  const songs = paths.filter(isMidiFamily)
-  if (!d.isActive() || songs.length === 0) return
-  for (let i = 0; i < songs.length; i += LYRICS_BATCH) {
-    while (d.isBusy()) { await d.pause(BUSY_WAIT_MS); if (!d.isActive()) return }
+// Read cached SQLite flags in bulk. Only legacy or outdated entries need MIDI parsing.
+export async function runLyricsScan(files: readonly Song[], d: {
+  check: (paths: string[]) => Promise<Song[]>
+  save: (paths: ReadonlySet<string>) => void
+  isActive: () => boolean
+  isBusy: () => boolean
+  pause: (ms: number) => Promise<void>
+}) {
+  if (!d.isActive()) return
+  const found = new Set<string>()
+  const pending: string[] = []
+  for (const { path, lyrics } of files) {
+    if (!/\.(mid|midi|kar)$/i.test(path)) continue
+    if (lyrics == null) pending.push(path)
+    else if (lyrics) found.add(path)
+  }
+  d.save(pending.length ? new Set(found) : found)
+  let published = found.size
+  for (let i = 0; i < pending.length; i += LYRICS_BATCH) {
+    while (d.isActive() && d.isBusy()) await d.pause(1000)
     if (!d.isActive()) return
-
-    const stats = await d.stat(songs.slice(i, i + LYRICS_BATCH))
+    const rows = await d.check(pending.slice(i, i + LYRICS_BATCH))
     if (!d.isActive()) return
-    const index = d.getIndex()
-    const batch = stats.filter(st => needsLyricsCheck(index[st.path], st)).map(st => st.path)
-    if (!batch.length) continue
-    while (d.isBusy()) { await d.pause(BUSY_WAIT_MS); if (!d.isActive()) return }
-    if (!d.isActive()) return
-    let results: Awaited<ReturnType<LyricsScanDeps['check']>> = []
-    try { results = await d.check(batch) } catch { /* left for the next run */ }
-    if (!d.isActive()) return
-    d.save(results.map(r => ({ path: r.path, size: r.size, mtime: r.mtime, lyrics: r.lyrics, v: LYRICS_VERSION })))
-    await d.pause(SLICE_MS)
+    for (const row of rows) if (row.lyrics) found.add(row.path)
+    if (found.size !== published && (i % 500 === 0 || i + LYRICS_BATCH >= pending.length)) {
+      d.save(new Set(found))
+      published = found.size
+    }
+    if (i + LYRICS_BATCH < pending.length) await d.pause(40)
   }
 }

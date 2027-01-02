@@ -3,7 +3,7 @@ import { useMirror, monitorMic, selectMirror, refreshMirror } from '../../../aud
 import { useDefaultOutputName } from '../../../hooks/useDefaultOutputName'
 import { reopenGmOutput, allExternalNotesOff, testExternalMidiOutput } from '../../../hooks/useAudioEngine'
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
-import { Volume2, Gauge, Upload, FileAudio, Check, AudioWaveform } from 'lucide-react'
+import { Volume2, Gauge, Upload, Check, AudioWaveform } from 'lucide-react'
 import { useStore } from '../../../store'
 import { t } from '../../../utils/i18n'
 import { OptionBtn, Switch, HelpText, ButtonRow, SettingsDropdown } from '../controls'
@@ -14,8 +14,9 @@ import {
   downloadSoundfont, deleteSoundfont, importSoundfont, allSoundfonts,
 } from '../../../hooks/useSoundfonts'
 import type { SettingDef } from '../types'
-import { useNativeAudio, stopNative } from '../../../audio/nativeClient'
-import { setLowLatency } from '../../../audio/useNativeEngine'
+import { nativeCall, useNativeAudio, stopNative } from '../../../audio/nativeClient'
+import { parseVstDevice, type WindowsDriver } from '../../../audio/windowsDriver'
+import { startEngine as restartSoundFont, setLowLatency } from '../../../audio/useNativeEngine'
 import { useMidiSettings } from '../../../store/midiSettings'
 
 // Native engine (beta): Windows only for now
@@ -87,7 +88,7 @@ function SoundEngineControl() {
       useStore.getState().setAudioEngine('gm')
     })}
     {button('samples', () => {
-      if (NATIVE_AVAILABLE && driver === 'native') useStore.getState().setAudioEngine('native')
+      if (NATIVE_AVAILABLE && (driver === 'native' || useMidiSettings.getState().windowsDriver !== 'standard')) useStore.getState().setAudioEngine('native')
       else chooseSamplesFromQuick()
     })}
     {button('external', () => selectExternal(false))}
@@ -155,11 +156,9 @@ function ExternalOutputControl() {
       <SettingsDropdown title={vstMode ? t`VST3 instrument` : t`MIDI output`} value={destination} options={destinations} onChange={value => set({ externalOutput: value })} />
       <SettingsDropdown title={vstMode ? t`Instrument channel` : t`MIDI channel`} value={String(channel)} options={channels} onChange={value => set({ externalChannel: Number(value) })} />
       {vstMode ? destination ? <>
-        <HelpText>{loading ? t`Starting instrument…` : connected ? vstName+' · '+Math.round(latency*1000)+' ms' : latency<0?t`Audio device disconnected. Check the driver or retry.`:t`Instrument unavailable. Retry or choose another output.`}</HelpText>
-        {latency<0 && <OptionBtn active={false} onClick={()=>vst?.command('device')}>{t`Choose another driver`}</OptionBtn>}
+        <HelpText>{loading ? t`Starting instrument…` : connected ? vstName : latency<0?t`Audio device disconnected. Check the driver or retry.`:t`Instrument unavailable. Retry or choose another output.`}</HelpText>
         {connected ? <ButtonRow>
           <OptionBtn active={false} onClick={() => vst?.command('editor')}>{t`Instrument editor`}</OptionBtn>
-          <OptionBtn active={false} onClick={() => vst?.command('device')}>{t`Driver and buffer`}</OptionBtn>
           <OptionBtn active={false} onClick={() => vst?.command('save')}>{t`Save state`}</OptionBtn>
         </ButtonRow> : supported && !loading && <OptionBtn active={false} onClick={() => void reopenGmOutput()}>{t`Retry`}</OptionBtn>}
       </> : null : <HelpText>{connected ? t`Connected` : destination ? t`MIDI output unavailable` : t`Select the same virtual MIDI port in Praxiano and your instrument.`}</HelpText>}
@@ -215,20 +214,45 @@ function SoundEngineGlance() {
   const phase = useNativeAudio((s) => s.phase)
   const error = useNativeAudio((s) => s.error)
   const wantsExclusive = useMidiSettings((s) => s.nativeExclusive)
-  const latency = <InfoRow label={t`Latency`}>{latencySec > 0 ? amber(`${Math.round(latencySec * 1000)} ms`) : '—'}</InfoRow>
-  if (audioEngine === 'external' && vstMode) return null
+  const device = useMidiSettings(s => s.vstDevice)
+  const connected = useMidiSettings(s => s.externalConnected)
+  const vstLatency = useMidiSettings(s => s.vstLatency)
+  const isVst = audioEngine === 'external' && vstMode
+  const seconds = isVst ? vstLatency : latencySec
+  const latency = <InfoRow label={t`Latency`}>{seconds > 0 ? amber(msOf(seconds)) : '—'}</InfoRow>
+  function outputDetails({ deviceName, mode, rate, bufferFrames, instrumentFrames = 0 }: {
+    deviceName: string, mode: string, rate: number, bufferFrames: number, instrumentFrames?: number
+  }) {
+    const driver = mode === 'asio' ? 'ASIO' : mode === 'exclusive' ? t`WASAPI Exclusive` : t`WASAPI Shared`
+    return <div style={box}>
+      <InfoRow label={t`Sound card`} marquee={deviceName} />
+      <InfoRow label={t`Mode`}>{driver}</InfoRow>
+      <InfoRow label={t`Sample rate`}>{kHz(rate)}</InfoRow>
+      <InfoRow label={t`Buffer size`}>{bufferFrames} {t`frames`} ({msOf(bufferFrames / rate)})</InfoRow>
+      {latency}
+      {instrumentFrames > 0 && <InfoRow label={t`Includes instrument latency`}>{msOf(instrumentFrames / rate)}</InfoRow>}
+    </div>
+  }
+  if (isVst) {
+    if (!connected || vstLatency < 0) return null
+    const details = parseVstDevice(device)
+    return details ? <>
+      {outputDetails(details)}
+      {details.overloaded && <HelpText>{t`Audio dropouts detected. Try a larger buffer in the device settings or a less demanding instrument preset.`}</HelpText>}
+    </> : <div style={box}>
+      {device && <InfoRow label={t`Sound card`} marquee={device} />}
+      {latency}
+    </div>
+  }
   if (audioEngine === 'external') return <ExternalOutputControl />
   if (audioEngine === 'native') {
     if (phase === 'failed') return <HelpText>{t`Low latency driver unavailable:`} {error}</HelpText>
     if (phase !== 'running' || !native) return <InfoRow label={t`Sound card`}>{t`starting…`}</InfoRow>
+    if (native.error && native.mode === 'none') return <HelpText>{native.error}</HelpText>
     if (native.mode === 'none') return <InfoRow label={t`Sound card`}>{t`waiting for a sound card…`}</InfoRow>
     return (
       <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
-        <div style={box}>
-          <InfoRow label={t`Sound card`} marquee={native.deviceName} />
-        <InfoRow label={t`Mode`} marquee={`${native.mode} ${native.rate} ${native.bufferFrames}`}>{native.mode === 'exclusive' ? amber(t`Exclusive (low latency)`) : t`Shared`} · {kHz(native.rate)} · {msOf(native.bufferFrames / native.rate)} {t`buffer`}</InfoRow>
-          {latency}
-        </div>
+        {outputDetails(native)}
         {/* Exclusive asked for, but the card couldn't do it: say why */}
         {wantsExclusive && native.mode === 'shared' && native.fallbackReason && <HelpText>{t`Sharing the sound card instead of Exclusive:`} {native.fallbackReason}.</HelpText>}
       </div>
@@ -251,10 +275,10 @@ function SoundEngineDescription() {
   if (audioEngine === 'external' && vstMode) return <>{t`Play a VST3 instrument hosted by Praxiano.`}</>
   if (audioEngine === 'external') return <>{t`Send notes to a MIDI device or another app. Select the same port as its MIDI input.`}</>
   if (audioEngine === 'gm') return <>{t`Use Praxiano’s lightweight built-in synthesizer or the General MIDI device selected in MIDI Keyboard.`}</>
-  return <>{t`Play sampled instruments through your system audio output.`}</>
+  return <>{t`Play sampled instruments with a SoundFont.`}</>
 }
 
-function SoundFontDriver() {
+function LegacySoundFontDriver() {
   const standard = useStore(s => s.audioEngine === 'samples')
   const exclusive = useMidiSettings(s => s.nativeExclusive)
   const auto = useMidiSettings(s => s.autoLowLatency)
@@ -287,11 +311,77 @@ function SoundFontDriver() {
   </>
 }
 
+function WindowsOutput({ vst }: { vst: boolean }) {
+  const driver = useMidiSettings(s => s.windowsDriver)
+  const engine = useStore(s => s.audioEngine)
+  const loading = useSoundfontState(s => s.samplesStatus === 'loading')
+  const phase = useNativeAudio(s => s.phase)
+  const error = useNativeAudio(s => s.error)
+  const connected = useMidiSettings(s => s.externalConnected)
+  const latency = useMidiSettings(s => s.vstLatency)
+  const instrument = useMidiSettings(s => s.externalOutput)
+  const starting = useMidiSettings(s => s.vstLoading)
+  const [switching, setSwitching] = useState(false)
+  const busy = switching || (vst ? starting : loading || phase === 'connecting' || phase === 'starting')
+  const legacyExclusive = useMidiSettings(s => s.nativeExclusive)
+  const legacy = !vst && engine === 'native' && driver === 'standard'
+  const active = legacy ? (legacyExclusive ? 'exclusive' : 'shared') : vst ? driver : engine === 'samples' ? 'standard' : driver
+  const failed = !vst && engine === 'samples' && driver !== 'standard'
+  async function choose(next: WindowsDriver) {
+    if (busy || (next === active && !failed && !legacy)) return
+    setSwitching(true)
+    try {
+      useMidiSettings.getState().set({ windowsDriver: next })
+      if (vst) {
+        useStore.setState({ soundfontDriver: next === 'standard' ? 'samples' : 'native' })
+        if (instrument) await reopenGmOutput()
+      } else if (next === 'standard') {
+        if (engine !== 'samples') await startSamples()
+      } else if (engine === 'native') {
+        restartSoundFont()
+      } else {
+        useStore.getState().setAudioEngine('native')
+      }
+    } finally {
+      setSwitching(false)
+    }
+  }
+  const option = (id: WindowsDriver, label: string) =>
+    <button type="button" disabled={busy} aria-pressed={active === id} onClick={() => void choose(id)}>{label}</button>
+  const ready = vst ? connected || latency < 0 : phase === 'running'
+  return <>
+    <div className="soundfont-driver-label">{t`Audio driver`}</div>
+    <div className="audio-engines soundfont-drivers" role="group" aria-label={t`Audio driver`}>
+      {option('standard', t`Standard`)}
+      {option('shared', t`WASAPI Shared`)}
+      {option('exclusive', t`WASAPI Exclusive`)}
+      {option('asio', 'ASIO')}
+    </div>
+    {vst && instrument && !connected && !starting && driver === 'asio' && <HelpText>{t`Check that your ASIO interface is connected and available, or choose another driver.`}</HelpText>}
+    {failed && <HelpText>{t`Using Standard because the selected driver could not start.`} {error}</HelpText>}
+    {active !== 'standard' && <>
+      <HelpText>{active === 'asio' ? t`Choose your installed ASIO driver. Some devices set the buffer size in their control panel.` :
+        active === 'exclusive' ? t`Other apps may be silent while Praxiano uses this device.` :
+        t`Share the output with other Windows apps.`}</HelpText>
+      {legacy && <HelpText>{t`Using automatic device selection. Select a driver to configure it.`}</HelpText>}
+      {ready && !legacy && <ButtonRow>
+        <OptionBtn active={false} onClick={() => vst ? window.electronAPI.vst?.command('device') : nativeCall('showDevice')}>
+          {t`Device, sample rate and buffer`}
+        </OptionBtn>
+      </ButtonRow>}
+      {vst && !instrument && <HelpText>{t`Select a VST3 instrument to configure your device.`}</HelpText>}
+    </>}
+  </>
+}
+
 function SoundEngineExtra() {
   const audioEngine = useStore((s) => s.audioEngine)
+  const vst = useVstSelected()
+  const sf = audioEngine === 'samples' || audioEngine === 'native'
   return (
     <>
-      {NATIVE_AVAILABLE && (audioEngine === 'samples' || audioEngine === 'native') && <SoundFontDriver />}
+      {NATIVE_AVAILABLE && (sf || vst) && (window.electronAPI.vst?.release
+        ? <WindowsOutput vst={vst} /> : sf ? <LegacySoundFontDriver /> : null)}
       <div className="audio-status"><SoundEngineGlance /></div>
       <SoundEngineLoading />
       {audioEngine === 'samples' && 'setSinkId' in HTMLMediaElement.prototype && navigator.mediaDevices && <StudioMirror />}
@@ -350,9 +440,5 @@ export const AUDIO_DEFS: SettingDef[] = [
   {
     id: 'autoLevel', icon: Gauge, kind: 'switch',
     Control: () => { const v = useStore(s => s.autoLevelOnLoad); return <Switch value={v} onChange={useStore.getState().setAutoLevelOnLoad} label={t`Auto-Level on Load`} /> },
-  },
-  {
-    id: 'exportAudio', icon: FileAudio, kind: 'switch',
-    Control: () => { const v = useStore(s => s.exportAudioEnabled); return <Switch value={v} onChange={useStore.getState().setExportAudioEnabled} label={t`Export to audio`} /> },
   },
 ]

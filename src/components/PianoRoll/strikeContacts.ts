@@ -1,5 +1,3 @@
-import type { HitEffectPattern } from '../../types'
-
 type Strike = {
   source: number
   live: boolean
@@ -53,10 +51,10 @@ export class StrikeContacts {
     strike.width = width
   }
 
-  update(now: number, held: ReadonlySet<number>, active: ReadonlySet<number>, pattern: HitEffectPattern,
+  update(now: number, held: ReadonlySet<number>, active: ReadonlySet<number>,
          emit: (strike: Strike) => void) {
     let moving = false
-    const interval = pattern === 'particleBurst' ? 90 : pattern === 'mist' || pattern === 'smokePlume' ? 240 : 150
+    const interval = 150
     for (const [pitch, strike] of this.strikes) {
       if (!(strike.live ? held : active).has(strike.source)) {
         this.strikes.delete(pitch)

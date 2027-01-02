@@ -16,9 +16,9 @@ import { join, basename, dirname, extname, resolve } from 'path'
 import { execFile, spawn } from 'child_process'
 import { tmpdir } from 'os'
 import { createHash } from 'crypto'
-import { readFileSync, existsSync, readdirSync, createWriteStream, statSync } from 'fs'
+import { readFileSync, existsSync, readdirSync, createWriteStream } from 'fs'
 import { readPrefsFile } from './prefsFile'
-import { mkdir, access, copyFile, readdir, rmdir, writeFile, readFile, stat, lstat, rm, cp } from 'fs/promises'
+import { mkdir, access, copyFile, readdir, rmdir, writeFile, readFile, lstat, rm, cp } from 'fs/promises'
 import { resetSettings, SONG_KEYS, libraryParts, PART_FILES } from '../src/utils/resetPrefs'
 import { Midi } from '@tonejs/midi'
 import { Chord, Note } from 'tonal'
@@ -35,12 +35,12 @@ import { arrangedIn, originalCandidates, originalPlaces } from '../src/practice/
 import { midiBytes, readMidi } from '../src/utils/midiBytes'
 import { fileFromArgs } from './openWith'
 import { practiceDatabase } from './practiceDatabase'
-import { fileHasLyrics } from '../src/utils/lyricsCheck'
 import { KEYBOARD_GROUPS } from '../src/utils/keyboardGroups'
 import { nextPraxianoVersion, stripPraxianoSuffix, isPraxianoVersionBase } from '../src/utils/praxianoVersioning'
 import { downloadEnding, newerRelease } from '../src/utils/newRelease'
 import type { Hand } from '../src/types'
-import { t, applyLanguage, chooseStartup, defaultChoice } from '../src/utils/i18n'
+import { resolveDesktopZoom, MIN_DESKTOP, ZOOM_STEPS } from '../src/utils/desktopZoom'
+import { t, applyLanguage, chooseStartup } from '../src/utils/i18n'
 import { bootState, readLegacyTranslations, refresh, download, rememberReady, hasDevOverrides, devDownloadDeps, mayRemember, type DevOverrides } from './translations'
 import bundledTranslations from '../src/i18n/translations.json'
 import type { Snapshot } from '../src/i18n/readiness'
@@ -198,9 +198,7 @@ function saveOutputPath(sourcePath: string, newVersion: boolean): string {
 // ── Main window ────────────────────────────────────────────────────────────
 function createWindow() {
   const win = new BrowserWindow({
-    // smallest: the room a 1920 laptop at 150 % Windows scaling gives (1280 wide,
-    // about 690 tall above the taskbar); 900 × 600 was too small to use (22. 11.)
-    width: 1400, height: 900, minWidth: 1280, minHeight: 680,
+    width: 1400, height: 900, minWidth: MIN_DESKTOP.width, minHeight: MIN_DESKTOP.height,
     backgroundColor: '#111116',
     show: false,
     titleBarStyle: 'hidden',
@@ -236,19 +234,15 @@ function createWindow() {
   })
   win.webContents.setVisualZoomLevelLimits(1, 1)
   {
-    fitToWindow = practice().pref('fitToWindow') !== false
     const saved = practice().pref('appZoom')
-    applyZoom(win, typeof saved === 'number' && ZOOM_STEPS.includes(saved) ? saved : 100, false)
+    preferredZoomPercent = typeof saved === 'number' && ZOOM_STEPS.includes(saved) ? saved : 100
   }
-  // ── Shrinking the window below what the current zoom needs is the same
-  // smallest-window-size violation the cap exists to prevent — re-clamp rather
-  // than only checking at the moment of a zoom action. ────────────────────
-  win.on('resize', () => {
-    if (currentZoomPercent > maxAllowedZoomPercent(win)) applyZoom(win, currentZoomPercent)
-    else setFactor(win)   // the fit follows the window's size (FIT_DESIGN)
-  })
-  // a page load starts at Chromium's own zoom for the page: set ours again
-  win.webContents.on('did-finish-load', () => { appliedFactor = 0; setFactor(win) })
+  const refreshZoom = () => { applyZoom(win) }
+  win.on('resize', refreshZoom)
+  win.on('restore', refreshZoom)
+  win.webContents.on('did-finish-load', () => { appliedFactor = 0; refreshZoom() })
+  appliedFactor = 0
+  refreshZoom()
   win.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return
     if (process.platform === 'darwin' && (input.key === 'F11' || (input.control && input.meta && input.code === 'KeyF'))) {
@@ -342,8 +336,9 @@ ipcMain.handle('reset:settings', async (e, opts: { keyboards?: boolean }) => {
   }
   catch { resetting = false; return false }
   const win = BrowserWindow.fromWebContents(e.sender)
-  if (win) applyZoom(win, 100, false)
-  applyChoice(defaultChoice())
+  preferredZoomPercent = 100
+  if (win) applyZoom(win)
+  applySystemLanguage()
   reloadAfterReset(win)
   return true
 })
@@ -399,91 +394,35 @@ ipcMain.handle('dev:freshWindow', async () => {
   return home
 })
 
-// ── App zoom (Ctrl +/−/0) ────────────────────────────────────────────────
-// Behaves like browser zoom — separate from both Windows display scaling
-// and the piano roll's own note-fall zoom (`zoomLevel` in the renderer
-// store, an unrelated pre-existing feature). Owned entirely here: the
-// keyboard shortcut (via before-input-event, set up in createWindow) and
-// the Settings → Appearance control (via the zoom:set IPC handler below)
-// both funnel through applyZoom, so they can never disagree, and prefs
-// persistence reuses the existing praxiano-prefs.json read/write above rather
-// than round-tripping through the renderer's own store. ───────────────────
-const ZOOM_STEPS = [80, 90, 100, 110, 125, 150, 175, 200]
+// Resize and restore use the same calculation as manual zoom. Only an
+// explicit change from Settings or a shortcut writes a new preference.
 let currentZoomPercent = 100
-
-// ── Fit to a small window — the whole app is laid out at FIT_DESIGN (in
-// CSS pixels) and scaled down to fill a smaller window, the way the Settings
-// window scales its cards: fonts, icons, bars, keyboard, everything in
-// proportion, down to the window's minimum size, instead of cutting off what
-// doesn't fit (a 1366-pixel laptop clipped the queue button and practice
-// mode's tempo arrows). A window at or above FIT_DESIGN draws at 1:1. The
-// player's own zoom (Ctrl +/−, Settings) multiplies on top and is what's
-// saved and shown; the fit is never saved. ─────────────────────────────────
-const FIT_DESIGN = { w: 1720, h: 720 }   // the width the top bar needs to show everything (its three thirds), measured 22. 11.
-// the window's own buttons (minimise, maximise, close) keep their size while
-// the app shrinks around them, so they're left out of what's scaled
-const CAPTION_BUTTONS_W = 150
-// Only as much as needed so nothing is cut off: about 76 % on a 1366 laptop,
-// 75 % at 1330 wide, about 72 % at the smallest window (1280 wide) — the user's
-// choice (22. 11.) over a 75 % floor that cut off the top bar's right end in
-// windows narrower than 1330. Settings › Appearance › Fit to small windows
-// switches the shrinking off (prefs fitToWindow, on by default).
-let fitToWindow = true
-function fitFactorFor(width: number, height: number): number {
-  if (!fitToWindow || width <= 0 || height <= 0) return 1
-  return Math.min(1, (width - CAPTION_BUTTONS_W) / (FIT_DESIGN.w - CAPTION_BUTTONS_W), height / FIT_DESIGN.h)
-}
-function fitFactor(win: BrowserWindow): number {
-  const [w, h] = win.getContentSize()
-  return fitFactorFor(w, h)
-}
+let preferredZoomPercent = 100
+let currentZoomLimit = 200
 let appliedFactor = 0
-function setFactor(win: BrowserWindow) {
-  // a minimised window reports its size as 0 × 0: nothing to fit, and a zero or
-  // negative factor makes setZoomFactor throw (an error box from the main process)
-  if (win.isDestroyed() || win.isMinimized()) return
-  const [w, h] = win.getContentSize()
-  if (w <= 0 || h <= 0) return
-  const f = Math.max(0.25, (currentZoomPercent / 100) * fitFactor(win))
-  if (Math.abs(f - appliedFactor) < 0.0005) return
-  appliedFactor = f
-  win.webContents.setZoomFactor(f)
-}
 
-// ── Highest step whose logical viewport (window size ÷ zoom) still fits
-// the window's own documented minimum size — read live via
-// getMinimumSize() rather than duplicating the smallest size from createWindow's
-// BrowserWindow options, so the two can never drift apart. ────────────────
-function maxAllowedZoomPercent(win: BrowserWindow): number {
-  const [minW, minH] = win.getMinimumSize()
-  const { width, height } = win.getBounds()
-  let max = ZOOM_STEPS[0]
-  for (const step of ZOOM_STEPS) {
-    const fit = fitFactorFor(width, height)
-    const logicalW = width  / (step / 100 * fit)
-    const logicalH = height / (step / 100 * fit)
-    if (logicalW >= minW && logicalH >= minH) max = step
+function applyZoom(win: BrowserWindow, request?: number) {
+  if (win.isDestroyed() || win.isMinimized()) return null
+  const [width, height] = win.getContentSize()
+  if (width <= 0 || height <= 0) return null
+  const { preferred, percent, max, capped, factor } = resolveDesktopZoom(width, height, preferredZoomPercent, request)
+  const changed = currentZoomPercent !== percent || currentZoomLimit !== max
+  if (preferred !== preferredZoomPercent) {
+    preferredZoomPercent = preferred
+    savePrefs({ appZoom: preferred })
   }
-  return max
-}
-
-function applyZoom(win: BrowserWindow, requestedPercent: number, persist = true) {
-  const cap = maxAllowedZoomPercent(win)
-  const percent = Math.min(requestedPercent, cap)
-  const capped = percent < requestedPercent
   currentZoomPercent = percent
-  setFactor(win)
-  if (persist) savePrefs({ appZoom: percent })
-  // Sent unconditionally, even when the value didn't actually change (e.g.
-  // repeatedly hitting the cap) — the renderer's transient hint needs to
-  // fire either way, per "when the cap is hit, keep the current zoom and
-  // show the hint".
-  win.webContents.send('zoom:changed', { percent, capped })
+  currentZoomLimit = max
+  if (Math.abs(factor - appliedFactor) >= 0.0005) {
+    appliedFactor = factor
+    win.webContents.setZoomFactor(factor)
+  }
+  if (changed || request !== undefined)
+    win.webContents.send('zoom:changed', { percent, capped, max, automatic: request === undefined })
   return { percent, capped }
 }
 
 function stepZoom(win: BrowserWindow, direction: 1 | -1) {
-  const cap = maxAllowedZoomPercent(win)
   const idx = ZOOM_STEPS.indexOf(currentZoomPercent)
   const nextIdx = Math.max(0, Math.min(ZOOM_STEPS.length - 1, (idx === -1 ? ZOOM_STEPS.indexOf(100) : idx) + direction))
   applyZoom(win, ZOOM_STEPS[nextIdx])
@@ -491,11 +430,7 @@ function stepZoom(win: BrowserWindow, direction: 1 | -1) {
 
 ipcMain.handle('zoom:get', async () => {
   if (!mainWin) return { percent: currentZoomPercent, steps: ZOOM_STEPS, max: 200 }
-  return { percent: currentZoomPercent, steps: ZOOM_STEPS, max: maxAllowedZoomPercent(mainWin) }
-})
-ipcMain.handle('zoom:fit', async (_e, on: boolean) => {
-  fitToWindow = on !== false
-  if (mainWin) { appliedFactor = 0; setFactor(mainWin) }
+  return { percent: currentZoomPercent, steps: ZOOM_STEPS, max: currentZoomLimit }
 })
 ipcMain.handle('zoom:set', async (_e, percent: number) => {
   if (!mainWin) return null
@@ -722,22 +657,6 @@ ipcMain.handle('fileinfo:listVersions', async (_e, filePath: string) => {
     return []
   }
 })
-// ── Returns path to userData/Demo/ if demo files were installed, else null ───
-ipcMain.handle('app:getDemoFolder', async () => {
-  return null
-})
-
-// ── Licenses window: the copies that ship with the app (extraResources) ──────
-ipcMain.handle('app:readLicenses', () => {
-  const dir = app.isPackaged ? join(process.resourcesPath, 'licenses') : app.getAppPath()
-  try {
-    return {
-      praxiano: readFileSync(join(dir, 'LICENSE.md'), 'utf-8'),
-      thirdParty: readFileSync(join(dir, 'THIRD_PARTY_LICENSES.md'), 'utf-8'),
-    }
-  } catch { return null }
-})
-
 // ── Open MIDI file ─────────────────────────────────────────────────────────
 ipcMain.handle('shell:openExternal', (_e, url: string) => shell.openExternal(url))
 ipcMain.handle('shell:openFolder', async (_e, folderPath: string) => {
@@ -809,7 +728,12 @@ function nativeDir() {
 // unpacked from the asar in the packaged app
 installOfflineVideo(() => null)
 installRecognition()
-installVstHost(join(nativeDir(), 'praxiano-vst.exe'))
+function audioHostEnvironment() {
+  const owner = process.platform === 'win32' && mainWin && !mainWin.isDestroyed()
+    ? mainWin.getNativeWindowHandle().readBigUInt64LE(0).toString() : ''
+  return { ...process.env, PRAXIANO_OWNER_HWND: owner, PRAXIANO_OWNER_PID: String(process.pid) }
+}
+installVstHost(join(nativeDir(), 'praxiano-vst.exe'), audioHostEnvironment)
 function bundledSoundfontPath() {
   return app.isPackaged
     ? join(process.resourcesPath, 'app.asar.unpacked', 'out', 'renderer', 'GeneralUser-GS.sf2')
@@ -821,7 +745,7 @@ function connectAudioHost(): { ok: boolean; reason?: string } {
   const addon = join(nativeDir(), 'praxiano_audio.node')
   if (!existsSync(addon)) return { ok: false, reason: `Native engine not built (${addon} missing) — run npm run native:build.` }
   if (!audioHost) {
-    audioHost = utilityProcess.fork(join(__dirname, 'audioHost.js'), [], { serviceName: 'Praxiano Audio' })
+    audioHost = utilityProcess.fork(join(__dirname, 'audioHost.js'), [], { serviceName: 'Praxiano Audio', env: audioHostEnvironment() })
     audioHost.on('exit', (code) => {
       audioHost = null
       // On quit the window is already gone — nobody left to restart the sound for
@@ -829,7 +753,7 @@ function connectAudioHost(): { ok: boolean; reason?: string } {
     })
   }
   const { port1, port2 } = new MessageChannelMain()
-  audioHost.postMessage({ t: 'init', addon, fluidDir: join(nativeDir(), 'fluidsynth') }, [port1])
+  audioHost.postMessage({ t: 'init', addon, fluidDir: join(nativeDir(), 'fluidsynth'), devices: join(app.getPath('userData'), 'Instruments') }, [port1])
   if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.postMessage('audio:port', null, [port2])
   return { ok: true }
 }
@@ -1083,19 +1007,14 @@ ipcMain.handle('library:removeVersion', async (_e, versionPath: string) => {
 ipcMain.handle('fs:statFiles', (_e, paths: string[]) =>
   library().stats(Array.isArray(paths) ? paths : []))
 
-// External folder changes no longer move imported songs.
-ipcMain.handle('library:findMoved', () => [])
-
-// ── Lyrics check for the Library's lyrics mark: a handful of songs per call, read
-// here so no file travels to the page. Only MIDI-family files; anything over 5 MB
-// or unreadable counts as no lyrics (and isn't retried until it changes). ──────
+// Backfill older libraries in small batches while playback is idle.
 ipcMain.handle('lyrics:check', async (_e, paths: string[]) => {
   const out: { path: string; size: number; mtime: number; lyrics: boolean }[] = []
   for (const p of Array.isArray(paths) ? paths.slice(0, 50) : []) {
     if (typeof p !== 'string' || !/\.(mid|midi|kar)$/i.test(p)) continue
     try {
-      const st = library().info(p)
-      if (st) out.push({ path: p, size: st.size, mtime: st.mtime, lyrics: st.size <= 5_000_000 && fileHasLyrics(songBytes(p)) })
+      const result = library().checkLyrics(p)
+      if (result) out.push(result)
     } catch {}
   }
   return out
@@ -1103,7 +1022,7 @@ ipcMain.handle('lyrics:check', async (_e, paths: string[]) => {
 
 // ── Export to audio: writes the finished file to <library>/Praxiano/Exports,
 // never over an existing one (wx: two exports at once can't collide either)
-ipcMain.handle('export:save', async (_e, songPath: string, libraryFolder: string | null, fileName: string, bytes: Uint8Array) => {
+ipcMain.handle('export:save', async (_e, _songPath: string, _libraryFolder: string | null, fileName: string, bytes: Uint8Array) => {
   if (/\.(mid|midi|kar)$/i.test(fileName)) {
     return library().write(join(library().root(), 'Recordings', basename(fileName)), bytes)
   }
@@ -1188,7 +1107,7 @@ ipcMain.handle('fs:renameLibraryFolder', async (_e, libraryFolder: string, oldNa
   const finalName = await uniqueFolderName(libraryFolder, baseName)
   const newPath = join(libraryFolder, finalName)
 
-  const oldFiles = library().files(oldPath).map(f => f.path)
+  const oldFiles = library().paths(oldPath)
   const pairs = oldFiles.map(f => ({ oldPath: f, newPath: join(newPath, f.slice(oldPath.length + 1)) }))
   library().move(pairs, oldPath, newPath)
   return { ok: true, name: finalName, pairs }
@@ -1409,8 +1328,11 @@ ipcMain.handle('editor:save', async (_e, payload: {
       if (origRaw === undefined) continue
       const srcTrack = midi.tracks[origRaw]
       const { hands } = assignHandsRespectingManual(srcTrack.notes)
-      const lhNotes = srcTrack.notes.filter((n: any, i: number) => hands[i] === 'L')
-      const rhNotes = srcTrack.notes.filter((n: any, i: number) => hands[i] === 'R')
+      const lhNotes: typeof srcTrack.notes = [], rhNotes: typeof srcTrack.notes = []
+      for (let i = 0; i < srcTrack.notes.length; i++) {
+        if (hands[i] === 'L') lhNotes.push(srcTrack.notes[i])
+        else if (hands[i] === 'R') rhNotes.push(srcTrack.notes[i])
+      }
       const origName = srcTrack.name || 'Piano'
       const sourceOf = (n: any): 'computed' | 'manual' => (n as any).handSource === 'manual' ? 'manual' : 'computed'
 
@@ -1918,8 +1840,15 @@ function drawKeyboardThumbnail(
 ipcMain.handle('transcript:generate', async (_e, midiFilePath: string, noteNaming: string, accidentals: string) => {
   try {
     // ── 1. Parse MIDI ──────────────────────────────────────────────────────────
-    const buf = songBytes(midiFilePath)
-    const midi = new Midi(buf)
+    const songName = basename(midiFilePath).replace(/\.(midi?|kar)$/i, '')
+    const choice = await saveDialog({
+      title: t`Export chord chart (PDF)`,
+      defaultPath: join(app.getPath('documents'), `${songName}_CHORD_TRANSCRIPT.pdf`),
+      filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    })
+    if (choice.canceled || !choice.filePath) return { success: false, canceled: true }
+    const outputPath = /\.pdf$/i.test(choice.filePath) ? choice.filePath : choice.filePath + '.pdf'
+    const midi = readMidi(songBytes(midiFilePath))
     const tempos = midi.header.tempos.length > 0
       ? midi.header.tempos
       : [{ ticks: 0, bpm: 120 }]
@@ -2024,21 +1953,18 @@ ipcMain.handle('transcript:generate', async (_e, midiFilePath: string, noteNamin
     }
 
     // ── 9. Generate PDF ────────────────────────────────────────────────────────
-    const praxianoDir = exportsDir(null, app.getPath('music'))
-    await mkdir(praxianoDir, { recursive: true })
-    const songName   = basename(midiFilePath).replace(/\.midi?$/i, '')
-    const outputPath = join(praxianoDir, `${songName}_CHORD_TRANSCRIPT.pdf`)
-
     // ── Font directory: project root in dev, resources/ in packaged app ────────
     const fontsDir = app.isPackaged
       ? join(process.resourcesPath, 'fonts')
       : join(app.getAppPath(), 'public', 'fonts')
 
-    await new Promise<void>((resolve, reject) => {
+    const pdf = await new Promise<Buffer>((resolve, reject) => {
       // ── Page + color constants ───────────────────────────────────────────────
       const doc = new PDFDocument({ size: 'A4', margin: 0, autoFirstPage: true })
-      const stream = createWriteStream(outputPath)
-      doc.pipe(stream)
+      const chunks: Buffer[] = []
+      doc.on('data', chunk => chunks.push(chunk))
+      doc.on('error', reject)
+      doc.on('end', () => resolve(Buffer.concat(chunks)))
 
       const pageW    = doc.page.width    // 595.28
       const pageH    = doc.page.height   // 841.89
@@ -2255,14 +2181,13 @@ ipcMain.handle('transcript:generate', async (_e, midiFilePath: string, noteNamin
       doc.moveTo(margin, footerY - 6).lineTo(margin + contentW, footerY - 6)
         .strokeColor(C_LINE).lineWidth(0.2).stroke()
       doc.font('Inter').fontSize(7).fillColor(C_INFO)
-        .text('Created by Praxiano  ·  github.com/SquareBow/praxiano',
+        .text('Created by Praxiano  ·  github.com/MJCopper/Praxiano',
           margin, footerY, { width: contentW, align: 'center', lineBreak: false })
 
-      stream.on('finish', () => resolve())
-      stream.on('error', reject)
       doc.end()
     })
 
+    await writeFile(outputPath, pdf, { flag: outputPath === choice.filePath ? 'w' : 'wx' })
     return { success: true, path: outputPath }
   } catch (e: any) {
     return { success: false, error: e?.message ?? 'PDF generation failed' }
@@ -2429,21 +2354,18 @@ const releaseTest = app.isPackaged ? undefined : process.env.PRAXIANO_RELEASE_TE
 // Asked by the renderer once it's listening, so a quick answer can't go missing
 // Language for the Open/Save windows and messages from this side of the app. The
 // PDF transcript stays English: its built-in fonts have no other scripts.
-const applyChoice = (choice: string) => {
+const applySystemLanguage = () => {
   let boot = null
   try { boot = bootState(translationsDeps(), bundledTranslations as Snapshot, app.getLocale()) } catch { /* bundled words only */ }
-  const { code, catalog } = chooseStartup(choice, app.getLocale(), boot)
+  const { code, catalog } = chooseStartup(app.getLocale(), boot)
   applyLanguage(code, catalog)
 }
 ipcMain.handle('prefs:client', (_e, legacy: Record<string, unknown>) => {
   const database = practice()
-  const previousLanguage = database.pref('language')
   database.importClientPrefs(clientPrefsFrom(legacy))
   const prefs = clientPrefsFrom(database.prefs(clientPrefKeys))
-  if (prefs.language !== previousLanguage) applyChoice(prefs.language ?? defaultChoice())
   return prefs
 })
-ipcMain.handle('language:set', (_e, code: string) => { savePrefs({ language: code }); applyChoice(code) })
 // Translations: cached stats and catalogs from SQLite
 const translationsDeps = () => ({ fetch, dir: join(app.getPath('userData'), 'translations'), now: Date.now, storage: practice().translations })
 ipcMain.on('i18n:boot', (event) => {
@@ -2580,13 +2502,8 @@ ipcMain.handle('openWith:simulate', async () => {
 // ── Launch ─────────────────────────────────────────────────────────────────
 app.whenReady().then(async () => {
   if (!isOnlyCopy) return // the open copy got the song; this one is quitting
-  // A first start (no settings file yet) marks both tours as still to show. A copy
-  // updated from an earlier version has settings but no mark, and the page counts
-  // that as already seen (src/utils/tours.ts), so existing users never get them.
-  if (!existsSync(getPrefsPath()) && !practice().hasPrefs()) savePrefs({ tours: { firstLaunch: false, firstSong: false } })
   // after ready: the computer's language isn't known before it
-  const language = practice().pref('language')
-  applyChoice(typeof language === 'string' ? language : defaultChoice())
+  applySystemLanguage()
   const previousRoot = practice().pref('libraryFolder')
   const legacy = typeof previousRoot === 'string' && isAbsolute(previousRoot)
   const libraryRoot = library().initialize(legacy ? previousRoot : join(app.getPath('userData'), 'Library'), legacy)

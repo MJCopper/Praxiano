@@ -1,13 +1,12 @@
 import { isAndroidApp } from '../../platform/android/runtime'
 import { memo, useMemo, useLayoutEffect, useId, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { BookOpen, ChevronRight, Search, X } from 'lucide-react'
+import { ChevronRight, Search, X } from 'lucide-react'
 import { useStore } from '../../store'
 import { t } from '../../utils/i18n'
 import Tooltip from '../Tooltip'
 import PraxianoMark from '../PraxianoMark'
 import { DragGrip, ResizeGrip } from '../DragGrip'
-import LicensesLink from '../LicensesLink'
 import { GROUPS, SETTINGS, type GroupInfo, type SettingId } from './catalog'
 import { searchSettings, MIN_CARD_WIDTH, CARD_GAP } from './search'
 import { CompactSettings, ExpandedSettings, SettingsSection } from './SettingsSection'
@@ -23,24 +22,26 @@ import { fitFrame, defaultFrame, resizeFrame, frameZoom, type Frame, type Edge }
 // Same size for every group; only the content area scrolls. ─────────────
 
 // Dev Tools is listed (and searched) only in dev mode
-const SHOWN_GROUPS = GROUPS.filter(g => (g.id !== 'devtools' || simAvailable) && (!isAndroidApp || (g.id !== 'editing' && g.id !== 'reset')))
+const SHOWN_GROUPS = GROUPS.filter(g => (g.id !== 'devtools' || simAvailable))
 
 
 const displayVersion = (v: string) => v.replace(/\.0$/, '')
 
 // A section collects only cards already present on the active page.
 const sections: { title: string; ids: SettingId[] }[] = [
-  { title: t`Practice guidance`, ids: ['practicePlaybar', 'toPlayShows', 'handsApart', 'octaveIn'] },
+  { title: t`Practice guidance`, ids: ['toPlayShows', 'handsApart'] },
   { title: t`Waterfall and grid`, ids: ['rollZoom', 'barNumbers'] },
   { title: t`Musical information`, ids: ['musicalInfo'] },
-  { title: t`Playback display`, ids: ['focusMode', 'mutedOnRoll', 'preciseScrubTime', 'explorerPause'] },
-  { title: t`Tempo options`, ids: ['tempoDisplay', 'tapTempo', 'tempoWarnings'] },
+  { title: t`Playback display`, ids: ['closePanels', 'mutedOnRoll', 'explorerPause', 'saveTrackChanges'] },
+  { title: t`Playback timing`, ids: ['skipEmptyBars', 'tempoDisplay', 'tempoWarnings'] },
   { title: t`Chord recognition and names`, ids: ['chordTracking', 'chordReading', 'chordNaming'] },
-  { title: t`Translation status`, ids: ['translations', 'translationUpdates'] },
-  { title: t`MIDI recovery tools`, ids: ['midiTools'] },
+  { title: t`Advanced notation`, ids: ['scoreWriting', 'scoreChords', 'scoreTriplets', 'scoreSwing', 'scoreVoices', 'scorePedal'] },
 ]
 function CardStack({ ids }: { ids: SettingId[] }) {
   const available = ids.filter(settingAvailable)
+  if (available[0] === 'fingerHints') return <div className="settings-fingering" role="group" aria-label={t`Fingering`}>
+    {available.map(id => <SettingCard key={id} id={id} />)}
+  </div>
   return (
     <div className="settings-stack" style={{ gap: CARD_GAP }}>
       {available.map(id => {
@@ -48,7 +49,7 @@ function CardStack({ ids }: { ids: SettingId[] }) {
         if (!section) return <SettingCard key={id} id={id} />
         const members = available.filter(key => section.ids.includes(key))
         if (members[0] !== id) return null
-        return <SettingsSection key={id} title={section.title}>
+        return <SettingsSection key={id} title={section.title} collapsible={id === 'scoreWriting'}>
           <div className="settings-stack" style={{ gap: CARD_GAP }}>
             {members.map(key => <SettingCard key={key} id={key} />)}
           </div>
@@ -128,6 +129,12 @@ function OpenSettings() {
   // Tab within a tabbed group — back to the first tab whenever the group changes
   const [tab, setTab] = useState(0)
   const wantTab = useStore(s => s.settingsWindowTab)
+  useLayoutEffect(() => {
+    if (group === 'notation' && wantTab === 'score') {
+      setTitles(prev => new Set(prev).add(t`Advanced notation`))
+      setDestination('scoreWriting')
+    }
+  }, [group, wantTab])
   useLayoutEffect(() => {
     const tabs = (SHOWN_GROUPS.find(x => x.id === group) ?? SHOWN_GROUPS[0]).tabs ?? []
     setTab(Math.max(0, tabs.findIndex(tb => tb.key && tb.key === wantTab)))
@@ -439,17 +446,6 @@ function OpenSettings() {
             </div>}
             </CompactSettings.Provider>
             </ExpandedSettings.Provider>
-            {results === null && (
-              <div className="settings-footer">
-                <div><LicensesLink /></div>
-                {g.id !== 'devtools' && <button onClick={() => window.electronAPI.openExternal(g.manualUrl)}
-                  style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', fontSize: 'var(--text-xs)', fontFamily: 'var(--font-ui)' }}
-                  onMouseEnter={e => e.currentTarget.style.color = 'var(--text-amber)'}
-                  onMouseLeave={e => e.currentTarget.style.color = 'var(--text-muted)'}>
-                  {t`Open in user manual`} <BookOpen size={13} strokeWidth={1.5} style={{ color: 'var(--text-amber)' }} />
-                </button>}
-              </div>
-            )}
           </div>
         </div>
       </div>

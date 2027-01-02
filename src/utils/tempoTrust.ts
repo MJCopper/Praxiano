@@ -52,13 +52,6 @@ function hasNear(on: number[], t: number, tol = HIT): boolean {
   return i < on.length && on[i] <= t + tol
 }
 
-function shareOf(on: number[], beats: number[], tol = HIT): number {
-  if (!beats.length) return 0
-  let h = 0
-  for (const b of beats) if (hasNear(on, b, tol)) h++
-  return h / beats.length
-}
-
 // Best share of the file's beats hit when the whole grid slides by up to ±FEEL
 function feelShare(on: number[], beats: number[]): number {
   let best = 0
@@ -191,7 +184,6 @@ export function judgeTempo(beats: number[], onsets: { t: number; w: number }[], 
   const off = offW.length
   const unclear = wins.length - ok - off
   const from = offW.length ? offW[0].from : null
-  const hints = offW.map(w => w.steadyBpm!).filter(Boolean)
   const decided = ok + off
   const flagged = off >= MIN_OFF_WINDOWS && off >= decided * 0.5 && off >= wins.length * MIN_OFF_SHARE
   const bpmHere = Math.round(typeof fileBpm === 'function' ? fileBpm(from ?? 0) : fileBpm)

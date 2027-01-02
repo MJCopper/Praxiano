@@ -6,16 +6,17 @@ export function runCatalogTest(): number {
   let pass = 0, fail = 0
   const check = (c: boolean, m: string) => { c ? pass++ : (fail++, console.error('FAIL:', m)) }
 
-  // 1. 15 groups in order, each with intro + GitHub manual link
-  check(GROUPS.map(g => g.id).join() === 'audio,controls,piano-roll,midi,sync,midi-files-library,playback-editing,practice,editing,notation,keyboard,appearance,language,reset,devtools', 'group order')
-  check(GROUPS.every(g => g.intro.length > 5 && g.intro.length <= 40 && !g.intro.includes('Praxiano') && g.manualUrl.startsWith('https://github.com/MJCopper/Praxiano/tree/HEAD/docs')), 'short heading (no "Praxiano") + manual url on every group')
+  // Group order and labels
+  check(GROUPS.map(g => g.id).join() === 'audio,midi,keyboard,playback-editing,practice,notation,piano-roll,sync,advanced,devtools', 'group order')
+  check(GROUPS.filter(g => g.id !== 'devtools').length === 9, 'nine settings categories')
+  check(GROUPS.every(g => g.intro.length > 5 && g.intro.length <= 40 && !g.intro.includes('Praxiano')), 'short heading (no "Praxiano") on every group')
 
   // 2. unique ids, every setting in a known group, every group non-empty, sizes per spec §4
   const ids = SETTINGS.map(s => s.id)
   check(new Set(ids).size === ids.length, 'unique setting ids')
   const count = (g: string) => SETTINGS.filter(s => s.group === g).length
-  check([5, 1, 8, 11, 1, 5, 10, 28, 4, 5, 4, 7, 5, 1, 23].join() === GROUPS.map(g => count(g.id)).join(), `group sizes ${GROUPS.map(g => count(g.id))}`)
-  check(SETTINGS.every(s => s.name && s.summary && s.description), 'name/summary/description on every setting')
+  check([4, 10, 4, 7, 16, 11, 8, 1, 4, 20].join() === GROUPS.map(g => count(g.id)).join(), `group sizes ${GROUPS.map(g => count(g.id))}`)
+  check(SETTINGS.every(s => s.name && s.summary && (s.id === 'fullscreen' ? !s.description : s.description)), 'Fullscreen omits the setting description')
   check(SETTINGS.every(s => s.summary.split('\n').length <= 2 && s.summary.length <= 90), 'summaries are short (one line, or two at most)')
 
   // 2b. a tabbed group's tabs hold each of its settings exactly once
@@ -27,20 +28,26 @@ export function runCatalogTest(): number {
     check(inTabs.length === own.length && own.every(id => inTabs.includes(id)), `${g.id} tabs cover its settings once`)
   }
 
+  check(['fullscreen', 'appZoom'].every(id => searchSettings('appearance').some(r =>
+    r.group.id === 'piano-roll' && r.settings.some(s => s.id === id))), 'Appearance finds display options under Visuals')
   check(SETTING_BY_ID.vstInstrument.group === 'audio', 'VST3 in Audio')
-  check(searchSettings('neon glow').some(r => r.settings.some(s => s.id === 'visualEffects')), 'find Neon Glow')
+  for (const name of ['Subtle', 'Glow', 'Mist', 'Cinematic', 'Classic', 'Neon Mist'])
+    check(searchSettings(name).some(r => r.settings.some(s => s.id === 'visualEffects')), 'find waterfall effects by ' + name)
+  for (const query of ['show playbar', 'playbar distance', 'dim below playbar']) {
+    check(searchSettings(query).some(r => r.settings.some(s => s.id === 'playbar')), 'find ' + query)
+  }
 
   // 4. search: name, description, keywords; case + accent insensitive; all words must match
   check(searchSettings('').length === 0 && searchSettings('   ').length === 0, 'empty query -> no results')
   const ids0 = (q: string) => searchSettings(q).flatMap(r => r.settings.map(s => s.id))
-  check(ids0('hand assignment').includes('handAssignment'), 'hand review is reachable even outside Practice')
+  check(ids0('hand assignment').includes('maxFingers'), 'hand limits remain searchable')
   check(ids0('learning preferences').includes('learningPreferences'), 'learning preferences are searchable')
   check(GROUPS.find(g => g.id === 'practice')?.tabs?.find(t => t.key === 'learning')?.ids.includes('learningPreferences') === true, 'Home learning shortcut target')
-  check(ids0('tap tempo').includes('tapTempo'), 'by name')
-  check(ids0('TAP TEMPO').includes('tapTempo'), 'case-insensitive')
+  check(ids0('tempo warnings').includes('tempoWarnings'), 'by name')
+  check(ids0('TEMPO WARNINGS').includes('tempoWarnings'), 'case-insensitive')
   check(ids0('solfege').includes('displaySystem'), 'accent-insensitive (Solfège)')
   check(ids0('soundfont').includes('soundFonts'), 'by keyword')
-  check(ids0('metronome count').includes('countIn') && !ids0('metronome count').includes('tapTempo'), 'all words must match')
+  check(ids0('tempo warnings').includes('tempoWarnings') && !ids0('tempo warnings').includes('tempoDisplay'), 'all words must match')
   const grouped = searchSettings('show')
   check(grouped.every((r, i) => i === 0 || GROUPS.indexOf(r.group) > GROUPS.indexOf(grouped[i - 1].group)), 'results in group order')
   check(searchSettings('zzzqqq').length === 0, 'no match -> empty')

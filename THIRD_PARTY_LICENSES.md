@@ -1293,11 +1293,13 @@ SOFTWARE.
 
 ## Windows instrument host
 
-The optional praxiano-vst.exe companion uses [JUCE 7.0.12](https://github.com/juce-framework/JUCE/tree/7.0.12)
+The Windows praxiano-vst.exe and praxiano-output.dll components use [JUCE 7.0.12](https://github.com/juce-framework/JUCE/tree/7.0.12)
 under GPLv3, including Steinberg's VST3 hosting interfaces. See native/vst-licenses
 and the accompanying GPLv3 license. The host source and build recipe are in
-native/praxiano-vst. Third-party instruments, device drivers and the optional ASIO
-SDK are not included in this repository.
+native/praxiano-vst. The Windows build uses Steinberg’s [ASIO SDK](https://www.steinberg.net/asiosdk)
+under GPLv3. The build adapts the 32-bit Windows typedefs for JUCE 7. See
+native/vst-licenses/ASIO/LICENSE.txt. Instrument plug-ins and hardware drivers
+are supplied separately.
 
 ## Three.js
 

@@ -14,7 +14,7 @@ import { queueStep, openQueueAt } from '../../utils/queueControl'
 import { getLibraryDragPaths, setLibraryDragPaths } from '../../utils/libraryDrag'
 import { libraryDisplayName } from '../../utils/libraryNames'
 import { LibrarySongName } from '../SettingsPanel/LibrarySongName'
-import Tooltip from '../Tooltip'
+import Tooltip, { useTooltipWindow } from '../Tooltip'
 import { holdWindowDrag } from '../ContextMenu'
 import { useReadyScan, scanForPracticeReady, stopReadyScan, readyToAdd, rescanForLessons, checkOffered } from '../../practice/scanReady'
 import { useHandPrescan, prescanLibrary } from '../../practice/handPrescan'
@@ -35,7 +35,7 @@ function FootButton({ label, onClick, disabled = false, ...rest }: { label: stri
   )
 }
 
-function ScanReadyRow({ onClear, clearTitle, clearTip }: { onClear?: (() => void) | null; clearTitle: string; clearTip: string }) {
+function ScanReadyRow({ onClear, clearTitle, clearTip, compact }: { compact?: boolean; onClear?: (() => void) | null; clearTitle: string; clearTip: string }) {
   const { running, rescanning, done, total, added, versions } = useReadyScan()
   // the background reading has looked at the whole Library: the answer is known, adding is instant
   const bgDone = useHandPrescan(s => !s.running && s.finished !== null)
@@ -79,8 +79,7 @@ function ScanReadyRow({ onClear, clearTitle, clearTip }: { onClear?: (() => void
   }
   return (
     <div style={{ ...row, flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
-      {/* one row (19. 12., the user): Add is the amber one, Rescan and Clear plain */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto auto', alignItems: 'center', gap: 6 }}>
+      <div className="queue-scan-actions" style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto auto', alignItems: 'center', gap: 6 }}>
         <Tooltip title={bg !== null ? t`Add practice-ready songs` : t`Scan for practice-ready songs`}
           description={bg !== null
             ? t`Adds the songs ready to practise to the end of the playlist. Praxiano found them while reading your Library in the background.`
@@ -91,7 +90,9 @@ function ScanReadyRow({ onClear, clearTitle, clearTip }: { onClear?: (() => void
               border: '1px solid var(--accent-amber-strong)', background: 'var(--accent-amber-subtle)', color: 'var(--text-amber)', opacity: bg === 0 ? 0.55 : 1,
               fontSize: 'var(--text-xs)', fontFamily: 'var(--font-ui)', fontWeight: 600, whiteSpace: 'nowrap',
             }}>
-            <Sparkles size={12} /> {bg === null ? t`Scan for practice-ready songs` : bg === 0 ? t`No new practice-ready songs` : bg === 1 ? t`Add 1 practice-ready song` : t`Add ${bg} practice-ready songs`}
+            <Sparkles size={12} /> {compact
+              ? bg === null ? t`Find lessons` : bg === 0 ? t`Up to date` : bg === 1 ? t`Add 1 lesson` : t`Add ${bg} lessons`
+              : bg === null ? t`Scan for practice-ready songs` : bg === 0 ? t`No new practice-ready songs` : bg === 1 ? t`Add 1 practice-ready song` : t`Add ${bg} practice-ready songs`}
           </button>
         </Tooltip>
         {/* the Library folder read again from disk; how far it is goes underneath */}
@@ -119,7 +120,7 @@ function ScanReadyRow({ onClear, clearTitle, clearTip }: { onClear?: (() => void
 
 // ── The filter at the top of the playlist (utils/queueView.ts): All | Lessons
 // in playback mode, Lessons | To prepare in practice mode, each with its count.
-// ── Practice queue in the top bar (Settings › Practice queue), after the key ──
+// ── Practice queue in the top bar (Queue), after the key ──
 // A button showing how many songs are queued; a click drops down the queue:
 // previous / next song, the list (click a song to open it, drag to reorder, × to
 // take it out) and Clear queue. Songs come in from the Library with right-click ›
@@ -133,9 +134,11 @@ const ROW_HEIGHT = 40
 const VISIBLE_ROWS = 8
 const PANEL_W = 430
 
-// white names in every tab; the open song is the row with the tint, in bold (19. 12.)
+
 const SONG: CSSProperties = { fontSize: 'var(--text-sm)', color: 'var(--text-bright)', fontFamily: 'var(--font-ui)' }
 const SONG_CURRENT: CSSProperties = { ...SONG, fontWeight: 700 }
+const FILE: CSSProperties = { ...SONG, color: 'var(--text-muted)' }
+const FILE_CURRENT: CSSProperties = { ...FILE, color: 'var(--text-amber)', fontWeight: 500 }
 
 const norm = (p: string | undefined) => (p ?? '').replace(/\\/g, '/').toLowerCase()
 
@@ -154,6 +157,7 @@ export function QueueButton({ beforeOpenSong }: { beforeOpenSong?: () => void } 
   const [open, setOpen] = useState<{ x: number; y: number } | null>(null)
   const [dragOver, setDragOver] = useState(false)
   const [card, setCard] = useState(false)
+  const showQueuedHint = useTooltipWindow(card && queued && !open)
   const hideCard = useRef<ReturnType<typeof setTimeout> | null>(null)
   const btnRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
@@ -221,8 +225,8 @@ Click to edit.`} placement="bottom" disabled={!!open || queued}>
           <small style={{ marginLeft: 'auto', color: active || count ? 'var(--text-amber)' : 'var(--text-muted)' }}>{count}</small>
         </button>
       </Tooltip>
-      {card && queued && !open && btnRef.current && createPortal(
-        <QueuedSongCard anchor={btnRef.current.getBoundingClientRect()} onEnter={showCard} onLeave={leaveCard} onDone={() => setCard(false)} practice={practice} />,
+      {showQueuedHint && btnRef.current && createPortal(
+        <QueuedSongCard anchor={btnRef.current.getBoundingClientRect()} onEnter={showCard} onLeave={leaveCard} onDone={() => { setCard(false); setOpen(place()) }} practice={practice} />,
         btnRef.current?.closest('dialog') ?? document.body)}
       {open && createPortal(<QueuePanel beforeOpenSong={beforeOpenSong} panelRef={panelRef} x={open.x} y={open.y} onClose={() => setOpen(null)} />, btnRef.current?.closest('dialog') ?? document.body)}
     </>
@@ -233,9 +237,7 @@ Click to edit.`} placement="bottom" disabled={!!open || queued}>
 function QueuedSongCard({ anchor, onEnter, onLeave, onDone, practice = false }: { anchor: DOMRect; onEnter: () => void; onLeave: () => void; onDone: () => void; practice?: boolean }) {
   const queue = useStore(s => s.queue)
   const action = useStore(s => s.queueEndAction)
-  const tooltipsOn = useStore(s => s.tooltipsEnabled)
   const shown = useShownQueue(useQueueView())
-  if (!tooltipsOn) return null
   const last = nextInView(queue, shown, 1) === null
   const at = shown.indexOf(queue.index)
   const ends: Record<typeof action, string> = {
@@ -262,17 +264,30 @@ function QueuedSongCard({ anchor, onEnter, onLeave, onDone, practice = false }: 
         <span>{t`Press Play when you're ready. When this song ends, ${ends[action]}`}</span>
         {!practice && <span>{t`Alt + ↓ and Alt + ↑ open the next and previous song, going round at either end.`}</span>}
       </div>
-      <button onClick={() => { onDone(); useStore.getState().openSettingsWindow('midi-files-library') }}
+      <button onClick={onDone}
         style={{ alignSelf: 'flex-start', display: 'flex', alignItems: 'center', gap: 4, padding: 0, border: 'none', background: 'none', cursor: 'pointer',
           fontSize: 10, fontFamily: 'var(--font-ui)', color: 'var(--text-amber)', textDecoration: 'underline', textUnderlineOffset: 2 }}>
         <Settings2 size={10} />
-        {t`Queue settings`}
+        {t`Open queue`}
       </button>
     </div>
   )
 }
 
-function QueuePanel({ panelRef, x, y, onClose, beforeOpenSong }: { beforeOpenSong?: () => void; panelRef: React.RefObject<HTMLDivElement | null>; x: number; y: number; onClose: () => void }) {
+function QueueEndChoice() {
+  const action = useStore(s => s.queueEndAction)
+  return <label className="queue-end-choice">
+    {t`When a song ends`}
+    <select value={action} onChange={e => useStore.getState().setQueueEndAction(e.target.value as typeof action)}>
+      <option value="ask">{t`Ask`}</option>
+      <option value="next">{t`Play next`}</option>
+      <option value="repeat">{t`Repeat`}</option>
+      <option value="stop">{t`Stop`}</option>
+    </select>
+  </label>
+}
+
+export function QueuePanel({ panelRef, x, y, onClose, beforeOpenSong, embedded }: { embedded?: boolean; beforeOpenSong?: () => void; panelRef: React.RefObject<HTMLDivElement | null>; x: number; y: number; onClose: () => void }) {
   const practice = usePracticing()
   const queue = useStore(s => s.queue)
   const openPath = useStore(s => (s.midi as any)?._filePath as string | undefined)
@@ -338,92 +353,102 @@ function QueuePanel({ panelRef, x, y, onClose, beforeOpenSong }: { beforeOpenSon
     finishDrag()
   }
 
+  const prepareOpen = () => {
+    if (!embedded) onClose()
+    beforeOpenSong?.()
+  }
   return (
-    <div ref={panelRef} className="playlist-panel app-no-drag praxiano-modal-glow" role="dialog" aria-label={t`Practice queue`}
+    <div ref={panelRef} className={embedded ? 'playlist-panel queue-drawer app-no-drag' : 'playlist-panel app-no-drag praxiano-modal-glow'} role={embedded ? 'region' : 'dialog'} aria-label={t`Practice queue`}
       onDragOver={e => { if (accepts()) { e.preventDefault(); if (dragFrom === null) setLibraryOver(true) } }}
       onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) { setLibraryOver(false); setDropAt(null) } }}
       onDrop={e => { e.preventDefault(); dropOn(queue.paths.length) }}
-      style={{
+      style={embedded ? undefined : {
         position: 'fixed', '--playlist-x': (x+off.x)+'px', '--playlist-y': (y+off.y)+'px', '--playlist-width':PANEL_W+'px', zIndex: 1000,
         background: 'var(--bg-modal)', border: `1px solid ${libraryOver ? 'var(--text-amber)' : 'var(--accent-amber-strong)'}`,
         borderRadius: 'var(--radius-md)', overflow: 'hidden',
         '--_modal-shadow': 'var(--elevation-popover)',
       } as React.CSSProperties}>
-      <div {...dragProps} className="playlist-header">
-        <DragGrip />
-        <PlaylistSearch search={search} beforeOpen={() => { onClose(); beforeOpenSong?.() }} />
-        <button aria-label={t`Previous song`} data-hint={t`Previous song`} disabled={!hasPrev} onClick={() => step(-1)}><ChevronUp size={18} /></button>
-        <button aria-label={t`Next song`} data-hint={t`Next song`} disabled={!hasNext} onClick={() => step(1)}><ChevronDown size={18} /></button>
-        <button data-close-playlist aria-label={t`Close playlist`} onClick={onClose}><X size={18}/></button>
+      <div className={embedded ? 'playlist-tools library-group' : 'playlist-tools'}>
+        <div {...(embedded ? {} : dragProps)} className="playlist-header">
+          {!embedded && <DragGrip />}
+          <PlaylistSearch search={search} beforeOpen={prepareOpen} compact={embedded} />
+          <button aria-label={t`Previous song`} data-hint={t`Previous song`} disabled={!hasPrev} onClick={() => step(-1)}><ChevronUp size={18} /></button>
+          <button aria-label={t`Next song`} data-hint={t`Next song`} disabled={!hasNext} onClick={() => step(1)}><ChevronDown size={18} /></button>
+          {!embedded && <button data-close-playlist aria-label={t`Close playlist`} onClick={onClose}><X size={18}/></button>}
+        </div>
+        <PlaylistViews view={view} />
+        <QueueEndChoice />
       </div>
-      <PlaylistViews view={view} />
 
-      <div ref={list} className="amber-scroll playlist-list" style={{ maxHeight: ROW_HEIGHT * VISIBLE_ROWS, overflowY: 'auto' }}>
-        {results.length === 0 ? (
-          <div style={{ minHeight: ROW_HEIGHT * 2, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '8px 16px', boxSizing: 'border-box', textAlign: 'center',
-            fontSize: 13, lineHeight: 1.45, color: libraryOver ? 'var(--text-amber)' : 'var(--text-muted)', fontFamily: 'var(--font-ui)' }}>
-            {term ? t`No matching songs in this tab.` : libraryOver ? t`Drop here to add to the queue`
-              : view === 'lessons' && !practice ? t`No lessons in the playlist yet. Add the ones ready to practise below, or make a song a lesson in the Lesson arranger.`
-              : view === 'lessons' ? t`No lessons in the playlist yet. Add the songs ready to practise below, or pick a song in To prepare and approve its hands.`
-              : view === 'prepare' ? t`Nothing to prepare: every song here is a lesson. Add songs from the Library with right-click › Add to practice queue, or drag them here.`
-              : t`Right-click songs in the Library › Add to practice queue, or drag them here`}
-          </div>
-        ) : results.map((i, at) => {
-          const path = queue.paths[i]
-          const current = i === queue.index
-          const lesson = view === 'lessons' || (view === 'all' && queueSongKind(path) === 'lesson')
-          const isOpen = current && norm(path) === norm(openPath)
-          return (
-            <div key={path} ref={current ? selected : undefined} className="playlist-entry"
-              onClick={() => { onClose(); beforeOpenSong?.(); void openQueueAt(i, false) }}
-              draggable
-              onDragStart={e => { setDragFrom(i); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', path) }}
-              onDragEnd={finishDrag}
-              onDragOver={e => { if (accepts()) { e.preventDefault(); e.stopPropagation(); setDropAt(i) } }}
-              onDrop={e => { e.preventDefault(); e.stopPropagation(); dropOn(i) }}
-              style={{ minHeight: ROW_HEIGHT, boxSizing: 'border-box', display: 'grid', gridTemplateColumns: `18px ${lesson ? '14px ' : ''}minmax(0, 1fr) auto`,
-                alignItems: 'center', gap: 6, padding: '0 6px 0 10px', cursor: 'pointer',
-                background: isOpen ? 'var(--accent-amber-subtle)' : 'transparent',
-                borderBottom: '1px solid var(--border-row)',
-                borderTop: dropAt === i ? '2px solid var(--text-amber)' : '2px solid transparent',
-                opacity: dragFrom === i ? 0.5 : 1 }}
-              onMouseEnter={e => { if (!isOpen) e.currentTarget.style.background = 'var(--bg-tile)' }}
-              onMouseLeave={e => { if (!isOpen) e.currentTarget.style.background = 'transparent' }}>
-              <span style={{ fontSize: 9, fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', textAlign: 'right' }}>{at + 1}</span>
-              {/* the lesson hat stays put in front while a long name scrolls */}
-              {lesson && (
-                <Tooltip title={t`Lesson`} description={t`Ready to practise.`} oneLine>
-                  <span style={{ display: 'flex' }}><GraduationCap size={14} aria-label={t`Lesson`} style={{ color: 'var(--text-amber)' }} /></span>
-                </Tooltip>
-              )}
-              <button className="playlist-song" data-hint={path} aria-current={isOpen?'true':undefined}>
-                <LibrarySongName path={path} name={libraryDisplayName(path.split(/[\\/]/).pop() ?? path, songFirst)} spanStyle={isOpen ? SONG_CURRENT : SONG} />
-              </button>
-              <Tooltip title={t`Remove from queue`} oneLine>
-                <button aria-label={t`Remove from queue`} data-hint={path} onClick={e => { e.stopPropagation(); useStore.getState().queueRemove(path) }}
-                  style={{ display: 'flex', padding: 2, border: 'none', background: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
-                  onMouseEnter={e => { e.currentTarget.style.color = 'var(--text-amber)' }}
-                  onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-muted)' }}>
-                  <X size={16} />
-                </button>
-              </Tooltip>
+      <div className={embedded ? 'queue-results library-group' : 'queue-results'}>
+        <div ref={list} className="amber-scroll playlist-list" style={{ maxHeight: embedded ? undefined : ROW_HEIGHT * VISIBLE_ROWS, overflowY: 'auto' }}>
+          {results.length === 0 ? (
+            embedded ? <div className="queue-empty">
+              {term ? t`No matching songs in this tab.` : <>
+                <span>{view === 'lessons' ? t`No lessons queued.` : view === 'prepare' ? t`Nothing to prepare.` : t`No songs queued.`}</span>
+                <button onClick={onClose}>{t`Browse files`}</button>
+              </>}
+            </div> : <div style={{ minHeight: ROW_HEIGHT * 2, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '8px 16px', boxSizing: 'border-box', textAlign: 'center',
+              fontSize: 13, lineHeight: 1.45, color: libraryOver ? 'var(--text-amber)' : 'var(--text-muted)', fontFamily: 'var(--font-ui)' }}>
+              {term ? t`No matching songs in this tab.` : libraryOver ? t`Drop here to add to the queue`
+                : view === 'lessons' && !practice ? t`No lessons in the playlist yet. Add the ones ready to practise below, or make a song a lesson in the Lesson arranger.`
+                : view === 'lessons' ? t`No lessons in the playlist yet. Add the songs ready to practise below, or pick a song in To prepare and approve its hands.`
+                : view === 'prepare' ? t`Nothing to prepare: every song here is a lesson. Add songs from the Library with right-click › Add to practice queue, or drag them here.`
+                : t`Right-click songs in the Library › Add to practice queue, or drag them here`}
             </div>
-          )
-        })}
-      </div>
-      {term ? <div className="playlist-count" role="status">{t`${results.length} of ${shown.length} songs`}</div> : <div className="playlist-footer">
-      {note && (
-        <div role="status" style={{ padding: '6px 10px', borderTop: '1px solid var(--bg-tile)', fontSize: 10, lineHeight: 1.4, color: 'var(--text-dim)', fontFamily: 'var(--font-ui)' }}>{note}</div>
-      )}
-      {/* Clear: only what this tab shows. In Lessons it's at the end of the Add row */}
-      {view === 'lessons'
-        ? <ScanReadyRow clearTitle={clearTitle} clearTip={clearTip} onClear={shown.length > 0 ? clearShown : null} />
-        : shown.length > 0 && (
-          <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '8px 10px', borderTop: '1px solid var(--bg-tile)' }}>
-            <Tooltip title={clearTitle} description={clearTip}><FootButton label={t`Clear`} onClick={clearShown} /></Tooltip>
-          </div>
+          ) : results.map((i, at) => {
+            const path = queue.paths[i]
+            const current = i === queue.index
+            const lesson = view === 'lessons' || (view === 'all' && queueSongKind(path) === 'lesson')
+            const isOpen = current && norm(path) === norm(openPath)
+            return (
+              <div key={path} ref={current ? selected : undefined} className="playlist-entry"
+                onClick={() => { prepareOpen(); void openQueueAt(i, false) }}
+                draggable
+                onDragStart={e => { setDragFrom(i); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', path) }}
+                onDragEnd={finishDrag}
+                onDragOver={e => { if (accepts()) { e.preventDefault(); e.stopPropagation(); setDropAt(i) } }}
+                onDrop={e => { e.preventDefault(); e.stopPropagation(); dropOn(i) }}
+                data-open={isOpen || undefined}
+                style={{ gridTemplateColumns: `18px ${lesson ? '14px ' : ''}minmax(0, 1fr) auto`,
+                  boxShadow: dropAt === i ? 'inset 0 2px var(--text-amber)' : undefined,
+                  opacity: dragFrom === i ? 0.5 : 1 }}>
+                <span style={{ fontSize: 9, fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', textAlign: 'right' }}>{at + 1}</span>
+                {/* the lesson hat stays put in front while a long name scrolls */}
+                {lesson && (
+                  <Tooltip title={t`Lesson`} description={t`Ready to practise.`} oneLine>
+                    <span style={{ display: 'flex' }}><GraduationCap size={14} aria-label={t`Lesson`} style={{ color: 'var(--text-amber)' }} /></span>
+                  </Tooltip>
+                )}
+                <button className="playlist-song" data-hint={path} aria-current={isOpen?'true':undefined}>
+                  <LibrarySongName path={path} name={libraryDisplayName(path.split(/[\\/]/).pop() ?? path, songFirst)} spanStyle={embedded ? (isOpen ? FILE_CURRENT : FILE) : (isOpen ? SONG_CURRENT : SONG)} />
+                </button>
+                <Tooltip title={t`Remove from queue`} oneLine>
+                  <button aria-label={t`Remove from queue`} data-hint={path} onClick={e => { e.stopPropagation(); useStore.getState().queueRemove(path) }}
+                    style={{ display: 'flex', padding: 2, border: 'none', background: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
+                    onMouseEnter={e => { e.currentTarget.style.color = 'var(--text-amber)' }}
+                    onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-muted)' }}>
+                    <X size={16} />
+                  </button>
+                </Tooltip>
+              </div>
+            )
+          })}
+        </div>
+        {term ? <div className="playlist-count" role="status">{t`${results.length} of ${shown.length} songs`}</div> : <div className="playlist-footer">
+        {note && (
+          <div role="status" style={{ padding: '6px 10px', borderTop: '1px solid var(--bg-tile)', fontSize: 10, lineHeight: 1.4, color: 'var(--text-dim)', fontFamily: 'var(--font-ui)' }}>{note}</div>
         )}
-      </div>}
+        {/* Clear: only what this tab shows. In Lessons it's at the end of the Add row */}
+        {view === 'lessons'
+          ? <ScanReadyRow compact={embedded} clearTitle={clearTitle} clearTip={clearTip} onClear={shown.length > 0 ? clearShown : null} />
+          : shown.length > 0 && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '8px 10px', borderTop: '1px solid var(--bg-tile)' }}>
+              <Tooltip title={clearTitle} description={clearTip}><FootButton label={t`Clear`} onClick={clearShown} /></Tooltip>
+            </div>
+          )}
+        </div>}
+      </div>
     </div>
   )
 }

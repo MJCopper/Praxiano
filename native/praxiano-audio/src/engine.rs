@@ -127,11 +127,25 @@ pub struct Engine {
     pub live_out: Mutex<Receiver<(u8, u8, u8)>>,
     _midi: Vec<midir::MidiInputConnection<()>>,
     stop_watch: Arc<AtomicBool>,
+    show_device: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Engine {
+    pub fn show_device(&self) { self.show_device.store(true, Relaxed); }
+
     pub fn start(cfg: EngineConfig) -> Result<Engine, String> {
+        Self::start_with_device(cfg, None)
+    }
+
+    pub fn start_with_device(cfg: EngineConfig, config: Option<String>) -> Result<Engine, String> {
+        let show_device = Arc::new(AtomicBool::new(false));
+        #[cfg(windows)]
+        let show = show_device.clone();
+        #[cfg(all(windows, not(feature = "cpal-driver")))]
+        let watch_default = config.is_none();
+        #[cfg(not(windows))]
+        if config.is_some() { return Err("Windows device configuration unavailable".into()); }
         let (prod, cons) = rtrb::RingBuffer::<Command>::new(8192);
         let (live_tx, live_rx) = mpsc::channel::<LiveMsg>();
         let (ui_tx, ui_rx) = mpsc::channel::<(u8, u8, u8)>();
@@ -144,18 +158,22 @@ impl Engine {
         let ro = reopen.clone();
         let stop = stop_watch.clone();
         let thread = std::thread::Builder::new().name("praxiano-audio".into()).spawn(move || {
+            #[cfg(windows)]
+            if let Some(path) = config {
+                return crate::windows_device::run(path, cfg.fluid_dir, cfg.soundfonts, cons, live_rx, st, ready_tx, show, stop);
+            }
             audio_thread(cfg.fluid_dir, cfg.soundfonts, cfg.mode, cons, live_rx, st, ready_tx, ro, stop)
         }).map_err(|e| e.to_string())?;
         ready_rx.recv().map_err(|_| "audio thread ended during start-up".to_string())??;
         // WASAPI needs a watcher thread to follow a new default output; the CPAL
         // driver's own supervising thread does that
         #[cfg(all(windows, not(feature = "cpal-driver")))]
-        crate::wasapi_driver::spawn_default_device_watcher(reopen, stop_watch.clone());
+        if watch_default { crate::wasapi_driver::spawn_default_device_watcher(reopen, stop_watch.clone()); }
         #[cfg(any(not(windows), feature = "cpal-driver"))]
         drop(reopen);
 
         let midi = if cfg.midi_inputs { open_midi_inputs(live_tx, ui_tx) } else { Vec::new() };
-        Ok(Engine { commands: Mutex::new(prod), stats, live_out: Mutex::new(ui_rx), _midi: midi, stop_watch, thread: Some(thread) })
+        Ok(Engine { show_device, commands: Mutex::new(prod), stats, live_out: Mutex::new(ui_rx), _midi: midi, stop_watch, thread: Some(thread) })
     }
 
     /// False if the queue is full (the audio thread has stopped draining it)

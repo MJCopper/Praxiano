@@ -2,6 +2,7 @@ package com.squarebow.praxiano;
 
 import android.content.Intent;
 import android.net.Uri;
+import android.view.WindowManager;
 import android.webkit.PermissionRequest;
 import com.getcapacitor.BridgeWebChromeClient;
 import android.os.Bundle;
@@ -20,6 +21,9 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PraxianoPracticeDbPlugin.class);
         registerPlugin(PraxianoWindowPlugin.class);
         super.onCreate(savedInstanceState);
+        // MIDI input and Wait cues do not reset Android's touch inactivity timer.
+        // Android stops honouring this flag when the window is no longer visible.
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (getBridge() != null) {
             getBridge().getWebView().setHapticFeedbackEnabled(false);
             getBridge().getWebView().setWebChromeClient(new BridgeWebChromeClient(getBridge()) {

@@ -1,17 +1,10 @@
 // ── One look for the Lesson arranger, its strips and practice mode's cards ──
-// (17. 12., the user: "fonts are too small… keep font sizes consistent unless
-// I ask you not to… use the styling of the onboarding cards"). Every card and
-// window of the lesson flow takes its sizes from here, so a change is made
-// once: one body size, notes the same size in italics, amber capitals for
-// section and option headings, bold for what matters in a sentence.
 import type { CSSProperties } from 'react'
 
 const UI = 'var(--font-ui)'
 
 /** the window's or card's title */
 export const cardTitle: CSSProperties = { fontFamily: UI, fontSize: 18, fontWeight: 700, lineHeight: 1.3, color: 'var(--text-bright)' }
-/** a card's amber heading in capitals (practice mode's cards) */
-export const cardCaps: CSSProperties = { fontFamily: UI, fontSize: 13, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--text-amber)' }
 /** every sentence */
 export const cardText: CSSProperties = { fontFamily: UI, fontSize: 14, lineHeight: 1.55, color: 'var(--text-default)' }
 /** a note: the same size as the text, in italics (descriptions, footers) */

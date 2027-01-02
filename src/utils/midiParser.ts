@@ -245,7 +245,7 @@ export function parseMidiBuffer(buffer: ArrayBuffer, fileName: string, filePath 
   // Every keyboard-group track's notes end up carrying a `hand` tag by the
   // time this function returns, either restored above or freshly computed
   // here. This is what lets the keyboard's L/R indicator just read the tag
-  // instead of inferring it live every frame (see handBoundaries.ts).
+  // instead of inferring it live every frame.
   // Instrument by instrument, never pooled: a piano's two staves give its
   // hands directly, every other keyboard track (an organ, a chord-symbol
   // track) gets its own. Pairing reads the names written in the file, not
@@ -341,10 +341,6 @@ export function formatTime(seconds: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`
 }
 
-export function midiToKeyIndex(midi: number): number {
-  return midi - 21
-}
-
 export { isBlackKey } from './keyLayout'
 
 
@@ -369,7 +365,7 @@ export const CHORD_GRACE_SEC = 0.03
 // owns its own notes, so it never needs to invalidate this index.
 const soundingIndex = new WeakMap<ParsedTrack['notes'], number[] | null>()
 
-export function notesSoundingAt(tracks: ParsedTrack[], time: number, transpose = 0): SoundingNote[] {
+export function notesSoundingAt(tracks: ParsedTrack[], time: number, transpose = 0, previous?: SoundingNote[]): SoundingNote[] {
   const END_EPS = 0.02   // a note ending right on the playhead is over
   const byMidi = new Map<number, SoundingNote>()
   for (const track of tracks) {
@@ -392,5 +388,10 @@ export function notesSoundingAt(tracks: ParsedTrack[], time: number, transpose =
       }
     }
   }
+  // Scrubbing within a held chord or rest should not invalidate the keyboard.
+  if (previous && previous.length === byMidi.size && previous.every(note => {
+    const current = byMidi.get(note.midi)
+    return current && current.trackIndex === note.trackIndex && current.hand === note.hand
+  })) return previous
   return Array.from(byMidi.values()).sort((a, b) => a.midi - b.midi)
 }

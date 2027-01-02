@@ -4,7 +4,7 @@ import { useState, useRef, useLayoutEffect, useEffect, useCallback, useMemo } fr
 import { Eye, GripVertical } from 'lucide-react'
 import { useStore } from '../../store'
 import { trackColorAsDrawn } from '../../utils/handColors'
-import { handHex } from '../../utils/handPalette'
+import { HAND_COLOURS } from '../../utils/handPalette'
 import { t } from '../../utils/i18n'
 import { trackLabel } from '../../utils/trackLabel'
 import { useDevicePixelRatio } from '../../hooks/useDevicePixelRatio'
@@ -177,7 +177,7 @@ export default function ChannelStrip({ trackIndex, locked, isDragging, onDragSta
   // a hand's own track in its hand's colour, as on the piano roll (the meter's canvas needs the plain hex)
   const handRev = useStore(s => s.handCheckRev)
   const trackColor  = useMemo(() => trackColorAsDrawn(ownColor, parsedTrack?.notes), [ownColor, parsedTrack?.notes, handRev])
-  const { lh, rh }  = handHex()
+  const { lh, rh }  = HAND_COLOURS
   const meterColor  = useMemo(() => trackColorAsDrawn(ownColor, parsedTrack?.notes, { lh, rh }), [ownColor, parsedTrack?.notes, lh, rh, handRev])
   // MIDI channel from the file (0-based) — NOT the same as trackIndex
   const midiChannel = (parsedTrack as any)?.channel ?? 0

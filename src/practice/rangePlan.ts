@@ -1,5 +1,5 @@
 import { eventCursor } from '../audio/eventCursor'
-import { foldIntoRange } from '../utils/keyLayout'
+import { controllerOctaves, foldIntoRange } from '../utils/keyLayout'
 import type { ParsedTrack } from '../types'
 import { create } from 'zustand'
 import type { Expected } from './matcher'
@@ -42,12 +42,12 @@ export function octaveLane(pitch: number, time: number, cue: RangeCue): number {
 }
 
 // Pressing both octave buttons together is one gesture on the MPK Mini
-// and KeyStep 37. Prefer a direct move when the two routes cost the same.
+// and KeyStep mk2. Prefer a direct move when the two routes cost the same.
 export function octaveRoute(from: number, to: number, base: KeyRangeLike) {
   const direct = to - from
   const size = base.high - base.low + 1
   const reset = direct !== 0 && (to === 0 ||
-    ((size === 25 || size === 37) && 1 + Math.abs(to) < Math.abs(direct)))
+    (controllerOctaves(size) !== null && 1 + Math.abs(to) < Math.abs(direct)))
   return { reset, steps: reset ? to : direct }
 }
 export const useRangeCue = create<{ cue: RangeCue | null }>(() => ({ cue: null }))
@@ -65,7 +65,7 @@ export function shiftedInput(pitch: number, computer = false): number {
 // Only use position stability and lookahead to break ties in coverage.
 export function planOctaves(notes: readonly Expected[], base: KeyRangeLike, grace: number, guided = false) {
   const size = base.high - base.low + 1
-  const limit = size === 25 ? 4 : size === 37 ? 3 : 10
+  const limit = controllerOctaves(size) ?? 10
   const min = Math.max(-limit, Math.ceil(-base.low / 12))
   const max = Math.min(limit, Math.floor((127 - base.high) / 12))
   // Each bit is a legal octave (at most 11 across MIDI 0–127). Extend a

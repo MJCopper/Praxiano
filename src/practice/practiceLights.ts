@@ -1,3 +1,4 @@
+import { eventCursor } from '../audio/eventCursor'
 import { GuideWindow } from './guideWindow'
 import { create } from 'zustand'
 import { useStore } from '../store'
@@ -32,7 +33,15 @@ export const LIGHT_GAP_SEC = 0.08
 
 export interface LitKey { suggested?:boolean; hand: 'L' | 'R'; finger?: number; track?: number; noteHand?: 'L' | 'R' }
 
-interface Prepared { exp: readonly Expected[]; nextSame: number[]; latestEnd: number[]; keys: LitKey[]; stepEnds: number[]; chords: Map<number, number[]> }
+interface Prepared {
+  exp: readonly Expected[]
+  nextSame: number[]
+  latestEnd: number[]
+  keys: LitKey[]
+  stepEnds: number[]
+  cursor: number
+  chord: { at: number; next: number; ends: number[]; pitches: number[]; notes: number[] }
+}
 
 /** For one set of notes: the next strike of each key and the latest release so far. */
 export function prepareLights(exp: readonly Expected[]): Prepared {
@@ -54,28 +63,8 @@ export function prepareLights(exp: readonly Expected[]): Prepared {
   })
   const keys = exp.map(e => ({ hand: e.hand, track: e.track, noteHand: e.noteHand,
     ...(e.finger ? { finger: e.finger, ...(e.suggestedFinger ? { suggested: true } : {}) } : {}) }))
-  // Sweep each onset once. The longest release for each pitch handles
-  // overlapping notes and octave folding without rescanning long sustains.
-  const chords = new Map<number, number[]>()
-  const sounding = new Map<number, number>()
-  let next = 0
-  for (let i = 0; i < exp.length; i++) {
-    const at = exp[i].time
-    if (chords.has(at)) continue
-    while (next < stepEnds[i]) {
-      const e = exp[next++]
-      sounding.set(e.midi, Math.max(sounding.get(e.midi) ?? -Infinity, e.time + Math.max(.05, e.dur ?? 0)))
-    }
-    for (const [pitch, end] of sounding) if (end <= at + .02) sounding.delete(pitch)
-    chords.set(at, [...sounding.keys()].sort((a,b) => a-b))
-  }
-  return { exp, nextSame, latestEnd, keys, stepEnds, chords }
-}
-
-function firstFrom(exp: readonly Expected[], time: number): number {
-  let lo = 0, hi = exp.length
-  while (lo < hi) { const mid = (lo + hi) >> 1; if (exp[mid].time < time) lo = mid + 1; else hi = mid }
-  return lo
+  return { exp, nextSame, latestEnd, keys, stepEnds,
+    cursor: 0, chord: { at: -Infinity, next: 0, ends: [], pitches: [], notes: [] } }
 }
 
 function firstEndingAfter(p: Prepared, time: number): number {
@@ -125,12 +114,12 @@ export function practiceLights(p: Prepared, t: number, o: {
   }
 
   if (o.holdAt !== null) {
-    const i = firstFrom(exp, o.holdAt - 1e-6)
+    const i = eventCursor(exp, o.holdAt - 1e-6)
     if (i < exp.length) step(i)
     return out
   }
   if (!o.playing) {
-    let i = firstFrom(exp, t - 1e-6)
+    let i = eventCursor(exp, t - 1e-6)
     while (i < exp.length && o.done(i)) i++
     if (i < exp.length) step(i)
     return out
@@ -142,62 +131,94 @@ export function practiceLights(p: Prepared, t: number, o: {
   return out
 }
 
-/** Pure: the notes of your part to play at song time `t`, for naming the chord
- *  (the footer's TO PLAY): the moment of the next notes to strike (a moment
- *  early, as the keys light; while the song waits, the waited-for step), and
- *  every note of yours sounding then, held ones included, so a melody over a
- *  held chord still names the chord */
+// Cache just the current chord. On a loop or seek, the release index
+// finds the earliest possible sustain, even when it began many bars ago.
+function chordAt(p: Prepared, at: number): number[] {
+  const { exp, chord } = p
+  if (at === chord.at) return chord.notes
+  const { pitches, ends, notes } = chord
+  const cutoff = at + .02
+  if (at < chord.at || (chord.next < exp.length && exp[chord.next].time < at - 1)) {
+    pitches.length = 0
+    chord.next = firstEndingAfter(p, cutoff)
+  }
+  chord.at = at
+  // Compact the sorted pitches in place. Release times are indexed by
+  // pitch and only read for active entries, so seeks need no table reset.
+  let count = 0
+  for (const pitch of pitches) if (ends[pitch] > cutoff) pitches[count++] = pitch
+  pitches.length = count
+  while (chord.next < exp.length && exp[chord.next].time <= at + CHORD_GRACE_SEC + 1e-9) {
+    const e = exp[chord.next++]
+    const end = e.time + Math.max(.05, e.dur ?? 0)
+    if (end <= cutoff) continue
+    const pitch = e.midi
+    let i = pitches.length
+    while (i && pitches[i - 1] > pitch) i--
+    if (i && pitches[i - 1] === pitch) {
+      // Folded pitches can overlap. Keep the longest sustain.
+      ends[pitch] = Math.max(ends[pitch], end)
+    } else {
+      if (i === pitches.length) pitches.push(pitch)
+      else pitches.splice(i, 0, pitch)
+      ends[pitch] = end
+    }
+  }
+  // Never mutate the array published to the chord display.
+  if (notes.length !== pitches.length || !notes.every((n, i) => n === pitches[i])) {
+    chord.notes = pitches.slice()
+  }
+  return chord.notes
+}
+
+// During playback the next attack is usually only one chord away.
+// Bound the scan so loops and long seeks still use binary search.
+function nextAttack(p: Prepared, time: number) {
+  const { exp, cursor } = p
+  let i = cursor
+  const limit = Math.min(cursor + 12, exp.length)
+  if ((cursor > 0 && exp[cursor - 1].time >= time) || (limit < exp.length && exp[limit].time < time)) {
+    i = eventCursor(exp, time)
+  } else {
+    while (i < exp.length && exp[i].time < time) i++
+  }
+  p.cursor = i
+  return i
+}
+
+function playingChord(p: Prepared, next: number) {
+  // Before the first attack, preview the first chord.
+  return p.exp.length ? chordAt(p, p.exp[Math.max(0, next - 1)].time) : []
+}
+
+/** Notes of the player's part, including sustained notes under the next attack. */
 export function chordToPlay(p: Prepared, t: number, o: { playing: boolean; holdAt: number | null; ahead: number }): number[] {
   const { exp } = p
   if (!exp.length) return []
-
-  let at: number
-  if (o.holdAt !== null) at = o.holdAt
-  else if (!o.playing) { const i = firstFrom(exp, t - 1e-6); if (i >= exp.length) return []; at = exp[i].time }
-  else {
-    // the latest step started by now (counting the lead), else the next one
-    const i = firstFrom(exp, t + o.ahead + 1e-6) - 1
-    if (i < 0) at = exp[0].time
-    else at = exp[i].time
+  if (o.holdAt !== null) return chordAt(p, o.holdAt)
+  if (!o.playing) {
+    const next = exp[eventCursor(exp, t - 1e-6)]
+    return next ? chordAt(p, next.time) : []
   }
-  const cached = p.chords.get(at)
-  if (cached) return cached
-  const notes = new Set<number>()
-  for (let i = firstEndingAfter(p, at - 1e-9); i < exp.length && exp[i].time <= at + CHORD_GRACE_SEC + 1e-9; i++) {
-    const e = exp[i]
-    if (e.time >= at - 1e-9 || e.time + Math.max(e.dur ?? 0, 0.05) > at + 0.02) notes.add(e.midi)
-  }
-  return [...notes].sort((a, b) => a - b)
+  const next = nextAttack(p, t + o.ahead + 1e-6)
+  return playingChord(p, next)
 }
 
 // ── The chord to play next, for the footer ──────────────────────────────────
 // `notes`: your part's notes at that moment; `chord`: the song's chord there, as
 // the chord display reads it (steady through fast runs: what TO PLAY shows by default)
 export const useToPlay = create<{ notes: number[]; chord: string | null }>(() => ({ notes: [], chord: null }))
-let toPlayKey = ''
 function setToPlay(notes: number[], chord: string | null = null) {
   const previous = useToPlay.getState()
-  if (notes === previous.notes && chord === previous.chord) return
-  const k = notes.join() + '|' + (chord ?? '')
-  if (k === toPlayKey) return
-  toPlayKey = k
-  useToPlay.setState({ notes, chord })
+  if (notes !== previous.notes && notes.length === previous.notes.length && notes.every((n, i) => n === previous.notes[i])) notes = previous.notes
+  if (notes !== previous.notes || chord !== previous.chord) useToPlay.setState({ notes, chord })
 }
-/** The song's chord at song time `t` (the last chord change at or before it) */
-function chordCursor(t: number) {
-  const seq = useStore.getState().chordSequence
-  let lo = 0, hi = seq.length
-  while (lo < hi) { const m = (lo + hi) >> 1; if (seq[m].time <= t + 1e-6) lo = m + 1; else hi = m }
-  return lo
-}
-function nextChordTime(t: number) {
-  return useStore.getState().chordSequence[chordCursor(t)]?.time ?? Infinity
-}
+
+/** The song's last chord change at or before t. */
 export function songChordEventAt(t: number) {
-  const lo = chordCursor(t)
-  return lo > 0 ? useStore.getState().chordSequence[lo - 1] : null
+  const seq = useStore.getState().chordSequence
+  return seq[eventCursor(seq, t + 1e-6, false) - 1] ?? null
 }
-const songChordAt = (t: number): string | null => songChordEventAt(t)?.name || null
 
 // ── The keys the song waits for, pulsing on the on-screen keyboard ──────────
 // While the song waits, the notes it waits for (a chord together) pulse slowly
@@ -273,14 +294,20 @@ function refresh() {
       guide=guideAhead===LIGHT_AHEAD_SEC || !playing || holdAt!==null ? next :
         previewLights.at(prepared, s.currentTime, guideAhead * ratio, LIGHT_GAP_SEC * ratio)
     }
+    const chordTime = holdAt ?? (playing ? s.currentTime + ahead : s.currentTime)
+    const change = eventCursor(s.chordSequence, chordTime + 1e-6, false)
+    let notes: number[]
     if (continuous) {
-      const idx = firstFrom(prepared.exp, s.currentTime + ahead + 1e-6)
-      const chord = nextChordTime(s.currentTime + ahead)
+      const idx = nextAttack(prepared, chordTime + 1e-6)
+      const chord = s.chordSequence[change]?.time ?? Infinity
       nextChange = Math.min(keyboardLights.next, guide && guide !== next ? previewLights.next : Infinity,
         (prepared.exp[idx]?.time ?? Infinity) - ahead - 1e-6, chord - ahead - 1e-6)
-    } else if (!w.holding) nextChange = -Infinity
-    const notes = chordToPlay(prepared, s.currentTime, { playing, holdAt, ahead })
-    setToPlay(notes, songChordAt(holdAt ?? (playing ? s.currentTime + ahead : s.currentTime)))
+      notes = playingChord(prepared, idx)
+    } else {
+      if (!w.holding) nextChange = -Infinity
+      notes = chordToPlay(prepared, s.currentTime, { playing, holdAt, ahead })
+    }
+    setToPlay(notes, s.chordSequence[change - 1]?.name || null)
   } else {
     if (!p.active || !m) {
       prepared = null
@@ -294,7 +321,7 @@ function refresh() {
   setPulse(w.holding ? next : null)
   if (sameLights(next, lit)) return
   lit = next
-  setLightSource(source)
+  setLightSource(lit ? source : null)
 }
 
 /** A lit key's colour: its note's colour on the piano roll (noteHand: each
@@ -333,6 +360,5 @@ const unsubs = [
   useReview.subscribe(update),
   useFingerHints.subscribe(() => { prepared = null; update() }), // suggested fingers changed: a keyboard lighting per finger follows
 ]
-setLightSource(source)
 
 if (import.meta.hot) import.meta.hot.dispose(() => { for (const u of unsubs) u(); setLightSource(null) })

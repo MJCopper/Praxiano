@@ -49,6 +49,18 @@ export function runStepLightsTest(): number {
   const shown = [{ index: 0, visible: true, muted: false, solo: false, color: '#123456' }] as any
   const lit = (notes: Note[], time: number) => notesSoundingAt(song(notes).tracks as any, time).map(n => n.midi)
 
+  const sustained = song([note(60, 0), note(64, 0)]).tracks as any
+  const original = notesSoundingAt(sustained, 0)
+  check(notesSoundingAt(sustained, 0.1, 0, original) === original, 'held chord keeps keyboard snapshot')
+  check(notesSoundingAt(sustained, 0.1, 1, original) !== original, 'transpose changes snapshot')
+  sustained[0].notes[0].hand = 'L'
+  const changed = notesSoundingAt(sustained, 0.1, 0, original)
+  check(changed !== original && changed[0].hand === 'L', 'hand reassignment refreshes lighting')
+  sustained[0].notes[0].trackIndex = 2
+  check(notesSoundingAt(sustained, 0.1, 0, changed) !== changed, 'track change refreshes lighting')
+  const rest = notesSoundingAt(sustained, 1)
+  check(!rest.length && notesSoundingAt(sustained, 2, 0, rest) === rest, 'rest keeps keyboard snapshot')
+
   // the reported case: a chord whose notes start a moment after the first
   for (const gap of [0, 0.01, 0.02, 0.021, 0.025, 0.029]) {
     const chord = [note(60, 1), note(64, 1 + gap / 2), note(67, 1 + gap)]

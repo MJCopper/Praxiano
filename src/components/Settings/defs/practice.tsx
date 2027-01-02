@@ -1,4 +1,3 @@
-import { HandReview } from '../../Practice/HandReview'
 import { RangeControl } from '../../Practice/RangeControl'
 import { usePracticing } from '../../../piano/usePianoTransport'
 import { openSongByPath } from '../../../utils/queueControl'
@@ -6,7 +5,7 @@ import {LearningPreferences} from '../../Workspace/LearningPreferences'
 import { isAndroidApp } from '../../../platform/android/runtime'
 import { useEffect, useState } from 'react'
 import { openLessonArranger, useArrangerPretend, type ArrangerPretend } from '../../../practice/arrangerHands'
-import { BookOpen, PanelLeftClose, Hand, Activity, Maximize2, StepForward, MessageSquareText, Minus, Music, Piano, HandMetal, Numbers, Tag } from 'lucide-react'
+import { BookOpen, PanelLeftClose, Hand, Activity, Maximize2, StepForward, MessageSquareText, Music, Piano, HandMetal, Numbers, Tag } from 'lucide-react'
 import { useStore } from '../../../store'
 import { Switch, InlineIcon, OptionBtn, FingerStepper } from '../controls'
 import { useDevPractice, pluggedSim, type PianistStyle } from '../../../practice/devPlay'
@@ -204,7 +203,7 @@ export function ScoreTestPanel() {
   return (
     <div style={devBox}>
       <div style={devHead}>The score · practice mode</div>
-      <div>The score shows in practice mode (strip: Score). Built from the two piano tracks: sixteenths and triplets, or eighths when the song looks played in by hand (fewer than 85 % of notes on the grid); swung songs written straight; held notes under moving ones as a second voice; the sustain pedal; chord names above the treble staff. Its choices live in Settings › Score.</div>
+      <div>The score shows in practice mode (strip: Score). Built from the two piano tracks: sixteenths and triplets, or eighths when the song looks played in by hand (fewer than 85 % of notes on the grid); swung songs written straight; held notes under moving ones as a second voice; the sustain pedal; chord names above the treble staff. Its choices live in Settings › Chords & Notation.</div>
       {!active || !score ? <div style={{ color: 'var(--text-amber)' }}>Go into practice mode on a ready song first.</div> : (
         <div style={{ fontFamily: 'var(--font-mono)' }}>
           {bars.length} bars · {notes} chords and notes written · key {keySpecOf(score.keyFifths)} · on the grid {Math.round(tight * 100)} % · {simple ? 'simplified (eighths)' : 'as written'} · triplets {bars.reduce((a, b) => a + new Set([...b.R, ...b.L].filter(e => e.triplet !== undefined).map(e => e.triplet)).size, 0)} · second voices in {bars.filter(b => b.R2 || b.L2).length} bars · pedal marks {bars.reduce((a, b) => a + (b.pedal?.length ?? 0), 0)} · chord names {bars.reduce((a, b) => a + (b.chords?.length ?? 0), 0)} · {score.swing ? 'swung' : 'straight'} · choice: {options.writing}
@@ -214,7 +213,7 @@ export function ScoreTestPanel() {
         <OptionBtn active={view === 'score'} onClick={() => usePractice.setState({ view: 'score' })}>Show the score</OptionBtn>
         <OptionBtn active={view === 'split'} onClick={() => usePractice.setState({ view: 'split' })}>Show Split</OptionBtn>
         <OptionBtn active={view === 'roll'} onClick={() => usePractice.setState({ view: 'roll' })}>Show the piano roll</OptionBtn>
-        <OptionBtn active={false} onClick={() => useStore.getState().openSettingsWindow('practice', 'score')}>Score settings</OptionBtn>
+        <OptionBtn active={false} onClick={() => useStore.getState().openSettingsWindow('notation', 'score')}>Score settings</OptionBtn>
         <OptionBtn active={false} onClick={() => setFingers(true)}>Made-up fingering (shown, not saved)</OptionBtn>
         <OptionBtn active={false} onClick={() => setFingers(false)}>Clear fingering (not saved)</OptionBtn>
       </div>
@@ -288,15 +287,6 @@ export const PRACTICE_DEFS: SettingDef[] = [
     id: 'learningPreferences', icon: StepForward, kind: 'choice', Control: LearningPreferences,
   },
   {
-    id: 'practiceMode', icon: Piano, kind: 'switch',
-    Control: () => { const v = useStore(s => s.practiceModeEnabled); return <Switch value={v} onChange={on => {
-      const st = useStore.getState()
-      st.setPracticeModeEnabled(on)
-      // practice mode plays songs from the practice queue: turning it on turns the queue on too
-      if (on && !st.queueEnabled) st.setQueueEnabled(true)
-    }} label={t`Practice mode`} /> },
-  },
-  {
     id: 'practiceWaitOnEntry', icon: Piano, kind: 'switch',
     Control: () => {
       const value = useStore(s => s.practiceWaitOnEntry)
@@ -308,13 +298,6 @@ export const PRACTICE_DEFS: SettingDef[] = [
     Control: () => {
       const value = useStore(s => s.practiceAutoStartWait)
       return <Switch value={value} onChange={practiceAutoStartWait => useStore.setState({ practiceAutoStartWait })} label={t`Auto-start songs in Wait mode`} />
-    },
-  },
-  {
-    id: 'practiceAutoLeftHand', icon: Piano, kind: 'switch',
-    Control: () => {
-      const value = useStore(s => s.practiceAutoLeftHand)
-      return <Switch value={value} onChange={practiceAutoLeftHand => useStore.setState({ practiceAutoLeftHand })} label={t`Auto left hand`} />
     },
   },
   {
@@ -331,20 +314,12 @@ export const PRACTICE_DEFS: SettingDef[] = [
     },
   },
   {
-    id: 'practicePlaybar', icon: Minus, kind: 'switch',
-    Control: () => { const v = useStore(s => s.practicePlaybar); return <Switch value={v} onChange={useStore.getState().setPracticePlaybar} label={t`Playbar in practice mode`} /> },
-  },
-  {
     // the same switch as practice mode › Hands (practice/handsApart.ts)
     id: 'handsApart', icon: HandMetal, kind: 'switch',
     Control: () => { const v = useStore(s => s.handsApart); return <Switch value={v} onChange={useStore.getState().setHandsApart} label={t`Hands apart`} /> },
   },
   {
     id: 'octaveIn', icon: HandMetal, kind: 'choice', Control: RangeControl,
-  },
-  {
-    id: 'handAssignment', icon: Hand, kind: 'choice',
-    Control: () => <HandReview settings />,
   },
   {
     id: 'fingerHints', icon: HandMetal, kind: 'switch',

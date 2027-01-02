@@ -110,9 +110,6 @@
 .training-workspace .course-card > summary {
   font-size: 14px;
 }
-.training-workspace .course-summary {
-  font-size: 12px;
-}
 @media (pointer: coarse) {
   .training-workspace {
     --ws-control: 48px;
@@ -359,8 +356,8 @@
 }
 .library-transfer-actions {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
   margin-bottom: 6px;
   font-size: var(--text-xs);
 }
@@ -369,6 +366,14 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
+  font: inherit;
+  cursor: pointer;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  color: var(--text-amber);
+  background: var(--bg-tile);
+  min-height: 36px;
   overflow-wrap: anywhere;
 }
 .library-transfer-actions svg {
@@ -382,23 +387,8 @@
   color: var(--text-inactive);
   cursor: default;
 }
-.library-lesson-filters .library-catalogue-link {
-  grid-column: 1/-1;
-}
-.library-transfer-actions button,
-.library-lesson-filters .library-catalogue-link {
-  font: inherit;
-  cursor: pointer;
-  padding: 5px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  color: var(--text-amber);
-  background: var(--bg-tile);
-  min-height: 36px;
-}
 @media (pointer: coarse) {
-  .library-transfer-actions button,
-  .library-lesson-filters .library-catalogue-link {
+  .library-transfer-actions button {
     min-height: 48px;
   }
 }
@@ -481,33 +471,6 @@
 .ws-song-details {
   margin-block-start: 8px;
   border-block-start: var(--ws-border);
-}
-.ws-library-stats {
-  display: grid;
-  gap: 3px;
-  margin-inline-end: auto;
-}
-.training-workspace .course-summary button {
-  min-width: var(--ws-control);
-  padding: 4px 8px;
-  margin-inline-start: 0;
-}
-.training-workspace .course-summary button span {
-  padding: 0;
-  color: inherit;
-}
-@container (max-width: 550px) {
-  .training-workspace .course-summary button span {
-    display: none;
-  }
-}
-@container (max-width: 420px) {
-  .ws-library-stats {
-    width: 100%;
-    display: flex;
-    justify-content: space-between;
-    flex-wrap: wrap;
-  }
 }
 .training-workspace .ws-navigation button {
   justify-content: center;
@@ -806,12 +769,9 @@
 .training-workspace :is(button,input,select):focus-visible{
   outline:2px solid var(--text-amber);outline-offset:-2px;
 }
-.pf-skills button,.pf-history,.pf-song-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.pf-skills button,.pf-history{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .pf-history,.pf-skills button{justify-content:space-between;text-align:start}
 .pf-history{padding:8px 0;border-bottom:1px solid var(--border)}
-.pf-song-actions{margin-inline-start:auto}
-.ws-library .lesson-version .pf-song-actions button{flex:1 0 auto}
-.lesson-version:has(.pf-song-actions){padding-block:6px;border-top:1px solid var(--border)}
 .practice-calendar button[data-activity="1"]{border-bottom:3px solid var(--text-muted)}
 .practice-calendar button[data-activity="2"]{border-bottom:3px solid var(--text-amber)}
 .practice-calendar button[data-activity="3"]:not([aria-pressed=true]){background:var(--accent-amber-subtle);border-bottom:3px solid var(--text-amber)}
@@ -857,21 +817,4 @@
 [data-activity="3"] { --day-strength:48% }
 @media (min-width:950px) {
   .training-workspace .pf-activity { grid-template-columns:repeat(14,minmax(0,1fr)) }
-}
-.ws-results { container-type:inline-size }
-.training-workspace .pf-song-group > button { float:right; min-width:38px; padding:4px; font-size:18px }
-.pf-song-group > strong { overflow-wrap:anywhere }
-.pf-song-group .lesson-version { clear:both; gap:6px; align-items:center }
-.pf-song-group .lesson-version > button { border-inline-start:3px solid var(--grade) }
-.pf-song-group [data-grade="0"] { --grade:#65d4be }
-.pf-song-group [data-grade="1"] { --grade:#72afff }
-.pf-song-group [data-grade="2"] { --grade:#cdadff }
-.pf-song-group [data-grade="3"] { --grade:#ffac73 }
-.pf-song-group [data-fits=false] { color:#ffb781 }
-.pf-song-group .pf-best { font-variant-numeric:tabular-nums; color:var(--text-active) }
-@container (min-width:530px) {
-  .pf-song-group .lesson-version:has(.pf-song-actions) {
-    display:grid; grid-template-columns:minmax(120px,1fr) minmax(125px,1fr) minmax(154px,1.2fr);
-  }
-  .pf-song-group .lesson-version .pf-song-actions { grid-column:3; grid-row:1 / span 2; flex-wrap:wrap }
 }

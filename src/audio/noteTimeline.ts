@@ -13,7 +13,7 @@ export function inTimeOrder<T extends Timed>(notes: readonly T[]): readonly T[] 
 // with one timer for the entire song. Track order breaks simultaneous ties.
 export function scheduleNoteTimeline<T extends Timed>(
   tracks: readonly (readonly T[])[], start: number, ratio: number, anchor: number,
-  latency: () => number, dispatch: (note: T, track: number) => void,
+  latency: () => number, dispatch: (note: T, track: number) => void, afterTick?: () => void,
 ) {
   const queue: Cursor<T>[] = []
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -58,6 +58,7 @@ export function scheduleNoteTimeline<T extends Timed>(
       dispatch(note, cursor.order)
       if (cursor.index < cursor.notes.length) insert(cursor)
     }
+    afterTick?.()
     schedule()
   }
   schedule()

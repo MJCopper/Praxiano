@@ -20,36 +20,6 @@ export function isLowConfidence(note: Pick<ParsedNote, 'handConfidence'>): boole
   return hasKnownConfidence(note) && note.handConfidence! < LOW_CONFIDENCE_THRESHOLD
 }
 
-export interface HandPreviewStats {
-  totalNotes: number
-  taggedNotes: number
-  leftCount: number
-  rightCount: number
-  lowConfidenceCount: number
-  lowConfidenceRatio: number // fraction of taggedNotes, 0 when nothing is tagged
-  /** true if every tagged note's confidence is the restored sentinel — this
-   *  session's preview has no real confidence data to show at all, distinct
-   *  from "computed and found nothing low-confidence." */
-  confidenceUnknown: boolean
-}
-
-export function getHandPreviewStats(notes: ParsedNote[]): HandPreviewStats {
-  const tagged = notes.filter(n => n.hand !== undefined)
-  const leftCount = tagged.filter(n => n.hand === 'L').length
-  const rightCount = tagged.filter(n => n.hand === 'R').length
-  const lowConfidenceCount = tagged.filter(isLowConfidence).length
-  const knownConfidenceCount = tagged.filter(hasKnownConfidence).length
-  return {
-    totalNotes: notes.length,
-    taggedNotes: tagged.length,
-    leftCount,
-    rightCount,
-    lowConfidenceCount,
-    lowConfidenceRatio: tagged.length > 0 ? lowConfidenceCount / tagged.length : 0,
-    confidenceUnknown: tagged.length > 0 && knownConfidenceCount === 0,
-  }
-}
-
 // ── About how many notes are likely in the right hand ──────────────────────
 // A guess about the guess, shown as "about 90 %". Fitted on 74 two-staff
 // piano scores (staves joined, scripts/hand-audit): a song's share of right

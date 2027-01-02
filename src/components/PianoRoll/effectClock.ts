@@ -3,11 +3,8 @@
 export const curves = {
   linear: (t: number) => t,
   quadraticIn: (t: number) => t * t,
-  quadraticOut: (t: number) => 1 - (1 - t) ** 2,
   cubicOut: (t: number) => 1 - (1 - t) ** 3,
-  quarticOut: (t: number) => 1 - (1 - t) ** 4,
   sineOut: (t: number) => Math.sin(t * Math.PI / 2),
-  sineInOut: (t: number) => (1 - Math.cos(t * Math.PI)) / 2,
 }
 
 interface Effect {

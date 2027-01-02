@@ -1,6 +1,6 @@
 import { isBlackKey } from './midiParser'
 import {
-  PIANO_RANGES, keyLightBounds, keyLightSpan, buildKeyLayoutRatios, buildKeyLayoutView, buildKeyLayoutViewPx, viewOfRange, whitesBelow,
+  KEYBOARD_SIZES, PORTABLE_SIZES, PIANO_RANGES, keyLightBounds, keyLightSpan, buildKeyLayoutRatios, buildKeyLayoutView, buildKeyLayoutViewPx, viewOfRange, whitesBelow,
   rangeOf, octaveLimits, clampOctave, foldIntoRange, isPortableSize,
   portableFloatWidth, rollView, FLOAT_MAX_W,
 } from './keyLayout'
@@ -29,8 +29,10 @@ export function runKeyLayoutTest(): number {
   const near = (a: number, b: number) => Math.abs(a - b) < 1e-9
 
   // every size draws exactly as before
-  for (const size of [25, 37, 49, 61, 73, 88]) {
+  for (const size of KEYBOARD_SIZES) {
     const { min, max } = PIANO_RANGES[size]
+    check(max - min + 1 === size, `${size} keys match the label`)
+    check(fitKeyboard({ low: min, high: max }).size === size, `${size} keys auto-detected`)
     const a = buildKeyLayoutRatios(min, max), b = oldLayout(min, max)
     const bounds = keyLightBounds(a, min)
     for (let i = 0; i < a.length; i++) {
@@ -48,14 +50,21 @@ export function runKeyLayoutTest(): number {
     check(a.length === b.length && a.every((k, i) => near(k.x, b[i].x) && near(k.width, b[i].width)), `${size} keys: same layout as before`)
   }
 
-  // the sizes: C to C, the number of keys, nested inside each other
+  // The 32-key KeyStep starts on F, unlike the C-to-C controllers.
   for (const size of [25, 37, 49]) {
     const { min, max } = PIANO_RANGES[size]
     check(max - min + 1 === size && min % 12 === 0 && max % 12 === 0, `${size} keys run C to C`)
   }
-  const nested = [25, 37, 49, 61, 73, 88].every((n, i, all) => i === 0 || (PIANO_RANGES[all[i - 1]].min >= PIANO_RANGES[n].min && PIANO_RANGES[all[i - 1]].max <= PIANO_RANGES[n].max))
-  check(nested, 'each size sits inside the next')
-  check(isPortableSize(25) && isPortableSize(49) && !isPortableSize(61), 'portable sizes are 25, 37, 49')
+  const nested = KEYBOARD_SIZES.filter(n => n !== 32).every((n, i, all) => i === 0 || (PIANO_RANGES[all[i - 1]].min >= PIANO_RANGES[n].min && PIANO_RANGES[all[i - 1]].max <= PIANO_RANGES[n].max))
+  check(nested, 'standard C-to-C and larger ranges nest')
+  check(rangeOf(32).min === 41 && rangeOf(32).max === 72, 'KeyStep mk2 F2 to C5')
+  for (let octave = -3; octave <= 3; octave++) {
+    const { min, max } = rangeOf(32, octave)
+    const fit = fitKeyboard({ low: min, high: max })
+    check(fit.size === 32 && fit.octave === octave, 'KeyStep mk2 octave ' + octave)
+  }
+  check(clampOctave(32, -4) === -3 && clampOctave(32, 4) === 3, 'KeyStep mk2 octave limits')
+  check(PORTABLE_SIZES.every(isPortableSize) && !isPortableSize(61), 'portable sizes are 25, 32, 37, 49')
 
   // white keys counted from note 0
   check(whitesBelow(0) === 0 && whitesBelow(12) === 7 && whitesBelow(60) === 35 && whitesBelow(61) === 36 && whitesBelow(62) === 36, 'white keys below C0, C1, C4, C#4, D4')
@@ -82,16 +91,16 @@ export function runKeyLayoutTest(): number {
   check(foldIntoRange(60, 48, 72) === 60, 'a note inside stays')
 
   // a USB keyboard picks its own size
-  check(fitKeyboard({ low: 48, high: 72 }, true).size === 25, '25-key keyboard → 25 with Portable keyboards on')
-  check(fitKeyboard({ low: 48, high: 72 }, false).size === 61, '…and 61 with it off')
-  const shifted = fitKeyboard({ low: 60, high: 84 }, true)
+  check(fitKeyboard({ low: 48, high: 72 }).size === 25, '25-key keyboard → 25')
+  check(fitKeyboard({ low: 29, high: 60 }).size === 32, '32 keys shifted down one octave')
+  const shifted = fitKeyboard({ low: 60, high: 84 })
   check(shifted.size === 25 && shifted.octave === 1, '25-key keyboard an octave up → 25 at +1')
-  check(fitKeyboard({ low: 36, high: 84 }, true).size === 49, '49-key keyboard → 49')
-  check(fitKeyboard({ low: 21, high: 108 }, true).size === 88, '88-key keyboard → 88')
+  check(fitKeyboard({ low: 36, high: 84 }).size === 49, '49-key keyboard → 49')
+  check(fitKeyboard({ low: 21, high: 108 }).size === 88, '88-key keyboard → 88')
 
   // key height: 61/73/88 exactly as before (80–140 px, 4 × key width)
   const before = (w: number, whites: number) => Math.round(Math.max(80, Math.min(140, (w / whites) * 4.0)))
-  for (const [size, whites] of [[61, 36], [73, 45], [88, 52]] as const) {
+  for (const [size, whites] of [[61, 36], [73, 43], [76, 45], [88, 52], [97, 57]] as const) {
     const { min, max } = PIANO_RANGES[size]
     for (const w of [700, 1200, 1600, 2560]) {
       check(keyHeightFor(w, viewOfRange(min, max), 1000) === before(w, whites), `${size} keys at ${w} px: same height as before`)
@@ -104,11 +113,11 @@ export function runKeyLayoutTest(): number {
 
   // Floating keyboards keep their existing compact panel geometry.
   const whiteW = (FLOAT_MAX_W - 2) / 36
-  for (const n of [25, 37, 49]) {
+  for (const n of PORTABLE_SIZES) {
     const v = viewOfRange(PIANO_RANGES[n].min, PIANO_RANGES[n].max)
     check(Math.abs((portableFloatWidth(n) - 2) / v.vw - whiteW) < 0.05, `${n} keys float with a widest-61's key width (${portableFloatWidth(n)} px)`)
   }
-  for (const size of [25, 37, 49] as const) {
+  for (const size of KEYBOARD_SIZES) {
     const { min, max } = rangeOf(size, 1)
     const view = viewOfRange(min, max)
     for (const [width, left] of [[375, 0], [812, 0], [613.5, 87.25]]) {
@@ -121,7 +130,7 @@ export function runKeyLayoutTest(): number {
     const roll = rollView(view, min, max)
     check(roll.view === view && roll.lo === min && roll.hi === max, `docked ${size}-key waterfall follows the exact keyboard view and octave`)
   }
-  const auto37 = fitKeyboard({ low: 48, high: 84 }, true)
+  const auto37 = fitKeyboard({ low: 48, high: 84 })
   check(auto37.size === 37 && auto37.octave === 0, 'measured 37-key controller selects the 37-key view')
   const v61 = viewOfRange(36, 96)
   check(rollView(v61, 36, 96).view === v61, 'the roll of 61/73/88 is unchanged')

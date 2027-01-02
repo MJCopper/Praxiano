@@ -39,7 +39,7 @@ export function runCopyBarsTest(): number {
   check(near(m.slope, stretch, 0.005), `slope ${m.slope}`)
   check(near(m.warp(10), lead + 10 * stretch, 0.03), `10 s lands at ${m.warp(10)}`)
 
-  const seg = copiedSegment(good, loose, m)!
+  const seg = copiedSegment(good, m)!
   check(near(seg.map!.bars[0], lead, 0.03), `first bar at ${seg.map!.bars[0]}`)
   check(near(seg.map!.bars[3], lead + 9 * beat * stretch, 0.03), 'fourth bar keeps its place in the pattern')
   check(near(seg.map!.tempo[0].bpm, 190 / stretch, 1), `tempo reads ${seg.map!.tempo[0].bpm}`)
@@ -54,7 +54,7 @@ export function runCopyBarsTest(): number {
   // a song's own lead-in cut off in the source doesn't stop the copy
   const shifted = song(melody.map(n => ({ midi: n.midi, time: n.time - 3 })).filter(n => n.time >= 0))
   const cut = matchSongs(good, shifted)!
-  const cutSeg = copiedSegment(good, shifted, cut)!
+  const cutSeg = copiedSegment(good, cut)!
   check(cutSeg.map!.beats.every(t => t >= 0), 'nothing before the start of the song')
   check(cutSeg.map!.sigs[0].time === 0, 'the signature in force at the start is kept')
 

@@ -80,7 +80,7 @@ const screenSpan = () => (VISIBLE_SECONDS / (useStore.getState().zoomLevel || 1)
 const songBars = (): Bars => { const s = useStore.getState(); return { starts: s.barStarts, duration: s.midi?.duration ?? 0 } }
 const take = () => { const r = useReview.getState(); return r.takes[r.idx] ?? null }
 
-let saved: { loopEnabled: boolean; loopActive: boolean; loopStart: number | null; loopEnd: number | null; bpm: number; time: number } | null = null
+let saved: { loopActive: boolean; loopStart: number | null; loopEnd: number | null; bpm: number; time: number } | null = null
 let windowed = new ReviewWindow([])
 export const reviewMarks = () => windowed.marks
 export const visitReviewMarks = (from: number, to: number, apply: (mark: Mark) => void) =>
@@ -100,7 +100,7 @@ export function openReview(prefer?: TakeRecord | null, startBar?: number): boole
   const s = useStore.getState()
   if (useWaiting.getState().holding) endHold(false)
   if (s.playbackState === 'playing') useStore.setState({ playbackState: 'paused' })
-  if (!saved) saved = { loopEnabled: s.loopRegionEnabled, loopActive: s.loopRegionActive, loopStart: s.loopStart, loopEnd: s.loopEnd, bpm: s.bpm, time: s.currentTime }
+  if (!saved) saved = { loopActive: s.loopRegionActive, loopStart: s.loopStart, loopEnd: s.loopEnd, bpm: s.bpm, time: s.currentTime }
   let idx = takes.length - 1
   if (prefer) { const i = takes.findIndex(k => k.at === prefer.at); if (i >= 0) idx = i }
   // the card steps aside (and comes back when the review closes)
@@ -122,7 +122,7 @@ export function closeReview(): void {
   saved = null
   if (b) {
     const s = useStore.getState()
-    useStore.setState({ loopRegionEnabled: b.loopEnabled, loopRegionActive: b.loopActive, loopStart: b.loopStart, loopEnd: b.loopEnd, currentTime: b.time })
+    useStore.setState({ loopRegionActive: b.loopActive, loopStart: b.loopStart, loopEnd: b.loopEnd, currentTime: b.time })
     if (s.bpm !== b.bpm) s.setBpm(b.bpm)
   }
   applySound()
@@ -148,7 +148,7 @@ function goTo(p: { from: number; to: number }) {
   const bars = songBars()
   const start = barStart(bars, p.from)
   if (useReview.getState().playing) {
-    useStore.setState({ loopStart: start, loopEnd: barEnd(bars, p.to), loopRegionActive: true, loopRegionEnabled: true, currentTime: start, playbackState: 'paused' })
+    useStore.setState({ loopStart: start, loopEnd: barEnd(bars, p.to), loopRegionActive: true, currentTime: start, playbackState: 'paused' })
     // A stop or mode change can cancel the passage before playback resumes.
     const song = useStore.getState().midi
     queueMicrotask(() => {

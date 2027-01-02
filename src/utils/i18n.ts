@@ -1,21 +1,10 @@
-import { clientPref } from './clientPrefs'
 import { CATALOGS } from '../i18n/catalogs'
 import { isReady, type Snapshot, type WordCounts } from '../i18n/readiness'
 import bundledTranslations from '../i18n/translations.json'
 import type { BootState } from '../../electron/translations'
 
-// ── Translations. `t` looks a text up in the chosen language and falls back to
-// the English, text by text, so a half-translated language still works. Many
-// texts are read once at start-up, so changing language reloads the window.
-// See docs/I18N_PLAN.md (gitignored) for the full rollout plan. ───────────────
 const ENGLISH = 'en'
-// "Follow system language": the computer's language, if Praxiano has it ready
-export const SYSTEM = 'system'
-
-// Test builds only: every prepared text comes out bracketed, accented and longer,
-// so plain English left on screen stands out, and so do layouts that can't stretch
 const PSEUDO = 'pseudo'
-const testTools = import.meta.env?.DEV || import.meta.env?.MODE === 'test-build'
 
 const BUNDLED = bundledTranslations as Snapshot
 
@@ -65,38 +54,24 @@ export function languageForLocale(locale: string, ok: (code: string) => boolean)
   return codesForLocale(locale).find(ok) ?? ENGLISH
 }
 
-export const defaultChoice = (): string => ENGLISH
-
-export function resolveLanguage(choice: string, locale: string, ready: (code: string) => boolean, has: (code: string) => boolean): string {
-  if (choice === PSEUDO) return testTools ? PSEUDO : ENGLISH
-  if (choice === SYSTEM) return languageForLocale(locale, c => has(c) && ready(c))
-  return choice !== ENGLISH && has(choice) ? choice : ENGLISH
+export function resolveLanguage(locale: string, ready: (code: string) => boolean, has: (code: string) => boolean): string {
+  return languageForLocale(locale, c => has(c) && ready(c))
 }
 
-// The language and words to start with, from the saved choice: the main process uses
-// this too, so both sides read the same words
-export function chooseStartup(choice: string, locale: string, b: BootState | null = boot): { code: string; catalog: Record<string, string> | undefined } {
-  const code = resolveLanguage(choice, locale, c => isLanguageReady(c, b), c => hasWords(c, b))
+export function chooseStartup(locale: string, b: BootState | null = boot): { code: string; catalog: Record<string, string> | undefined } {
+  const code = resolveLanguage(locale, c => isLanguageReady(c, b), c => hasWords(c, b))
   return { code, catalog: wordsFor(code, b) }
-}
-
-function savedChoice(): string {
-  try {
-    const code = clientPref('language')
-    return code === SYSTEM || code === PSEUDO || (!!code && (code === ENGLISH || hasWords(code))) ? code : defaultChoice()
-  } catch { return defaultChoice() }
 }
 
 // The computer's language: the one main read, so both sides pick the same; the page's own if main gave none
 export const systemLocale = (b: BootState | null, own: string): string => b?.locale || own
 
-export let currentChoice = savedChoice()
-const initial = chooseStartup(currentChoice, systemLocale(boot, typeof navigator === 'undefined' ? '' : navigator.language))
+const initial = chooseStartup(systemLocale(boot, typeof navigator === 'undefined' ? '' : navigator.language))
 export const currentLanguage = initial.code
 let language = currentLanguage
 let catalog = initial.catalog
 
-// The main process has no saved language of its own: it's told at start-up and on change
+// Electron resolves the system locale once the app is ready.
 export function applyLanguage(code: string, words?: Record<string, string>) {
   language = code
   catalog = words ?? CATALOGS[code]
@@ -108,18 +83,6 @@ export const pseudo = (text: string): string =>
 
 if (typeof document !== 'undefined' && document.documentElement) {
   document.documentElement.lang = currentLanguage === PSEUDO ? 'en' : currentLanguage.replace(/_/g, '-')
-}
-
-// Save the choice for the next start and tell the main process, without reloading
-export async function saveChoice(code: string, setLanguage: (code: string) => Promise<unknown> =
-  code => window.electronAPI.setLanguage(code)) {
-  await setLanguage(code)
-  currentChoice = code
-}
-
-export async function changeLanguage(code: string) {
-  await saveChoice(code)
-  location.reload()
 }
 
 // Same key as scripts/i18n-extract.mjs: the English with ${…} parts as {{v0}}, {{v1}}…

@@ -244,9 +244,7 @@ button, input, select, textarea {
      values change. New --bg-input / --bg-highlight added for interactive
      surfaces that didn't have a dedicated token before. */
   --bg:        #000000;   /* App floor */
-  --bg-warm:   #12100e;   /* unchanged — warm theme variant, pending its own future update */
   --panel:     #11151b;   /* Panel layer */
-  --panel-warm:#16120e;   /* unchanged — warm theme variant, pending its own future update */
   --bg-panel:  #11151b;   /* kept in sync with --panel */
   --bg-panel2: #1c232d;   /* Nested surface — cards, tiles inside a panel */
   --bg-row:    #0c1016;   /* unchanged — recessed row striping, darker than app floor by design */
@@ -418,8 +416,8 @@ button, input, select, textarea {
 --text-on-amber: #100925;       /* Dark text for content sitting on accent backgrounds (e.g. mute-filter pill) */
 
 /* MIDI/Note editors */
---hand-lh: #F17A35;          /* Left-hand color — piano roll, keyboard glow, split-preview timeline. Never per-track palette, for any hand-tagged note (see docs/LR Hand rework, gitignored). Default only: Settings › Appearance › Hand colours overrides it on :root (utils/handPalette.ts) */
---hand-rh: #579FE4;          /* Right-hand color — same scope and override as --hand-lh */
+--hand-lh: #F17A35; /* Left hand */
+--hand-rh: #579FE4; /* Right hand */
 --accent-root: #CB636C;      /* Explorers' "Accent Root" key — a tool colour, fixed; same pink as the compressor knob but never follows the user's hand colours */
 /* Lock-a-chord on the keyboard: blue-violet, the tools' colour (the Explorers use it too;
    the two never show at once). The song's own notes always keep their track colours. */
@@ -585,14 +583,6 @@ button, input, select, textarea {
 }
 
   }
-
-/* Warm theme overrides */
-.theme-warm {
-  --bg: #12100e;
-}
-.theme-warm body {
-  background: var(--bg);
-}
 
 body {
   background: var(--bg);
@@ -862,7 +852,7 @@ textarea:focus-visible,
 }
 
 /* Keep icon names accessible without reserving a caption row. */
-:is(.pf-bar, [data-practice-strip], .android-transport-actions) button .toolbar-label {
+:is(.pf-bar, .android-transport-actions) button .toolbar-label {
   position: absolute;
   width: 1px;
   height: 1px;

@@ -1,4 +1,5 @@
 import { prepareLights, practiceLights, chordToPlay, litColour } from './practiceLights'
+import { CHORD_GRACE_SEC } from '../utils/midiParser'
 import { useStore } from '../store'
 import { HAND_LH_CSS, HAND_RH_CSS } from '../utils/handColors'
 import type { Expected } from './matcher'
@@ -79,6 +80,36 @@ export function runPracticeLightsTest(): number {
     check(chordToPlay(prepareLights([]), 1, { playing: true, holdAt: null, ahead: 0.25 }).length === 0, 'nothing to play')
   }
 
+  // Compare a full scan with the rolling cache through repeats, seeks and loops.
+  {
+    const events = [e(48, 0, 20), ...Array.from({ length: 320 }, (_, i) =>
+      e(48 + i % 13, Math.floor(i / 2) * .025, i % 7 === 0 ? .8 : .05))]
+    const q = prepareLights(events)
+    const lookup = (at: number) => chordToPlay(q, at, { playing: true, holdAt: at, ahead: .25 })
+    const times = [...events.map(n => n.time), 22, 1.03, 3.75, .1, 0, 19.98, 19.97, 21]
+    const initial = lookup(0)
+    const saved = initial.join()
+    check(times.every(at => {
+      const pitches = new Set(events.filter(n => n.time <= at + CHORD_GRACE_SEC + 1e-9 &&
+        n.time + Math.max(.05, n.dur ?? 0) > at + .02).map(n => n.midi))
+      return lookup(at).join() === [...pitches].sort((a, b) => a - b).join()
+    }), 'chords match full scan through long sustains, folded pitches, grace windows and seeks')
+    check(initial.join() === saved, 'previously published chord stays unchanged')
+    check(lookup(1) === lookup(1), 'repeated Wait refresh reuses the same chord')
+  }
+
+  // Exercise the playback cursor independently of Wait's explicit hold time.
+  {
+    const events = Array.from({ length: 64 }, (_, i) => e(80 - i % 24, Math.floor(i / 16), .5))
+    const q = prepareLights(events)
+    const play = (time: number) => chordToPlay(q, time, { playing: true, holdAt: null, ahead: .25 })
+    const expected = (step: number) => events.filter(n => n.time === step).map(n => n.midi).sort((a,b) => a-b).join()
+    check(play(-1).join() === expected(0), 'preview before first attack')
+    check(play(2.75).join() === expected(3), 'seek over dense chords to the last attack')
+    check(play(.75).join() === expected(1), 'loop back from the end with simultaneous attacks')
+    check(play(.749999).join() === expected(0), 'rewind to the exclusive attack boundary')
+    check(play(1.75).join() === expected(2), 'ascending pitch order after a forward skip')
+  }
 
   // the lit keys take their note's colour on the piano roll: a split hand track
   // in its hand's colour, a mixed track in the hand practice mode asks for

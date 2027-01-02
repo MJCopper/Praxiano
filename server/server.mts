@@ -119,16 +119,27 @@ export function service(file: string, token: string, report?: typeof log) {
   // Reclaim uploads abandoned before a song mutation. Never purge referenced revisions.
   db.prepare('DELETE FROM midi_blobs WHERE created<? AND NOT EXISTS(SELECT 1 FROM revisions WHERE revisions.digest=midi_blobs.digest)').run(Date.now()-7*86400000)
   const state = db.prepare('SELECT * FROM state').get()!
-  const last = () => Number(db.prepare('SELECT coalesce(max(seq),0) AS n FROM events').get()!.n)
+  const latest = db.prepare('SELECT coalesce(max(seq),0) AS n FROM events')
+  const last = () => Number(latest.get()!.n)
+  const changes = db.prepare('SELECT * FROM events WHERE seq>? AND seq<=? ORDER BY seq LIMIT ?')
+  const snapshot = db.prepare(`SELECT * FROM events e WHERE seq>? AND seq<=?
+    AND NOT EXISTS(SELECT 1 FROM events n WHERE n.kind=e.kind AND n.id=e.id AND n.seq>e.seq AND n.seq<=?)
+    ORDER BY seq LIMIT ?`)
   const head = db.prepare('SELECT e.* FROM heads h JOIN events e USING(seq) WHERE h.kind=? AND h.id=?')
   const blob = db.prepare('SELECT length(content) AS size FROM midi_blobs WHERE digest=?')
   const auth = Buffer.from(sha('Bearer ' + token))
+  const receiptById = db.prepare('SELECT hash,result FROM receipts WHERE op=?')
+  const collisionByPath = db.prepare('SELECT id FROM heads WHERE path=? AND id<>?')
+  const insertEvent = db.prepare('INSERT INTO events(kind,id,version,deleted,data,device,at) VALUES(?,?,?,?,?,?,?)')
+  const updateHead = db.prepare('INSERT INTO heads VALUES(?,?,?,?) ON CONFLICT(kind,id) DO UPDATE SET seq=excluded.seq,path=excluded.path')
+  const addRevision = db.prepare('INSERT OR IGNORE INTO revisions VALUES(?,?)')
+  const addReceipt = db.prepare('INSERT INTO receipts VALUES(?,?,?)')
   function operation(op: any, device: string) {
     check(op && validId(op.op) && validId(op.id) && kinds.has(op.kind) && number(op.base))
     const { kind, id, data, base } = op,
       deleted = op.deleted === true
     const hash = sha(JSON.stringify([device, op]))
-    const receipt = db.prepare('SELECT * FROM receipts WHERE op=?').get(op.op)
+    const receipt = receiptById.get(op.op)
     if (receipt) {
       check(receipt.hash === hash, 'Operation ID reused', 409)
       return { ...JSON.parse(String(receipt.result)), status: 'duplicate' }
@@ -139,13 +150,15 @@ export function service(file: string, token: string, report?: typeof log) {
     check(!deleted || (kind === 'song' && old && !old.deleted), 'Invalid deletion')
     check(!old || !['take', 'attempt'].includes(kind), 'Immutable record', 409)
     const value = deleted ? JSON.parse(String(old!.data)) : data
-    check(value && typeof value === 'object' && !Array.isArray(value) && JSON.stringify(value).length < 200000)
+    check(value && typeof value === 'object' && !Array.isArray(value))
+    const encoded = JSON.stringify(value)
+    check(encoded.length < 200000)
     let path = null
     if (kind === 'song') {
       check(typeof value.digest==='string' && digest.test(value.digest) && blob.get(value.digest), 'Missing MIDI')
       if (!deleted) {
         path = pathKey(value.path)
-        const collision = db.prepare('SELECT id FROM heads WHERE path=? AND id<>?').get(path, id)
+        const collision = collisionByPath.get(path, id)
         if (collision) return { status: 'conflict', other: collision.id }
       }
     } else if (kind === 'attempt') {
@@ -183,17 +196,11 @@ export function service(file: string, token: string, report?: typeof log) {
       if (kind === 'lesson') check(number(value.grade) && value.grade <= 4)
     }
     const version = base + 1
-    const seq = Number(
-      db
-        .prepare('INSERT INTO events(kind,id,version,deleted,data,device,at) VALUES(?,?,?,?,?,?,?)')
-        .run(kind, id, version, +deleted, JSON.stringify(value), device, Date.now()).lastInsertRowid,
-    )
-    db.prepare(
-      'INSERT INTO heads VALUES(?,?,?,?) ON CONFLICT(kind,id) DO UPDATE SET seq=excluded.seq,path=excluded.path',
-    ).run(kind, id, seq, path)
-    if (kind === 'song') db.prepare('INSERT OR IGNORE INTO revisions VALUES(?,?)').run(id, value.digest)
+    const seq = Number(insertEvent.run(kind, id, version, +deleted, encoded, device, Date.now()).lastInsertRowid)
+    updateHead.run(kind, id, seq, path)
+    if (kind === 'song') addRevision.run(id, value.digest)
     const result = { status: 'accepted', version, seq }
-    db.prepare('INSERT INTO receipts VALUES(?,?,?)').run(op.op, hash, JSON.stringify(result))
+    addReceipt.run(op.op, hash, JSON.stringify(result))
     return result
   }
   let uploads = 0,
@@ -281,22 +288,24 @@ export function service(file: string, token: string, report?: typeof log) {
       }
       if (m === 'GET' && (p === '/snapshot' || p === '/changes')) {
         const q = url.searchParams,
+          latestSeq = last(),
           after = Number(q.get('after') ?? 0),
-          through = Number(q.get('through') ?? last()),
+          through = Number(q.get('through') ?? latestSeq),
           limit = Number(q.get('limit') ?? 100)
         check(number(after) && number(through) && number(limit) && limit > 0 && limit <= 100)
-        check(after <= through && through <= last(), 'Resnapshot required', 410)
-        const filter = p.endsWith('snapshot')
-          ? 'AND NOT EXISTS(SELECT 1 FROM events n WHERE n.kind=e.kind AND n.id=e.id AND n.seq>e.seq AND n.seq<=?)'
-          : ''
-        const rows = db
-          .prepare('SELECT * FROM events e WHERE seq>? AND seq<=? ' + filter + ' ORDER BY seq LIMIT ?')
-          .all(after, through, ...(filter ? [through] : []), limit)
+        check(after <= through && through <= latestSeq, 'Resnapshot required', 410)
+        // Stop fetching rows at the byte boundary. Resume after the last emitted event.
+        const rows = p === '/snapshot'
+          ? snapshot.iterate(after, through, through, limit)
+          : changes.iterate(after, through, limit)
         const events = []
-        let size = 0
+        let size = 0, truncated = false
         for (const row of rows) {
           size += Buffer.byteLength(String(row.data))
-          if (events.length && size > maxJson) break
+          if (events.length && size > maxJson) {
+            truncated = true
+            break
+          }
           events.push({ ...row, data: JSON.parse(String(row.data)) })
         }
         details.events = events.length
@@ -304,7 +313,7 @@ export function service(file: string, token: string, report?: typeof log) {
           generation: state.generation,
           through,
           events,
-          next: events.length < limit && events.length === rows.length ? through : (events.at(-1)?.seq ?? through),
+          next: events.length < limit && !truncated ? through : (events.at(-1)?.seq ?? through),
         })
       }
       if (m === 'POST' && p === '/blobs/missing') {

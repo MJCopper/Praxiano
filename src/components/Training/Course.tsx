@@ -1,24 +1,17 @@
-import LibraryManager from '../LibraryManager'
+import { phoneLibrary } from '../../utils/libraryWidth'
 import { PianoEngine } from '../../piano/PianoEngine'
 import {
-  ChevronLeft,
-  ChevronRight,
-  FolderOpen,
-  FilePlus2,
-  RefreshCw,
   Settings,
   BookOpen,
   Dumbbell,
 } from 'lucide-react'
-import { SearchField, Toggle } from '../Workspace/Fields'
 import { DailyGoal } from '../Workspace/DailyGoal'
-import { Action, Card, Meter, Stepper, FilterActions } from '../Workspace/Controls'
-import { visit } from '../Workspace/navigation'
-import { useId, useEffect, useMemo, useRef, useState } from 'react'
+import { Action, Card, Meter, Stepper } from '../Workspace/Controls'
+import { visit, openLibrary, songDetails } from '../Workspace/navigation'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../../store'
 import { useControllerRange } from '../../hooks/useControllerRange'
-import { LessonFilterFields } from '../Practice/LessonFilter'
-import { useLessonIndex } from '../../store/lessonIndex'
+import { LyricsMark } from '../SettingsPanel/LibrarySongName'
 import { openSongByPath } from '../../utils/queueControl'
 import {
   usePractice,
@@ -31,7 +24,6 @@ import { closeTraining, useTraining, type Exercise } from '../../practice/traini
 import {
   daily,
   fits,
-  matchesLesson,
   grades,
   isFavourite,
   recommend,
@@ -47,21 +39,15 @@ import {
   savePlan,
   newPlan,
   changeBlock,
+  libraryFilterDefaults,
   type Block,
 } from '../../store/curriculum'
 import { dismissTimer, startBlock } from './RoutineTimer'
 import { PassageDrill } from './PassageDrill'
-import { dayOf } from '../../practice/progress'
 import { t } from '../../utils/i18n'
 import ResumeLesson from '../Practice/ResumeLesson'
 
-let learnScroll = 0
 const set = useCourse.setState
-const filter = (patch: Partial<ReturnType<typeof useCourse.getState>>) => {
-  learnScroll = 0
-  // Filtering or paging ends an explicit selection in the wide inspector.
-  set({ page: 'learn', offset: 0, ...patch })
-}
 function groups(items: Item[]) {
   const map = new Map<string, Item[]>()
   for (const i of items) {
@@ -72,113 +58,35 @@ function groups(items: Item[]) {
   for (const list of map.values()) list.sort((a, b) => a.level - b.level)
   return map
 }
-export function Course({ train, modes }: { train: (e: Exercise) => void; modes: Record<Exercise, string> }) {
-  const [importing, setImporting] = useState(false)
-  async function importFile() {
-    setImporting(true)
-    message('')
-    try {
-      const file = await window.electronAPI.openMidiFile()
-      if (file?.filePath) await useStore.getState().notifyLibrarySaved(file.filePath)
-    } catch {
-      message(t`Could not import the song.`)
-    } finally {
-      setImporting(false)
-    }
-  }
-  function openFiles() {
-    const s = useStore.getState()
-    s.setSettingsPanelOpen(true)
-  }
+export function Course({ train, modes, drawer = false }: { drawer?: boolean; train: (e: Exercise) => void; modes: Record<Exercise, string> }) {
   const files = useStore((s) => s.libraryFiles)
   const handPlans = useStore((s) => s.handPlans)
   const current = useStore((s) => s.midi?._filePath)
   const range = useControllerRange()
-  const songs = useLessonIndex((s) => s.songs)
   const state = useCourse()
-  const {
-    page,
-    items: catalogue,
-    tag,
-    folder,
-    busy,
-    checked,
-    ready,
-    search,
-    practisedOnly,
-    orderBy,
-    level,
-    hands,
-    category,
-    fit,
-    status,
-    stars,
-    rules,
-    schedule,
-    offset,
-  } = state
+  const page = drawer ? 'practice' : state.page
+  const { items: catalogue, busy, ready, rules, schedule } = state
   const favourites = useStore((s) => s.libraryFavourites)
-  const tags = useStore((s) => s.libraryTags)
-  const songTags = useStore((s) => s.songTags)
   const hidden = useStore((s) => s.hiddenLibraryFiles)
-  const showHidden = useStore((s) => s.showHiddenLibraryFiles)
   const items = useMemo(() => {
-    if (showHidden || !hidden.length) return catalogue
+    if (!hidden.length) return catalogue
     const exclude = new Set(hidden)
     return catalogue.filter((i) => !exclude.has(i.path))
-  }, [catalogue, hidden, showHidden])
-  const [savedLessons, setSavedLessons] = useState<Set<string>>(new Set())
-  const [filtersOpen, showFilters] = useState(false)
-  const filtersId = useId()
-  const filterCount = [
-    practisedOnly,
-    orderBy !== 'category',
-    folder,
-    tag,
-    category,
-    level,
-    hands,
-    status,
-    stars,
-    fit,
-  ].filter(Boolean).length
-  function clearFilters() {
-    filter({
-      practisedOnly: false,
-      orderBy: 'category',
-      search: '',
-      folder: '',
-      tag: '',
-      category: '',
-      level: '',
-      hands: '',
-      status: '',
-      stars: false,
-      fit: false,
-    })
-  }
-  const [retry, refresh] = useState(0)
+  }, [catalogue, hidden])
   const [opening, lock] = useState(false)
   const [error, message] = useState('')
 
   const [link, pair] = useState('')
   const list = useRef<HTMLDivElement>(null)
-  const results = useRef<HTMLDivElement>(null)
-  const [wide, setWide] = useState(false)
-  const wideLibrary = wide && (page === 'learn' || page === 'practice')
   const [minutes, duration] = useState(20)
-  const [replace, swap] = useState('')
+  const swap = (replacement: string) => set({ replacement })
   const [clock, setClock] = useState(Date.now)
   useEffect(() => {
     const id = setInterval(() => setClock(Date.now()), 60000)
     return () => clearInterval(id)
   }, [])
-  useEffect(() => {
-    if (page !== 'learn') swap('')
-  }, [page])
   const labels = { new: t`New`, learning: t`Learning`, mastered: t`Mastered`, review: t`Ready for review` }
   const reasons: Record<string, string> = {
-    method: t`Next method lesson`,
     continue: t`Continue learning`,
     next: t`Next arrangement`,
     skill: t`Practise a skill from a difficult passage`,
@@ -186,105 +94,20 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
     category: t`Preferred category`,
     level: t`Suitable for your level`,
   }
-  useEffect(() => scan(files, retry > 0), [files, handPlans, retry, rules.accuracy, rules.speed, rules.passes])
+  const panelActive = useStore(s => s.settingsPanelOpen)
+  const scanning = drawer || !panelActive || state.libraryView === 'queue'
+  useEffect(() => scanning ? scan(files) : undefined, [scanning, files, handPlans, rules.accuracy, rules.speed, rules.passes])
   useEffect(() => {
-    const node = wideLibrary ? results.current : list.current
-    if (node) node.scrollTop = page === 'learn' || wideLibrary ? learnScroll : 0
-  }, [page, ready, wideLibrary])
-  const firstFilter = useRef(true)
-  useEffect(() => {
-    if (firstFilter.current) {
-      firstFilter.current = false
-      return
-    }
-    const node = (wideLibrary ? results : list).current
-    // On a short screen, keep the field being edited in reach.
-    if (
-      node?.contains(document.activeElement) &&
-      document.activeElement?.closest('.lesson-filters, .ws-search-row')
-    )
-      return
-    node?.scrollTo(0, 0)
-  }, [practisedOnly, orderBy, search, category, level, hands, status, fit, stars, tag, folder, offset])
+    if (list.current) list.current.scrollTop = 0
+  }, [page, ready])
   const byPath = useMemo(() => new Map(items.map((i) => [i.path, i])), [items])
   const drillItem = byPath.get(state.selected)
-  const drill = state.drillBar && drillItem ? { item: drillItem, bar: state.drillBar } : null
-  useEffect(() => {
-    const node = list.current
-    if (!node) return
-    const resize = new ResizeObserver(([entry]) =>
-      setWide(entry.contentRect.width >= 860 && entry.contentRect.height >= 340),
-    )
-    resize.observe(node)
-    return () => resize.disconnect()
-  }, [!!drill])
-  const browsing = page === 'learn' || wideLibrary
-  const needsGroups = browsing || page === 'practice'
-  const all = useMemo(() => groups(needsGroups ? items : []), [items, needsGroups])
-  const categories = useMemo(() => browsing ? [...new Set(items.map(i => i.category))].sort() : [], [items, browsing])
+  const drill = drawer && state.drillBar && drillItem ? { item: drillItem, bar: state.drillBar } : null
+  const all = useMemo(() => groups(page === 'practice' ? items : []), [items, page])
   const ranked = useMemo(
     () => (page === 'today' ? recommend(items, range, rules, clock, favourites, 6) : []),
     [page, items, range.low, range.high, rules, clock, favourites],
   )
-  // The clock affects membership only when a progress filter is selected.
-  const filterTime = status ? clock : 0
-  const visible = useMemo(() => {
-    if (!browsing) return []
-    const term = search.trim().toLowerCase()
-    const prefix = folder && folder.toLowerCase().replaceAll('\\', '/') + '/'
-    const filters = { level, hands, fit }
-    const filtered = practisedOnly || term || prefix || tag || category || level || hands || fit || stars || status
-    const matches = filtered ? groups(items.filter(i =>
-      (!practisedOnly || (i.progress.last > 0 && !i.edit?.exclude)) &&
-      (!term || i.title.toLowerCase().includes(term) || i.path.toLowerCase().includes(term)) &&
-      (!prefix || i.path.toLowerCase().replaceAll('\\', '/').includes(prefix)) &&
-      (!tag || songTags[i.path]?.includes(tag)) &&
-      (!category || i.category === category) &&
-      matchesLesson(i.path, i.level, i.analysis ?? songs[i.path], filters, range) &&
-      (!stars || isFavourite(i, favourites)) &&
-      (!status || stateOf(i.progress, rules, filterTime) === status),
-    )) : all
-    const results = [...matches.values()]
-    // Compute each arrangement group's best value once, outside the sort.
-    const scores = new Map<Item[], number>()
-    if (orderBy === 'recent' || orderBy === 'progress') {
-      for (const group of results) {
-        let best = -Infinity
-        for (const item of group)
-          best = Math.max(best, orderBy === 'recent' ? item.progress.last : item.progress.best ?? -1)
-        scores.set(group, best)
-      }
-    }
-    return results.sort((left, right) => {
-      const a = left[0], b = right[0]
-      const rank = orderBy === 'difficulty' ? a.level - b.level
-        : scores.size ? scores.get(right)! - scores.get(left)!
-        : orderBy === 'title' ? 0
-        : a.category.localeCompare(b.category) || a.order - b.order
-      return rank || a.title.localeCompare(b.title)
-    })
-  }, [browsing, all, songs, favourites, items, practisedOnly, orderBy, search, category, level, hands, stars,
-    tag, folder, songTags, fit, range.low, range.high, status, rules, filterTime])
-  // Home shows only recent lessons. Look up every visible arrangement here,
-  // including checkpoints older than the twenty most recent ones.
-  const pagePaths = JSON.stringify(visible.slice(offset, offset + 30).flatMap(rows => rows.map(i => i.path)))
-  useEffect(() => {
-    let live = true
-    const paths: string[] = JSON.parse(pagePaths)
-    async function loadSaved() {
-      const saved = new Set<string>()
-      for (let start = 0; live && start < paths.length; start += 400) {
-        const rows = await window.electronAPI.lessonCheckpoints(paths.slice(start, start + 400))
-        for (const row of rows) if (row.progress) saved.add(row.path)
-      }
-      if (live) setSavedLessons(saved)
-    }
-    void loadSaved().catch(console.error)
-    return () => { live = false }
-  }, [pagePaths])
-  useEffect(() => {
-    if (ready && !busy && offset >= visible.length && page === 'learn' && offset > 0) set({ offset: 0 })
-  }, [ready, busy, offset, visible.length, page])
   const recent = useMemo(
     () =>
       page === 'today'
@@ -298,13 +121,8 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
   const mastered = useMemo(() => page === 'today'
     ? items.reduce((count, i) => count + Number(i.progress.passes >= rules.passes), 0)
     : 0, [items, page, rules.passes])
-  const selected =
-    page === 'learn'
-      ? visible[offset]?.[0]
-      : state.selected
-        ? byPath.get(state.selected)
-        : byPath.get(current ?? '') || ranked[0]?.i || items[0]
-  const inspect = page === 'practice' || wideLibrary
+  const selected = state.selected ? byPath.get(state.selected) : byPath.get(current ?? '') || ranked[0]?.i || items[0]
+  const inspect = page === 'practice'
   const weak = useMemo(
     () =>
       (inspect ? items : [])
@@ -329,28 +147,8 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
       (fits(i.analysis?.left, range) || fits(i.analysis?.right, range)),
   ) : undefined, [page, items, range.low, range.high])
   function focus(i: Item) {
-    if (replace && state.page === 'learn') {
-      dismissTimer()
-      void changeBlock(
-        replace,
-        {
-          path: i.path,
-          songId: i.id,
-          revision: i.analysis?.revision,
-          exercise: undefined,
-          bar: undefined,
-          left: undefined,
-          status: undefined,
-        },
-        false,
-      )
-      swap('')
-      set({ page: 'today' })
-      return
-    }
     message('')
-    if (page !== 'practice') visit('practice')
-    set({ selected: i.path, page: 'practice', activeBar: i.progress.weak?.bar ?? 1 })
+    songDetails(i.path, i.progress.weak?.bar ?? 1)
   }
   async function open(
     i: Item,
@@ -367,9 +165,9 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
       if (
         action !== 'listen' &&
         action !== 'arrange' &&
-        (!before.practiceModeEnabled || before.noteEditorActive)
+        before.noteEditorActive
       ) {
-        message(t`Enable Practice in Settings and close the Note Editor first.`)
+        message(t`Close the Note Editor first.`)
         return
       }
       const checkpoint =
@@ -385,34 +183,36 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
       if (!s.midi || s.midi._filePath !== i.path) throw Error()
       set({ selected: i.path, activeBar: from })
       if (action === 'listen') {
+        if (drawer && phoneLibrary()) s.setSettingsPanelOpen(false)
         closeTraining()
         PianoEngine.startPlayback()
         return
       }
       if (action === 'arrange') {
-        set({ tool: 'arrange' })
-        useTraining.setState({ open: true })
+        visit('studio', 'arrange')
         return
       }
       if (action === 'loop' && s.barStarts[from - 1] === undefined) {
-        useTraining.setState({ open: true })
+        if (!drawer) useTraining.setState({ open: true })
         set({ error: true })
         message(t`Choose a bar within this song.`)
         return
       }
       if (block?.revision && s.songKey && block.revision !== s.songKey) {
         set({ error: true })
-        useTraining.setState({ open: true })
+        if (!drawer) useTraining.setState({ open: true })
         return
       }
-      const entry = PianoEngine.lessonEntry(true)
+      const entry = action === 'play' ? PianoEngine.libraryPractice() : PianoEngine.lessonEntry(true)
+      if (entry !== 'unavailable' && drawer && phoneLibrary()) s.setSettingsPanelOpen(false)
       if (entry === 'trial') {
         closeTraining()
         return
       }
       if (entry === 'unavailable') {
-        useTraining.setState({ open: true })
-        set({ selected: i.path, page: 'practice', error: true })
+        if (!drawer) useTraining.setState({ open: true })
+        songDetails(i.path)
+        set({ error: true })
         return
       }
       closeTraining()
@@ -462,21 +262,11 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
     }
     void open(i, b.bar ? 'loop' : 'guided', b.bar, b)
   }
-  function choice(i: Item, detail = false) {
+  function choice(i: Item) {
     const a = i.analysis
     return (
       <div className="training-row lesson-version" data-grade={i.level} key={i.path}>
-        {detail ? (
-          <small>{labels[stateOf(i.progress, rules, clock)]}</small>
-        ) : (
-          <button
-            aria-pressed={wideLibrary && selected?.path === i.path}
-            data-hint={i.path}
-            onClick={() => focus(i)}
-          >
-            {grades[i.level]} · {labels[stateOf(i.progress, rules, clock)]}
-          </button>
-        )}
+        <small>{labels[stateOf(i.progress, rules, clock)]}</small>
         {a && (
           <small data-fits={fits(a, range)}>
             {a.low}–{a.high} ·{' '}
@@ -489,15 +279,6 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
           <small className="pf-best">
             {t`Best passing accuracy`} {i.progress.best}%
           </small>
-        )}
-        {!detail && !replace && (
-          <div className="pf-song-actions">
-            <Action disabled={opening} onClick={() => open(i, 'listen')}>{t`Play`}</Action>
-            <Action disabled={opening} onClick={() => open(i, 'play')}>{t`Practice`}</Action>
-            {savedLessons.has(i.path) && (
-              <Action disabled={opening} onClick={() => open(i, 'guided')}>{t`Resume`}</Action>
-            )}
-          </div>
         )}
         {i.progress.last > 0 && <small>{new Date(i.progress.last).toLocaleDateString()}</small>}
       </div>
@@ -519,59 +300,8 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
   return (
     <div
       ref={list}
-      className={'course training-browse' + (wideLibrary ? ' ws-library' : '')}
-      onScroll={(e) => {
-        if (!wideLibrary && page === 'learn') learnScroll = e.currentTarget.scrollTop
-      }}
+      className="course training-browse"
     >
-      {(page === 'learn' || wideLibrary) && (
-        <div className="training-row course-summary">
-          <div className="ws-library-stats">
-            <strong>
-              {t`Pieces · ${all.size}`} · {t`Arrangements · ${items.length}`}
-            </strong>
-            <span>
-              {t`Keyboard`} {range.low}–{range.high}
-            </span>
-          </div>
-          {busy && (
-            <>
-              <small>
-                {t`Checking library`} {checked}/{items.length}
-              </small>
-              <button onClick={() => set({ paused: !state.paused })}>
-                {state.paused ? t`Resume` : t`Pause scan`}
-              </button>
-            </>
-          )}
-          <Action data-hint={t`Folders and files`} aria-label={t`Folders and files`} onClick={openFiles}>
-            <FolderOpen size={18} />
-            <span>{t`Folders and files`}</span>
-          </Action>
-          <Action
-            data-hint={t`Import file`}
-            aria-label={t`Import file`}
-            disabled={importing}
-            onClick={importFile}
-          >
-            <FilePlus2 size={18} />
-            <span>{t`Import file`}</span>
-          </Action>
-          {!busy && (
-            <Action
-              aria-label={t`Refresh and retry`}
-              data-hint={t`Refresh and retry`}
-              onClick={() => refresh((n) => n + 1)}
-            >
-              <RefreshCw size={17} />
-            </Action>
-          )}
-          <LibraryManager refresh={async()=>{
-            const state=useStore.getState()
-            if (state.libraryFolder) state.setLibraryFiles(await window.electronAPI.scanMidiFolder(state.libraryFolder))
-          }}/>
-        </div>
-      )}
       {page === 'practice' && !selected && ready && !busy && (
         <p role="status">{t`This song is unavailable. Select another arrangement in Library.`}</p>
       )}
@@ -580,7 +310,7 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
       )}
       {ready && !items.length && (
         <Card title={t`Welcome to Praxiano`}>
-          <Action primary onClick={openFiles}>{t`Import songs`}</Action>
+          <Action primary onClick={() => openLibrary('files')}>{t`Open library`}</Action>
           <Action onClick={() => visit('exercises')}>{t`Exercises`}</Action>
         </Card>
       )}
@@ -768,8 +498,8 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
                   </select>
                   <button
                     onClick={() => {
-                      swap(b.id)
-                      filter({ page: 'learn' })
+                      openLibrary('files')
+                      set({ ...libraryFilterDefaults, filesFolder: null, replacement: b.id })
                     }}
                   >{t`Replace`}</button>
                 </div>
@@ -796,146 +526,7 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
           </div>
         </>
       )}
-      {(page === 'learn' || wideLibrary) && (
-        <div
-          ref={results}
-          className="ws-results"
-          onScroll={(e) => {
-            if (wideLibrary) learnScroll = e.currentTarget.scrollTop
-          }}
-        >
-          {replace && (
-            <div className="training-row">
-              <strong>{t`Pick a replacement arrangement`}</strong>
-              <button
-                onClick={() => {
-                  swap('')
-                  set({ page: 'today' })
-                }}
-              >{t`Cancel`}</button>
-            </div>
-          )}
-          <div className="ws-search-row">
-            <SearchField
-              label={t`Search lessons`}
-              placeholder={t`Title or artist`}
-              value={search}
-              onValue={(search) => filter({ search })}
-            />
-
-            <FilterActions
-              filtersId={filtersId}
-              filtersOpen={filtersOpen}
-              showFilters={showFilters}
-              filterCount={filterCount}
-              clearFilters={clearFilters}
-              search={search}
-            />
-          </div>
-          <div className="lesson-filters" id={filtersId} hidden={!filtersOpen}>
-            <select
-              aria-label={t`Sort by`}
-              value={orderBy}
-              onChange={(e) => filter({ orderBy: e.target.value })}
-            >
-              <option value="category">{t`Category`}</option>
-              <option value="title">{t`Title`}</option>
-              <option value="difficulty">{t`Difficulty`}</option>
-              <option value="recent">{t`Last practised`}</option>
-              <option value="progress">{t`Best passing accuracy`}</option>
-            </select>
-            <SearchField label={t`Folder`} value={folder} onValue={(folder) => filter({ folder })} />
-            {tags.length > 0 && (
-              <select aria-label={t`Tags`} value={tag} onChange={(e) => filter({ tag: e.target.value })}>
-                <option value="">{t`All tags`}</option>
-                {tags.map((tag) => (
-                  <option key={tag}>{tag}</option>
-                ))}
-              </select>
-            )}
-            <select
-              aria-label={t`All categories`}
-              value={category}
-              onChange={(e) => filter({ category: e.target.value })}
-            >
-              <option value="">{t`All categories`}</option>
-              {categories.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
-            <LessonFilterFields change={filter} />
-            <select
-              aria-label={t`All progress`}
-              value={status}
-              onChange={(e) => filter({ status: e.target.value })}
-            >
-              <option value="">{t`All progress`}</option>
-              {Object.entries(labels).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-            </select>
-            <Toggle
-              label={t`Recently practised`}
-              checked={practisedOnly}
-              onValue={(enabled) => filter(enabled
-                ? { practisedOnly: true, orderBy: 'recent' }
-                : { practisedOnly: false })}
-            />
-            <Toggle label={t`Favourites`} checked={stars} onValue={(stars) => filter({ stars })} />
-          </div>
-          {(visible.length > 30 || filterCount > 0 || !!search) && (
-            <div className="ws-pages">
-              {visible.length > 30 && (
-                <Action
-                  aria-label={t`Previous`}
-                  disabled={!offset}
-                  onClick={() => filter({ offset: Math.max(0, offset - 30) })}
-                >
-                  <ChevronLeft size={18} />
-                </Action>
-              )}
-              <small role="status">
-                {visible.length > 30
-                  ? `${offset + 1}–${Math.min(offset + 30, visible.length)} / ${visible.length}`
-                  : t`Pieces · ${visible.length}`}
-              </small>
-              {visible.length > 30 && (
-                <Action
-                  aria-label={t`Next`}
-                  disabled={offset + 30 >= visible.length}
-                  onClick={() => filter({ offset: offset + 30 })}
-                >
-                  <ChevronRight size={18} />
-                </Action>
-              )}
-            </div>
-          )}
-          {ready && items.length > 0 && visible.length === 0 && (
-            <Card title={t`No matching songs`}>
-              <Action onClick={clearFilters}>{t`Clear filters`}</Action>
-            </Card>
-          )}
-          {visible.slice(offset, offset + 30).map((rows) => {
-            const i = rows[0],
-              done = (all.get(i.group) ?? []).filter((x) => x.progress.passes >= rules.passes)
-            return (
-              <div className="course-card pf-song-group" key={i.group}>
-                <Action aria-label={t`Favourite` + ' ' + i.title} aria-pressed={isFavourite(i, favourites)}
-                  onClick={() => {
-                    useStore.getState().setFavourites([i.path], !isFavourite(i, favourites))
-                    if (i.edit?.favorite) void editEntry(i, {favorite:false})
-                  }}>{isFavourite(i, favourites) ? '★' : '☆'}</Action>
-                <strong>{i.title}</strong> <small>{i.category}</small>{' '}
-                {done.length > 0 && <small> · ✓ {done.map((x) => grades[x.level]).join(', ')}</small>}
-                {rows.map((row) => choice(row))}
-              </div>
-            )
-          })}
-        </div>
-      )}
-      {(page === 'practice' || wideLibrary) &&
+      {(page === 'practice') &&
         selected &&
         (() => {
           const i = selected,
@@ -948,11 +539,11 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
           return (
             <div className="ws-inspector" key={i.path}>
               <div className="course-card">
-                <strong>{i.title}</strong> <small>{i.category}</small>
+                <strong>{i.title}<LyricsMark path={i.path} /></strong> <small>{i.category}</small>
                 <div className="training-row">
                   {versions.map((v) => (
                     <button key={v.path} aria-pressed={v.path === i.path} onClick={() => focus(v)}>
-                      {grades[v.level]}
+                      {grades[v.level]}<LyricsMark path={v.path} />
                     </button>
                   ))}
                   <button
@@ -966,7 +557,7 @@ export function Course({ train, modes }: { train: (e: Exercise) => void; modes: 
                     ★ {t`Favourite`}
                   </button>
                 </div>
-                {choice(i, true)}
+                {choice(i)}
                 {a && !fits(a, range) && (
                   <p>{t`Written notes extend outside this keyboard. Original octaves are preserved.`}</p>
                 )}

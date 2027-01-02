@@ -17,7 +17,6 @@ export function prepareLessonStep(step: LessonStep, resume?: LessonProgress, pre
   const passage = saved ?? (previous?.revision === state.songKey ? previous : null)
   if (passage && (saved || !p.lesson)) {
     if (passage.loop) {
-      state.setLoopRegionEnabled(true)
       state.setLoopRegion(passage.start, passage.end)
     }
     state.setLoopRegionActive(passage.loop)

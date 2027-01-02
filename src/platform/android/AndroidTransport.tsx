@@ -1,44 +1,28 @@
 import { useRangeCue } from '../../practice/rangePlan'
-import { chooseKeyboardSize } from '../../components/Keyboard/keyboardPreference'
 import { fullscreenLocked, setFullscreen, useFullscreen } from '../../components/Workspace/fullscreen'
-import { PianoBar, PianoControlPanel } from '../../components/Workspace/PianoControls'
+import { PianoBar } from '../../components/Workspace/PianoControls'
 import { PianoEngine } from '../../piano/PianoEngine'
 import { PlayerMenu } from '../../components/Workspace/PlayerMenu'
-import { goBack } from '../../components/Workspace/navigation'
+import { goBack, libraryBack, toggleLibrary } from '../../components/Workspace/navigation'
 import { useTraining } from '../../practice/training'
 import { ToolbarLabel } from '../../components/Transport/ToolbarLabel'
-import { PORTABLE_SIZES, STANDARD_SIZES, isPortableSize } from '../../utils/keyLayout'
+import { isPortableSize } from '../../utils/keyLayout'
 import { setClientPref } from '../../utils/clientPrefs'
 import { memo, useEffect, useState } from 'react'
 import { App as AndroidApp } from '@capacitor/app'
 import { Bluetooth, Library } from 'lucide-react'
 import { t } from '../../utils/i18n'
-import { usePianoTransport } from '../../piano/usePianoTransport'
 import { useStore } from '../../store'
 import { PraxianoMidi } from './webMidi'
 import { reviewing } from '../../practice/reviewState'
 import { useSession } from '../../practice/session'
 import { closeSession } from '../../components/Practice/SessionPanel'
 import { useProgress } from '../../components/Practice/PracticeProgress'
-import { applyAndroidOrientation, setAndroidKeepScreenOn, setAndroidOrientation, syncAndroidBars, useAndroidWindow, withAndroidSystemBars } from './window'
+import { applyAndroidOrientation, setAndroidOrientation, syncAndroidBars, useAndroidWindow, withAndroidSystemBars } from './window'
 
 export function AndroidLifecycle() {
   const fullscreen = useFullscreen(s => s.active)
   const orientation = useAndroidWindow(s => s.orientation)
-  const { midi, running } = usePianoTransport()
-  const keepScreenOn = !!midi && running
-  useEffect(() => {
-    let active = true
-    const sync = () => { void setAndroidKeepScreenOn(keepScreenOn && active && !document.hidden).catch(console.error) }
-    const listener = AndroidApp.addListener('appStateChange', ({ isActive }) => { active = isActive; sync() })
-    sync()
-    document.addEventListener('visibilitychange', sync)
-    return () => {
-      document.removeEventListener('visibilitychange', sync)
-      void listener.then(handle => handle.remove()).catch(console.error)
-      if (keepScreenOn) void setAndroidKeepScreenOn(false).catch(console.error)
-    }
-  }, [keepScreenOn])
   useEffect(() => {
     document.documentElement.classList.toggle('android-immersive', fullscreen)
     window.dispatchEvent(new Event('praxiano-release-touch'))
@@ -65,7 +49,7 @@ export function AndroidLifecycle() {
     })
     const back = AndroidApp.addListener('backButton', () => {
       const state = useStore.getState()
-      const dialog=document.querySelector<HTMLDialogElement>('dialog.ws-player-menu[open]')
+      const dialog=document.querySelector<HTMLDialogElement>('dialog[open]')
       if (dialog) {
         if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close()
       }
@@ -76,7 +60,13 @@ export function AndroidLifecycle() {
       }
       else if (useProgress.getState().open || reviewing() || useSession.getState().cardOpen) closeSession()
       else if (state.trackPanelOpen) state.setTrackPanelOpen(false)
-      else if (state.settingsPanelOpen) state.setSettingsPanelOpen(false)
+      else if (state.settingsPanelOpen) {
+        const menu = document.querySelector('.library-actions[role="menu"]')
+        const parent = document.querySelector<HTMLButtonElement>('.android-library-parent')
+        if (menu) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
+        else if (parent) parent.click()
+        else libraryBack()
+      }
       else if (!fullscreenLocked() && useFullscreen.getState().active) setFullscreen(false)
       else if (useTraining.getState().open) goBack()
       else if (PianoEngine.transport().practice) PianoEngine.playMode()
@@ -119,10 +109,6 @@ export function AndroidOctaveControls() {
 function AndroidTransport() {
   const library = useStore(s => s.settingsPanelOpen)
   const closePanel = () => useStore.getState().setTrackPanelOpen(false)
-  const toggleLibrary = () => {
-    closePanel()
-    useStore.getState().setSettingsPanelOpen(!library)
-  }
   const browsing = useTraining(s => s.open)
   if (browsing) return null
   return (
@@ -132,7 +118,7 @@ function AndroidTransport() {
           useStore.getState().setSettingsPanelOpen(false)
           useStore.getState().setTrackPanelOpen(true)
         }} />
-        <button data-hint={library ? t`Close library` : t`Open library`} aria-label={t`Library`} aria-expanded={library} onClick={toggleLibrary}><Library size={19} /><ToolbarLabel>{t`Library`}</ToolbarLabel></button>
+        <button data-library-toggle data-hint={library ? t`Close library` : t`Open library`} aria-label={t`Library`} aria-expanded={library} onClick={toggleLibrary}><Library size={19} /><ToolbarLabel>{t`Library`}</ToolbarLabel></button>
       </>,
       onClosed: () => {
         closePanel()
@@ -142,35 +128,27 @@ function AndroidTransport() {
   )
 }
 
-export function AndroidControls() {
-  const keyboardSize = useStore(s => s.keyboardSize)
+function Orientation() {
   const orientation = useAndroidWindow(s => s.orientation)
-  const [message, setMessage] = useState('')
-  return (
-    <div className="android-settings-controls">
-      <PianoControlPanel openTracks={() => {
-        useStore.getState().setSettingsPanelOpen(false)
-        useStore.getState().setTrackPanelOpen(true)
-      }} />
-      <div className="android-controls-grid">
-        <label>{t`Keyboard size`}<select value={keyboardSize} onChange={event => {
-          const size = [...PORTABLE_SIZES, ...STANDARD_SIZES].find(size => size === Number(event.target.value))
-          if (size) chooseKeyboardSize(size)
-        }}>
-          {[...PORTABLE_SIZES, ...STANDARD_SIZES].map(size => <option key={size} value={size}>{t`${size} keys`}</option>)}
-        </select></label>
-        <label>{t`Orientation`}<select value={orientation} onChange={event => setAndroidOrientation(event.target.value === 'landscape' ? 'landscape' : 'system')}>
-          <option value="system">{t`Follow system`}</option>
-          <option value="landscape">{t`Landscape`}</option>
-        </select></label>
-        <button onClick={() => {
-          setMessage('')
-          void withAndroidSystemBars(() => PraxianoMidi.showBluetoothPairing()).catch(error => setMessage(String(error?.message ?? error)))
-        }}><Bluetooth size={18} /> {t`Bluetooth MIDI`}</button>
-      </div>
-      {message && <div className="android-player-message" role="status">{message}<button onClick={() => setMessage('')}>{t`Dismiss`}</button></div>}
-    </div>
-  )
+  return <label className="visual-field">{t`Orientation`}
+    <select value={orientation} onChange={event => setAndroidOrientation(event.target.value === 'landscape' ? 'landscape' : 'system')}>
+      <option value="system">{t`Follow system`}</option>
+      <option value="landscape">{t`Landscape`}</option>
+    </select>
+  </label>
 }
+
+function BluetoothMidi() {
+  const [message, setMessage] = useState('')
+  return <>
+    <button type="button" onClick={() => {
+      setMessage('')
+      void withAndroidSystemBars(() => PraxianoMidi.showBluetoothPairing()).catch(error => setMessage(String(error?.message ?? error)))
+    }}><Bluetooth size={18} /> {t`Bluetooth MIDI`}</button>
+    {message && <div role="status">{message} <button onClick={() => setMessage('')}>{t`Dismiss`}</button></div>}
+  </>
+}
+
+export const mobileSettings = { Orientation, BluetoothMidi }
 
 export default memo(AndroidTransport)

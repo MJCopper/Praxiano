@@ -1,7 +1,7 @@
 import { useEffect, useRef, type RefObject, type Dispatch, type SetStateAction } from 'react'
 
 // ── Keeps a floating modal's dragged position on-screen after an app-zoom
-// change (Ctrl +/-/0 or Settings → Appearance). App zoom changes
+// change (Ctrl +/-/0 or Settings → Visuals). App zoom changes
 // window.innerWidth/innerHeight in CSS-px terms — Chromium's own
 // zoomFactor scales the logical viewport, same as browser zoom — so a
 // modal dragged near an edge at one zoom level can end up partially or

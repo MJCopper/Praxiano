@@ -1,3 +1,4 @@
+import { registerQueueOpener } from '../utils/queueControl'
 import { PianoEngine } from '../piano/PianoEngine'
 import { activeExports } from '../audio/exportState'
 import {visit} from '../components/Workspace/navigation'
@@ -48,13 +49,11 @@ async function checkPracticeMode(): Promise<number> {
     { index: 3, name: 'Piano RH', notes: notes('R', 70) },
   ] } as unknown as ParsedMidi
   const tracks = [track(0, 'piano', { trackName: 'Piano LH' }), track(1, 'bass', { muted: true }), track(2, 'ensemble', { visible: false }), track(3, 'piano', { trackName: 'Piano RH' })]
-  useStore.setState({ midi, tracks, practiceModeEnabled: false, noteEditorActive: false, focusActive: false, practiceMix: null,
+  useStore.setState({ midi, tracks, noteEditorActive: false, focusActive: false, practiceMix: null,
     keyboardSize: 37 as any, keyboardOctave: 1, keyboardMode: 'floating', bpm: 120, originalBpm: 120, metronomeEnabled: true })
   useMidiSettings.setState({ devices: [] })
 
   // ── The gate ──
-  check(practiceGate().ok === false && (practiceGate() as any).reason === 'off', 'off in Settings: closed')
-  useStore.setState({ practiceModeEnabled: true })
   check(practiceGate().ok, 'ready song without MIDI: open')
   useMidiSettings.setState({ devices: [{ key: 'k', name: 'Keys', connected: true, portIds: ['p'] }] })
   check(practiceGate().ok, `ready song, keyboard in: open (${JSON.stringify(practiceGate())})`)
@@ -88,7 +87,7 @@ async function checkPracticeMode(): Promise<number> {
   check(!s.tracks[1].muted && !s.tracks[2].muted && s.tracks[3].muted, 'one click brings the band in; your hand stays silent')
   check(!isShown(s.tracks[1], false), 'the band is heard, not shown')
   setHearMine(true)
-  check(!useStore.getState().tracks[3].muted, 'hear my part too')
+  check(useStore.getState().tracks[3].muted && !useStore.getState().tracks[0].muted, 'guide plays independently of the backing track')
   setHearMine(false)
   usePractice.setState({ hand: 'L' })
   s = useStore.getState()
@@ -119,7 +118,7 @@ async function checkPracticeMode(): Promise<number> {
   check(s.keyboardSize === (37 as any) && s.keyboardOctave === 1 && s.keyboardMode === 'floating', 'keyboard size, octave and floating back')
   check(s.bpm === 120 && s.metronomeEnabled === true, 'tempo and metronome back')
 
-  for (const keyboardSize of [61,73,88] as const) {
+  for (const keyboardSize of [32,61,73,76,88,97] as const) {
     useStore.setState({keyboardSize, currentTime: 2})
     usePractice.setState({view:'letters'})
     check(enterPractice() && useStore.getState().keyboardSize===keyboardSize &&
@@ -347,6 +346,29 @@ async function checkPracticeMode(): Promise<number> {
   check(enterPractice(), 'enters Practice with a song already selected')
   await Promise.resolve()
   check(useWaiting.getState().holding && useWaiting.getState().at === 0, 'entering Practice with a song already open auto-starts Wait')
+  const firstCue = useWaiting.getState().step
+  PianoEngine.libraryPractice()
+  await Promise.resolve()
+  check(useWaiting.getState().step === firstCue, 'Library Practice leaves a live cue alone')
+  pauseWaiting()
+  await Promise.resolve()
+  check(!useWaiting.getState().holding, 'manual pause stays paused without a new Practice request')
+  PianoEngine.libraryPractice()
+  await Promise.resolve()
+  check(useWaiting.getState().holding, 'Library song details re-arms a paused lesson')
+  pauseWaiting()
+  await PianoEngine.trySongInPractice(shortLesson._filePath!)
+  check(useWaiting.getState().holding, 'folder shortcut and file info re-arm the loaded song')
+  pauseWaiting()
+  PianoEngine.practice()
+  await Promise.resolve()
+  check(useWaiting.getState().holding, 'Practice navigation re-arms an active paused lesson')
+  pauseWaiting()
+  useStore.setState({ practiceAutoStartWait: false })
+  PianoEngine.libraryPractice()
+  await PianoEngine.trySongInPractice(shortLesson._filePath!)
+  check(!useWaiting.getState().holding, 'Library re-entry respects disabled auto-start')
+  useStore.setState({ practiceAutoStartWait: true })
   usePractice.setState({ waitOn: false })
   leavePractice()
   check(enterPractice() && usePractice.getState().waitOn, 'Wait on entry overrides a remembered off choice')
@@ -360,6 +382,12 @@ async function checkPracticeMode(): Promise<number> {
     'switching Library songs keeps Wait on and auto-starts the new lesson')
   usePractice.setState({ waitOn: false })
   leavePractice()
+  registerQueueOpener(async () => 'cancelled')
+  await PianoEngine.trySongInPractice('/Library/Cancelled.mid')
+  registerQueueOpener(null)
+  useStore.setState({ midi: { ...shortLesson, _filePath: '/Library/Cancelled.mid' } })
+  await Promise.resolve()
+  check(!usePractice.getState().active, 'cancelled Library action does not start Practice on a later open')
   useStore.setState({ midi: unprepared, tracks: [track(0, 'piano')], currentTime: 0, playbackState: 'paused' })
   check(enterPractice(true) && usePractice.getState().waitOn && !usePractice.getState().songReady,
     'an unprepared song opens the practice prompt with Wait enabled')

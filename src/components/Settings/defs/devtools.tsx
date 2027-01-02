@@ -1,10 +1,9 @@
-import { BellDot, Hand, Combine, KeyboardMusic, Music2, TriangleAlert, ListOrdered, MicVocal, MousePointerClick, Ruler, Lightbulb, Languages, Keyboard, UserRound, Ear, History, Music, FolderSync, Scissors, Share2 } from 'lucide-react'
+import { BellDot, Hand, Combine, KeyboardMusic, Music2, TriangleAlert, ListOrdered, MousePointerClick, Ruler, Lightbulb, Keyboard, UserRound, Ear, History, Music, Scissors, Share2 } from 'lucide-react'
 import { PracticeKeysPanel, PianistPanel, ListenTestPanel, PracticeHistoryPanel, ScoreTestPanel, HandReadingPanel, ArrangerPanel, LessonArrangerPanel } from './practice'
 import type { SettingDef } from '../types'
 import { SimulatorPanel, KeyRangeTestPanel, KeyLightsTestPanel } from './midi'
 import { ExplorersHearPreview, UnsavedWarningPreview } from './playback'
-import { QueueTestPanel, LyricsTestPanel, OpenWithTestPanel, MovedSongsTestPanel } from './library'
-import { TranslationsTestPanel } from './language'
+import { QueueTestPanel, OpenWithTestPanel } from './library'
 import { NewVersionPreview } from './appearance'
 import { ResetLibraryPanel, FreshWindowPanel, RESET_DEV_ICONS } from './reset'
 import { ChoppedNotesPanel } from './pianoRoll'
@@ -29,11 +28,8 @@ export const DEVTOOLS_DEFS: SettingDef[] = [
   { id: 'devExplorers', icon: Music2, kind: 'choice', Control: ExplorersHearPreview },
   { id: 'devClosingWarning', icon: TriangleAlert, kind: 'choice', Control: UnsavedWarningPreview },
   { id: 'devQueue', icon: ListOrdered, kind: 'choice', Control: QueueTestPanel },
-  { id: 'devLyrics', icon: MicVocal, kind: 'choice', Control: LyricsTestPanel },
-  { id: 'devMovedSongs', icon: FolderSync, kind: 'choice', Control: MovedSongsTestPanel },
   { id: 'devChoppedNotes', icon: Scissors, kind: 'choice', Control: ChoppedNotesPanel },
   { id: 'devOpenWith', icon: MousePointerClick, kind: 'choice', Control: OpenWithTestPanel },
-  { id: 'devTranslations', icon: Languages, kind: 'choice', Control: TranslationsTestPanel },
   { id: 'devNewVersion', icon: BellDot, kind: 'choice', Control: NewVersionPreview },
   { id: 'devFreshWindow', icon: RESET_DEV_ICONS.fresh, kind: 'choice', Control: FreshWindowPanel },
   { id: 'devReset', icon: RESET_DEV_ICONS.library, kind: 'choice', Control: ResetLibraryPanel },

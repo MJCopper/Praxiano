@@ -1,6 +1,8 @@
 // Adapts Pianooo’s Web MIDI facade to Android MidiManager.
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 
+import { midiScanner } from './midiScan'
+
 interface NativeEndpoint { id: string; name: string; manufacturer: string }
 interface PraxianoMidiPlugin {
   listDevices(): Promise<{ inputs: NativeEndpoint[]; outputs: NativeEndpoint[] }>
@@ -25,9 +27,9 @@ class Port extends EventTarget {
   close() { this.connection = 'closed'; return Promise.resolve(this) }
   send(data: number[] | Uint8Array) {
     if (this.type !== 'output' || this.state !== 'connected') return
-    // Drop SysEx: nothing in Praxiano needs it and BLE links choke on large ones
+    // This bridge advertises sysexEnabled=false.
+    if (!data.length || data[0] === 0xF0) return
     const bytes = Array.from(data)
-    if (!bytes.length || bytes[0] === 0xF0) return
     void PraxianoMidi.send({ id: this.id, data: bytes }).catch(() => {})
   }
   clear() {}
@@ -65,7 +67,12 @@ function sync(map: Map<string, Port>, list: NativeEndpoint[], type: 'input' | 'o
   for (const d of list) {
     const known = map.get(d.id)
     if (!known) { const p = new Port(d.id, d.name, d.manufacturer, type); map.set(d.id, p); changed.push(p) }
-    else if (known.state !== 'connected') { known.state = 'connected'; changed.push(known) }
+    else if (known.state !== 'connected' || known.name !== d.name || known.manufacturer !== d.manufacturer) {
+      known.name = d.name
+      known.manufacturer = d.manufacturer
+      known.state = 'connected'
+      changed.push(known)
+    }
   }
   // Like Chromium, an unplugged port stays listed as disconnected
   for (const p of map.values()) if (!present.has(p.id) && p.state === 'connected') { p.state = 'disconnected'; changed.push(p) }
@@ -74,8 +81,7 @@ function sync(map: Map<string, Port>, list: NativeEndpoint[], type: 'input' | 'o
 
 const accesses = new Set<WeakRef<Access>>()
 
-async function refreshDevices() {
-  const { inputs: ins, outputs: outs } = await PraxianoMidi.listDevices()
+const refreshDevices = midiScanner(() => PraxianoMidi.listDevices(), ({ inputs: ins, outputs: outs }) => {
   const changed = [...sync(inputs, ins, 'input'), ...sync(outputs, outs, 'output')]
   for (const p of changed) {
     const e = new Event('statechange')
@@ -86,23 +92,28 @@ async function refreshDevices() {
       else accesses.delete(ref)
     }
   }
-}
+})
 
-let ready: Promise<void> | null = null
-function start(): Promise<void> {
-  ready ??= (async () => {
-    await PraxianoMidi.addListener('midiMessage', ({ id, data, ageMs }) => { if (!document.hidden) inputs.get(id)?.deliver(data, ageMs) })
-    await PraxianoMidi.addListener('devicesChanged', () => { void refreshDevices().catch(console.error) })
-    await refreshDevices()
-  })()
-  return ready
+let listeners: Promise<void> | undefined
+async function listen() {
+  const messages = await PraxianoMidi.addListener('midiMessage', ({ id, data, ageMs }) => {
+    if (!document.hidden) inputs.get(id)?.deliver(data, ageMs)
+  })
+  try {
+    await PraxianoMidi.addListener('devicesChanged', () => { void refreshDevices(true).catch(console.error) })
+  } catch (error) {
+    await messages.remove()
+    throw error
+  }
 }
 
 /** Exposes the Android MIDI service through the API the renderer already uses. */
 export function installWebMidi() {
   if (!Capacitor.isPluginAvailable('PraxianoMidi')) return
   const requestMIDIAccess = async () => {
-    await start()
+    listeners ??= listen().catch(error => { listeners = undefined; throw error })
+    await listeners
+    await refreshDevices()
     const access = new Access()
     accesses.add(new WeakRef(access))
     return access as unknown as MIDIAccess

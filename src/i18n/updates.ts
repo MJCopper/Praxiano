@@ -25,9 +25,6 @@ export type CheckResult = Awaited<ReturnType<Bridge['i18nRefresh']>>
 // Languages saved this session and the version they were saved at, so later checks don't fetch them again
 const savedThisSession: Record<string, string | null> = {}
 
-// Forget what this session saved (the Dev Tools panel does this when its pretend numbers go away)
-export function resetSavedThisSession(): void { for (const k of Object.keys(savedThisSession)) delete savedThisSession[k] }
-
 // The check on its way, if any: a second caller (start-up and the Settings page at once) shares it
 let inFlight: Promise<CheckResult> | null = null
 
@@ -46,14 +43,14 @@ async function runCheck(opts: { force?: boolean }, deps: Partial<UpdateDeps>): P
     const ready = stats.filter(isCheckedReady).map(s => s.code)
     if (ready.length) await bridge.i18nRememberReady(ready)
   }
-  let store: { translationUpdates: 'download' | 'wait'; menuLanguages: string[] } | null = null
-  if (!(deps.menuLanguages && deps.updates)) {
+  let store: { translationUpdates: 'download' | 'wait' } | null = null
+  if (!deps.updates) {
     try { store = (await import('../store')).useStore.getState() } catch { /* no store: wait, no menu */ }
   }
   const updates = deps.updates ?? store?.translationUpdates ?? 'wait'
   if (updates !== 'download') return result
   const src: ReadySources = { live: stats, bundled: deps.bundled ?? (bundledTranslations as Snapshot), remote, seenReady: deps.seenReady ?? startup.boot?.seenReady ?? [] }
-  const wanted = [...(deps.menuLanguages ?? store?.menuLanguages ?? []), deps.currentLanguage ?? inUse]
+  const wanted = [...(deps.menuLanguages ?? []), deps.currentLanguage ?? inUse]
   const saved = deps.saved ?? savedThisSession
   for (const code of languagesToDownload(src, { ...(deps.have ?? startup.have), ...saved }, wanted)) {
     try {

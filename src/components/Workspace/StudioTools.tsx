@@ -24,6 +24,7 @@ export function studioTools() {
     audio: { label: t`Transcribe to MIDI`, icon: AudioLines },
     bank: { label: t`Build SoundFont`, icon: Piano },
     video: { label: t`Piano video`, icon: Video },
+    hands: { label: t`Lesson editor`, icon: BookOpen },
     arrange: { label: t`Create lessons and simplify chords`, icon: ListMusic },
     letters: { label: t`Letter sheets`, icon: FileMusic },
     tutorial: { label: t`Tutorial`, icon: BookOpen },
@@ -99,7 +100,7 @@ export function ToolHeading({ tool }: { tool: string }) {
     <h2 className="ws-tool-title">
       <Icon size={20} />
       {label}
-      {song && (tool === 'arrange' || tool === 'video' || tool === 'letters') && (
+      {song && (tool === 'arrange' || tool === 'hands' || tool === 'video' || tool === 'letters') && (
         <small data-hint={song}>{song}</small>
       )}
     </h2>

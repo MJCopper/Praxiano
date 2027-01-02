@@ -2,7 +2,6 @@ import { NoteSteps } from '../Keyboard/KeyboardControls'
 import { usePianoToolbar, usePianoTransport } from '../../piano/usePianoTransport'
 import { useSongScrub } from '../../piano/useSongScrub'
 import { TapTempoPad } from './TapTempoPad'
-import { TempoWarning } from './TempoWarning'
 import { tempoRatio } from '../../piano/mode'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../../store'
@@ -17,7 +16,7 @@ import LoopBars from '../Practice/LoopBars'
 import { speedPercent } from '../../practice/practiceMode'
 import { usePlayback } from '../../hooks/usePlayback'
 import { useCurrentTempoTrust } from '../../hooks/useTempoTrustScan'
-import { PracticeChords } from '../Practice/PracticeStrip'
+import { PracticeChords } from '../Practice/PracticeChords'
 import { isAndroidApp } from '../../platform/android/runtime'
 import { cancelTap } from '../../utils/tapTempoSession'
 import Tooltip from '../Tooltip'
@@ -35,7 +34,7 @@ export function MasterVolume() {
   )
 }
 
-export default function PlaybackControls({ openTracks, close, menu = false }: { openTracks?: () => void; close?: () => void; menu?: boolean }) {
+export default function PlaybackControls({ close }: { close: () => void }) {
   const { mode, midi, usable, running, canToggle } = usePianoTransport()
   const { practice, rampOn, limits, metronome } = usePianoToolbar()
   const { restart, seekFromControl, nudgePlayback } = usePlayback()
@@ -87,13 +86,12 @@ export default function PlaybackControls({ openTracks, close, menu = false }: { 
     if (detectedKey) useStore.setState({ detectedKey: transposeDetectedKey(detectedKey, step) })
   }
   return <div className="player-playback" data-playback-controls={mode.name}>
-    {!menu && <MasterVolume />}
     {midi && <>
       <div className="player-playback-row">
         <button disabled={!usable} onClick={restart}>{t`Start`}</button>
         {!practice && <button disabled={!usable} onClick={() => nudgePlayback(-5)}>−5 s</button>}
         <button disabled={!canToggle} onClick={PianoEngine.togglePlayback}>{running ? t`Pause` : t`Play`}</button>
-        {practice ? <button disabled={!usable} onClick={() => { close?.(); PianoEngine.stopPlayback() }}>{t`Stop`}</button> : <>
+        {practice ? <button disabled={!usable} onClick={() => { close(); PianoEngine.stopPlayback() }}>{t`Stop`}</button> : <>
           <button disabled={!usable} onClick={() => nudgePlayback(5)}>+5 s</button>
           <button disabled={!usable} onClick={() => seekFromControl(midi.duration, false)}>{t`End`}</button>
         </>}
@@ -101,19 +99,18 @@ export default function PlaybackControls({ openTracks, close, menu = false }: { 
       {practice ? <SongTicks hasLoop={hasLoop} /> : <PlaybackTimeline />}
       <div className="player-playback-row">
         {practice ? <LoopBars /> : <LoopButton />}
-        {openTracks && <button onClick={openTracks}>{t`Tracks`}</button>}
         {!practice && <BarCounter />}
         <ToolbarTimeSignature signature={timeSig} />
       </div>
-      {menu && <NoteSteps />}
+      <NoteSteps />
       {practice && <PracticeChords />}
-      <div className="player-playback-row" data-tour={practice ? 'practice-key' : 'key'}>
+      <div className="player-playback-row">
         <strong>{t`Key`} {displayKey}</strong>
         <button aria-label={t`Transpose down`} disabled={!detectedKey || transpose <= -12} onClick={() => changeKey(-1)}>−</button>
         <button aria-label={t`Transpose up`} disabled={!detectedKey || transpose >= 12} onClick={() => changeKey(1)}>+</button>
         <button disabled={!transpose} onClick={() => changeKey(-transpose)}>{t`Reset key`}</button>
       </div>
-      <div className="player-playback-row" data-tour={practice ? 'practice-tempo' : 'tempo'}>
+      <div className="player-playback-row" data-ui={practice ? 'practice-tempo' : 'tempo'}>
         <select aria-label={t`Tempo display`} disabled={rampOn} value={asPercent ? 'percent' : 'bpm'}
           onChange={e => store.setTempoDisplay(e.target.value === 'percent' ? 'percent' : 'bpm')}>
           <option value="bpm">BPM</option><option value="percent">%</option>
@@ -127,13 +124,30 @@ export default function PlaybackControls({ openTracks, close, menu = false }: { 
           }} />
         <button aria-label={t`Faster`} disabled={fixedTempo || pct >= lim.max} onClick={() => stepTempo(1)}>+</button>
         <button disabled={fixedTempo || bpm === originalBpm} onClick={() => practice ? PianoEngine.setSpeed(100) : store.resetBpm()}>{t`Reset tempo`}</button>
-        {!practice && !isAndroidApp && <><TapTempoPad /><TempoWarning anchor="key" /></>}
+        {!practice && !isAndroidApp && <TapTempoPad />}
       </div>
     </>}
     <div className="player-playback-row">
       <ToolbarMetronome unavailable={metronome ? undefined : t`Unavailable in this mode`} />
       <ClickOptions />
     </div>
+    {midi && !practice && <PlaybackOptions />}
+  </div>
+}
+
+function PlaybackOptions() {
+  const precise = useStore(s => s.showPreciseScrubTime)
+  const mode = useStore(s => s.tapTempoMode)
+  const tapping = useStore(s => !!s.tapSession)
+  return <div className="player-playback-row">
+    <label><input type="checkbox" checked={precise}
+      onChange={e => useStore.getState().setShowPreciseScrubTime(e.target.checked)} />{t`Show precise scrub time`}</label>
+    {!isAndroidApp && <label>{t`Tap Tempo`}
+      <select disabled={tapping} value={mode} onChange={e => useStore.getState().setTapTempoMode(e.target.value === 'beat' ? 'beat' : 'bar')}>
+        <option value="beat">{t`Every beat`}</option>
+        <option value="bar">{t`First beat of each bar`}</option>
+      </select>
+    </label>}
   </div>
 }
 
@@ -182,7 +196,7 @@ function SongTicks({ hasLoop }: { hasLoop: boolean }) {
     : t`One tick every ${unit} seconds, every tenth taller.\nClick or drag to move through the song.`
   return (
     <Tooltip title={t`Timeline`} description={tip} placement="bottom" wrapperStyle={{ display: 'block' }}>
-      <div ref={ref} data-tour="practice-ticks" className="app-no-drag" role="slider" aria-label={t`Song position`} aria-valuemin={0} aria-valuemax={Math.round(dur)} aria-valuenow={Math.min(Math.round(dur), Math.round(currentTime))} tabIndex={dur ? 0 : -1}
+      <div ref={ref} className="app-no-drag" role="slider" aria-label={t`Song position`} aria-valuemin={0} aria-valuemax={Math.round(dur)} aria-valuenow={Math.min(Math.round(dur), Math.round(currentTime))} tabIndex={dur ? 0 : -1}
         aria-valuetext={t`${formatTime(currentTime)} of ${formatTime(dur)}`}
         onKeyDown={e => {
           const time = useStore.getState().currentTime

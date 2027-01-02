@@ -24,13 +24,13 @@ const MIN_W = 650
 const MAX_W = FLOAT_MAX_W
 const HANDLE_PX = 8
 
-// Where a small (25 / 37 / 49-key) keyboard was left, for this session: it
-// reopens there after a switch to 61 / 73 / 88 and back (user, 2. 12. 2026)
+// Where a small (25 / 32 / 37 / 49-key) keyboard was left, for this session: it
+// reopens there after a switch to 61 / 73 / 76 / 88 / 97 and back (user, 2. 12. 2026)
 let smallPos: { x: number; y: number } | null = null
 
 export default function FloatingKeyboard({ keyboardHost }: { keyboardHost: HTMLDivElement }) {
   const setKeyboardMode = useStore((s) => s.setKeyboardMode)
-  // Floating 25 / 37 / 49 keys use a fixed width with normal-sized keys.
+  // Floating 25 / 32 / 37 / 49 keys use a fixed width with normal-sized keys.
   const keyboardSize = useStore((s) => s.keyboardSize)
   const fixedW = isPortableSize(keyboardSize) ? portableFloatWidth(keyboardSize) : null
 
@@ -165,7 +165,7 @@ export default function FloatingKeyboard({ keyboardHost }: { keyboardHost: HTMLD
         '--_modal-shadow': 'var(--elevation-floating-light)',
       } as CSSProperties}
     >
-      {/* Resize handles (not on 25 / 37 / 49 keys) */}
+      {/* Resize handles (not on 25 / 32 / 37 / 49 keys) */}
       {!fixedW && <div onMouseDown={startResizeW} style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: HANDLE_PX, cursor: 'ew-resize', zIndex: 10 }} />}
       {!fixedW && <div onMouseDown={startResizeE} style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: HANDLE_PX, cursor: 'ew-resize', zIndex: 10 }} />}
       {!fixedW && <ResizeGrip style={{ zIndex: 11 }} />}

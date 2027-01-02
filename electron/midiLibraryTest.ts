@@ -23,6 +23,7 @@ export async function runMidiLibraryTest() {
   const source = join(root, 'songs'), data = join(root, 'data')
   const song = join(source, 'A.mid'), renamed = join(source, 'New', 'B.mid')
   const bytes = Buffer.from('4d546864000000060000000101e04d54726b0000000400ff2f00', 'hex')
+  const sung = Buffer.from('4d546864000000060000000101e04d54726b0000002c' + '00ff050161'.repeat(8) + '00ff2f00', 'hex')
   const history = { v: 1, sessions: [{ id: 1, notes: 2, takes: [] }] }
   let store = practiceDatabase(data)
   try {
@@ -107,6 +108,10 @@ export async function runMidiLibraryTest() {
       lib.remove(copy)
       lib.move([{ oldPath: song, newPath: renamed }])
       assert.deepEqual(lib.names(join(source, 'New')), ['B.mid'])
+      assert.deepEqual(lib.paths(join(source, 'New')), [renamed])
+      assert.deepEqual(lib.paths(join(source, 'Ne')), [], 'a folder prefix is not a parent')
+      assert.equal(lib.removeFolder(join(source, 'New')), false)
+      assert.deepEqual(lib.paths(join(source, 'New')), [renamed])
       const moved = join(source, 'Moved', 'B.mid')
       lib.move([{ oldPath: renamed, newPath: moved }], join(source, 'New'), join(source, 'Moved'))
       assert.ok(!lib.folderExists(join(source, 'New')))
@@ -121,6 +126,13 @@ export async function runMidiLibraryTest() {
       await store.library.exportFolder(source, out)
       assert.deepEqual(await readFile(join(out, 'Moved', 'B.mid')), bytes)
       await assert.rejects(store.library.exportFolder(source, out))
+      const vocal = store.library.write(join(source, 'Voice.mid'), sung)
+      assert.equal(store.library.files().find(f => f.path === vocal)?.lyrics, true)
+      const renamedVocal = join(source, 'New Voice.mid')
+      store.library.move([{ oldPath: vocal, newPath: renamedVocal }])
+      assert.equal(store.library.files().find(f => f.path === renamedVocal)?.lyrics, true)
+      store.library.write(renamedVocal, bytes, true)
+      assert.equal(store.library.files().find(f => f.path === renamedVocal)?.lyrics, false)
       assert.equal(inspect.prepare('PRAGMA integrity_check').get()?.integrity_check, 'ok')
     } finally { inspect.close() }
   } finally {
@@ -171,6 +183,15 @@ export async function runMidiLibraryTest() {
     assert.equal(await mobile.read(path), bytes.toString('base64'))
     await assert.rejects(mobile.save(path, large, 1, { previous }), /exists/)
     assert.equal(db.prepare('SELECT count(*) AS n FROM midi_revisions').get()?.n, 1)
+    const vocal = '/Library/Voice.kar'
+    await mobile.save(vocal, sung.toString('base64'))
+    assert.equal((await mobile.files()).find(f => f.path === vocal)?.lyrics, true)
+    db.exec('UPDATE midi_lyrics SET version=-1')
+    assert.equal((await mobile.files()).find(f => f.path === vocal)?.lyrics, undefined)
+    db.exec('DELETE FROM midi_lyrics')
+    assert.equal((await mobile.files()).find(f => f.path === vocal)?.lyrics, undefined)
+    assert.equal((await mobile.checkLyrics(vocal))?.lyrics, true)
+    assert.equal((await mobile.files()).find(f => f.path === vocal)?.lyrics, true)
   } finally { db.close() }
   return 0
 }

@@ -5,7 +5,7 @@ export function runLibraryWidthTest(): number {
   let pass = 0, fail = 0
   const check = (c: boolean, m: string) => { c ? pass++ : (fail++, console.error('FAIL:', m)) }
 
-  check(LIBRARY_MAX_WIDTH / LIBRARY_MIN_WIDTH === 1.25, 'the widest is a quarter more than today')
+  check(libraryPanelWidth(600, 1920) === 600, 'large displays can expand the catalogue')
   check(clampLibraryWidth(100) === LIBRARY_MIN_WIDTH && clampLibraryWidth(999) === LIBRARY_MAX_WIDTH, 'dragging stops at both ends')
   check(clampLibraryWidth(Number.NaN) === LIBRARY_MIN_WIDTH, 'a broken saved value falls back to today\'s width')
   check(clampLibraryWidth(290.6) === 291, 'whole pixels')

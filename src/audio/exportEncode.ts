@@ -42,12 +42,13 @@ const MP3_KBPS = 320
  *  has to explain "nothing to export" and "nothing worth exporting" needs both. */
 export interface Finished extends Stereo { peak: number; gainDb: number }
 
-export function finishAudio(a: Stereo, songDuration: number): Finished {
+/** Find the playable window and its gain without writing to the render buffers. */
+export function planAudio(a: Stereo, songDuration: number) {
   const n = a.l.length
   let first = 0
   while (first < n && Math.abs(a.l[first]) <= SILENT && Math.abs(a.r[first]) <= SILENT) first++
   const end = Math.min(n, Math.round((songDuration + TAIL_SEC) * a.rate))
-  if (first >= end) return { l: new Float32Array(0), r: new Float32Array(0), rate: a.rate, peak: 0, gainDb: 0 }
+  if (first >= end) return { l: new Float32Array(0), r: new Float32Array(0), rate: a.rate, peak: 0, gain: 1 }
   // in place: a window onto the rendered audio, no second copy of a whole song
   const l = a.l.subarray(first, end), r = a.r.subarray(first, end)
   let leftPeak = 0, rightPeak = 0
@@ -56,13 +57,16 @@ export function finishAudio(a: Stereo, songDuration: number): Finished {
     rightPeak = Math.max(rightPeak, Math.abs(r[i]))
   }
   const peak = Math.max(leftPeak, rightPeak)
-  const g = Math.min(TARGET_PEAK / peak, MAX_GAIN)
-  if (g !== 1) for (let i = 0; i < l.length; i++) { l[i] *= g; r[i] *= g }
-  return { l, r, rate: a.rate, peak, gainDb: 20 * Math.log10(g) }
+  return { l, r, rate: a.rate, peak, gain: Math.min(TARGET_PEAK / peak, MAX_GAIN) }
 }
 
+export function finishAudio(a: Stereo, songDuration: number): Finished {
+  const { l, r, rate, peak, gain } = planAudio(a, songDuration)
+  if (gain !== 1) for (let i = 0; i < l.length; i++) { l[i] *= gain; r[i] *= gain }
+  return { l, r, rate, peak, gainDb: 20 * Math.log10(gain) }
+}
 
-export function encodeWav(a: Stereo): Uint8Array {
+export function encodeWav(a: Stereo, gain = 1): Uint8Array {
   const n = a.l.length
   const out = new Uint8Array(44 + n * 4)
   const dv = new DataView(out.buffer)
@@ -76,7 +80,8 @@ export function encodeWav(a: Stereo): Uint8Array {
   // (a typed-array store truncates an in-range value: within one 16-bit step)
   const pcm = new Int16Array(out.buffer, 44, n * 2)
   for (let i = 0, o = 0; i < n; i++, o += 2) {
-    const x = a.l[i] * 32767, y = a.r[i] * 32767
+    // Match the rounding of the Float32 render without writing it back first.
+    const x = Math.fround(a.l[i] * gain) * 32767, y = Math.fround(a.r[i] * gain) * 32767
     pcm[o] = x > 32767 ? 32767 : x < -32768 ? -32768 : x
     pcm[o + 1] = y > 32767 ? 32767 : y < -32768 ? -32768 : y
   }

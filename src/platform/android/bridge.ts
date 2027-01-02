@@ -1,7 +1,7 @@
 import { readManifest, manifestEntry, planImports, revision, type ChooseImport, type Planned, type Policy } from '../../practice/songImport'
 import { checkedSheet, maxSheetBytes, siblingPdf } from '../../practice/sheets'
 import { prefKeys } from '../../practice/librarySql'
-import { clientPref, setClientPref } from '../../utils/clientPrefs'
+import { clientPref } from '../../utils/clientPrefs'
 import { androidStorage as practice } from './storage'
 import { base64ToBytes, bytesToBase64, detectForeignFormat } from '../../utils/foreignFormatImport'
 import { syncAndroidBars, withAndroidSystemBars, useAndroidWindow } from './window'
@@ -173,7 +173,7 @@ async function copy(path: string, folder: string) {
 
 const unsupported = async (): Promise<never> => { throw new Error('This action is unavailable on Android') }
 const noop = () => {}
-const defaultPrefs = { libraryFolder: library, audioEngine: 'samples', samplesIntroduced: true, portableKeyboards: true }
+const defaultPrefs = { libraryFolder: library, audioEngine: 'samples', samplesIntroduced: true }
 
 export async function installAndroidBridge() {
   useAndroidWindow.setState({ orientation: clientPref('androidOrientation') === 'landscape' ? 'landscape' : 'system' })
@@ -250,29 +250,19 @@ export async function installAndroidBridge() {
     async setPrefs(values) { await practice.savePrefs(values) },
     async openFolder() { return library },
     scanMidiFolder: scan,
-    async getDemoFolder() { return null },
-    async readLicenses() {
-      const [praxiano, thirdParty] = await Promise.all(['LICENSE.md', 'THIRD_PARTY_LICENSES.md'].map(async name => (await fetch('./' + name)).text()))
-      return { praxiano, thirdParty }
-    },
     loadMidiFromPath: load,
     statFiles,
     async checkLyrics(paths) {
-      const { fileHasLyrics } = await import('../../utils/lyricsCheck')
-      const results: { path: string; size: number; mtime: number; lyrics: boolean }[] = []
-      const stats = await statFiles(paths.slice(0, 50).filter(path => midiExtension.test(path)))
-      for (const info of stats) {
-        const { path } = info
-        if (info.size > 5_000_000) { results.push({ ...info, lyrics: false }); continue }
-        const file = await load(path)
-        if (!file) continue
-        const bytes = base64ToBytes(file.base64)
-        results.push({ ...info, size: bytes.length, lyrics: fileHasLyrics(bytes) })
+      const results = []
+      for (const path of paths.slice(0, 50).filter(path => midiExtension.test(path))) {
+        try {
+          const result = await practice.checkLyrics(path)
+          if (result) results.push(result)
+        } catch { /* retry unreadable songs on the next library refresh */ }
       }
       return results
     },
     async originalOf() { return null },
-    async findMovedSongs() { return [] },
     async versionsOf() { return { original: null, versions: [] } },
     async listFileVersions() { return [] },
     async removeVersion() { return { ok: false, message: 'Version management is unavailable on Android' } },
@@ -373,7 +363,6 @@ export async function installAndroidBridge() {
       if (file?.filePath) openListener?.(file.filePath)
     },
     getPathForFile: () => '',
-    async setLanguage(code) { await practice.savePrefs({ language: code }) },
     i18nBoot: () => ({ locale: navigator.language, texts: 0, seenReady: [], downloaded: {}, stats: null, fetchedAt: null, remote: null }),
     async i18nRefresh() { return { stats: null, remote: null, fetchedAt: null, offline: true } },
     async i18nDownload() { return 'failed' },
@@ -421,16 +410,5 @@ export async function installAndroidBridge() {
     async devIsFreshWindow() { return false },
     async getCachedImport() { return null },
     writeCachedImport: unsupported,
-  }
-}
-
-export async function deleteAndroidSong(path: string) {
-  fileOptions(path)
-  await practice.deleteSong(path)
-}
-
-export function updateAndroidLastSong(oldPath: string, newPath?: string) {
-  if (clientPref('androidLastSong') === oldPath) {
-    void setClientPref('androidLastSong', newPath).catch(console.error)
   }
 }

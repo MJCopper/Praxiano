@@ -8,12 +8,12 @@ export function runKeyboardRangeTest(): number {
   // Common keyboards and the on-screen size they get
   check(fitKeyboardSize({ low: 21, high: 108 }) === 88, '88 keys A0–C8 → 88')
   check(fitKeyboardSize({ low: 36, high: 96 }) === 61, '61 keys C2–C7 → 61')
-  check(fitKeyboardSize({ low: 28, high: 103 }) === 73, '76 keys E1–G7 → 73')
-  check(fitKeyboardSize({ low: 36, high: 84 }) === 61, '49 keys C2–C6 → 61')
-  check(fitKeyboardSize({ low: 48, high: 72 }) === 61, '25 keys C3–C5 → 61')
+  check(fitKeyboardSize({ low: 28, high: 103 }) === 76, '76 keys E1–G7 → 76')
+  check(fitKeyboardSize({ low: 36, high: 84 }) === 49, '49 keys C2–C6 → 49')
+  check(fitKeyboardSize({ low: 48, high: 72 }) === 25, '25 keys C3–C5 → 25')
   check(fitKeyboardSize({ low: 48, high: 108 }) === 88, '61 keys an octave up (C3–C8) → 88')
   check(fitKeyboardSize({ low: 29, high: 96 }) === 73, 'F1–C7 → 73')
-  check(fitKeyboardSize({ low: 0, high: 127 }) === 88, 'beyond 88 → 88')
+  check(fitKeyboardSize({ low: 0, high: 127 }) === 97, 'beyond 97 → 97')
 
   check(keyCount({ low: 21, high: 108 }) === 88, '88 counted')
   check(keyCount({ low: 36, high: 96 }) === 61, '61 counted')

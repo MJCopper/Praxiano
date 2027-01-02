@@ -6,8 +6,8 @@ export const ExpandedSettings = createContext<{
   toggle: (title: string) => void
 } | null>(null)
 
-export function SettingsSection({ title, children }: { title: string; children: ReactNode }) {
-  const compact = useContext(CompactSettings)
+export function SettingsSection({ title, children, collapsible = false }: { title: string; children: ReactNode; collapsible?: boolean }) {
+  const compact = useContext(CompactSettings) || collapsible
   const sections = useContext(ExpandedSettings)
   const expanded = !compact || !sections || sections.titles.has(title)
   // Delay mounting diagnostics and other expensive controls until first use.

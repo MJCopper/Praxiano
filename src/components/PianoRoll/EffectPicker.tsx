@@ -1,68 +1,24 @@
 import { useStore } from '../../store'
-import type { HitEffectPattern } from '../../types'
 import { t } from '../../utils/i18n'
+import type { VisualPreset } from '../../utils/visualPresets'
 
-export const HIT_EFFECT_DESCRIPTIONS: Record<HitEffectPattern, string> = {
-  neonGlow: t`A thin line of light blooms in the note colour at each strike.`,
-  mist: t`Soft wisps rise from the played key and fade away.`,
-  neonMist: t`A bright strike leaves a soft trail of coloured mist.`,
-  glowBloom: t`Soft radial glow that blooms outward and fades.`,
-  rippleRing: t`Expanding concentric rings, like a ripple in water.`,
-  particleBurst: t`Small particles spray upward and fall back down with gravity.`,
-  smokePlume: t`Soft blurred smoke wisps drift upward, shifting color as they dissipate.`,
-  colorAura: t`A soft glowing blob that pulses outward while cycling through colors.`,
-  starburstNova: t`Sharp radiating rays with a bright flash — explosive and energetic.`,
-  cometTrail: t`A bright streak shoots upward with a fading trail behind it.`,
+const labels: Record<VisualPreset, string> = {
+  classic: t`Subtle`,
+  neon: t`Glow`,
+  neonMist: t`Mist`,
+  cinematic: t`Cinematic`,
 }
-
-export function EffectPicker() {
-  const pattern = useStore(s => s.hitEffectPattern)
-  const enabled = useStore(s => s.hitEffectsEnabled)
-  const names: Record<HitEffectPattern, string> = {
-    neonMist: t`Neon Mist`, neonGlow: t`Neon Glow`, mist: t`Mist`,
-    glowBloom: t`Glow Bloom`, rippleRing: t`Ripple Ring`, particleBurst: t`Particle Burst`,
-    smokePlume: t`Smoke Plume`, colorAura: t`Color Aura`,
-    starburstNova: t`Starburst Nova`, cometTrail: t`Comet Trail`,
-  }
-  return (
-    <select
-      aria-label={t`Pattern`}
-      data-hint={enabled ? HIT_EFFECT_DESCRIPTIONS[pattern] : undefined}
-      value={enabled ? pattern : 'off'}
-      onChange={e => {
-        const value = e.currentTarget.value
-        if (value === 'off') useStore.getState().setHitEffectsEnabled(false)
-        else useStore.setState({ hitEffectsEnabled: true, hitEffectPattern: value as HitEffectPattern })
-      }}
-    >
-      {!enabled && <option value="off">{t`Off`}</option>}
-      {(Object.keys(names) as HitEffectPattern[]).map(p => (
-        <option key={p} value={p} aria-description={HIT_EFFECT_DESCRIPTIONS[p]}>{names[p]}</option>
-      ))}
-    </select>
-  )
-}
-
-const presets = [
-  {name:t`Classic`, hitEffectPattern:'neonGlow', hitEffectBloomIntensity:0.7, hitEffectBloomSpread:2, hitEffectBloomThreshold:0.6},
-  {name:t`Neon Mist`, hitEffectPattern:'neonMist', hitEffectBloomIntensity:1.5, hitEffectBloomSpread:4, hitEffectBloomThreshold:0.4},
-  {name:t`Cinematic`, hitEffectPattern:'neonMist', hitEffectBloomIntensity:2.4, hitEffectBloomSpread:7, hitEffectBloomThreshold:0.25},
-] as const
 
 export function VisualPresets() {
-  // Editing a custom slider only changes this control when the preset changes.
-  const selected = useStore(s => !s.hitEffectsEnabled ? 'off' : presets.findIndex(p =>
-    p.hitEffectPattern === s.hitEffectPattern && p.hitEffectBloomIntensity === s.hitEffectBloomIntensity &&
-    p.hitEffectBloomSpread === s.hitEffectBloomSpread && p.hitEffectBloomThreshold === s.hitEffectBloomThreshold))
-  return <label className="visual-field">{t`Visual preset`}
-    <select value={selected} onChange={e => {
-      if (e.target.value === 'off') return useStore.getState().setHitEffectsEnabled(false)
-      const {name, ...settings} = presets[Number(e.target.value)]
-      useStore.setState({...settings, hitEffectsEnabled:true})
+  const selected = useStore(s => s.hitEffectsEnabled ? s.visualPreset : 'off')
+  return <div className="visual-field">
+    <select aria-label={t`Waterfall effects`} value={selected} onChange={e => {
+      const value = e.currentTarget.value
+      if (value === 'off') return useStore.getState().setHitEffectsEnabled(false)
+      useStore.setState({ visualPreset: value as VisualPreset, hitEffectsEnabled: true })
     }}>
-      <option value="off">{t`Minimal`}</option>
-      {presets.map((p,i) => <option key={i} value={i}>{p.name}</option>)}
-      {selected === -1 && <option value={-1} disabled>{t`Custom`}</option>}
+      <option value="off">{t`Off`}</option>
+      {Object.entries(labels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
     </select>
-  </label>
+  </div>
 }

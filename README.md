@@ -17,7 +17,7 @@ Open a MIDI file and follow the falling notes. Play on a MIDI keyboard, your com
 
 ## Play your first song
 
-1. Choose **Library → Import file** and select a MIDI song.
+1. Choose **Library → Manage library → Import file** and select a MIDI song.
 2. Choose **Practice**. If asked, select **Make it a lesson** to practise each hand separately and track your progress.
 3. Open **☰ → Practice Controls**, check that **Wait** is on and choose a hand. Close the window and press **Play** if needed. When a note reaches the line above the piano, play the matching key. For a chord, play all the highlighted keys.
 

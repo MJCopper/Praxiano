@@ -33,7 +33,9 @@ export function usePlaylistSearch(view: QueueView) {
 export function PlaylistSearch({
   search,
   beforeOpen,
+  compact,
 }: {
+  compact?: boolean
   search: ReturnType<typeof usePlaylistSearch>
   beforeOpen?: () => void
 }) {
@@ -44,7 +46,7 @@ export function PlaylistSearch({
       <input
         type="search"
         aria-label={t`Search playlist`}
-        placeholder={t`Search playlist`}
+        placeholder={compact ? t`Search queue` : t`Search playlist`}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {

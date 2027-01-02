@@ -1,4 +1,4 @@
-.manage-launch {
+.manage-launch:only-child {
   grid-column: 1/-1;
 }
 dialog.library-manager {
@@ -43,6 +43,17 @@ dialog.library-manager {
 .library-manager header {
   justify-content: space-between;
   font-size: 17px;
+}
+.library-manager .lm-transfers {
+  margin-left: auto;
+}
+@media (max-width: 650px) {
+  .library-manager .lm-transfers {
+    order: 1;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 .library-manager :is(button, select, input:not([type='checkbox'])) {
   border: 1px solid #394452;

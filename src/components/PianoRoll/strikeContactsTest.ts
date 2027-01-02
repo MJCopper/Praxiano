@@ -6,7 +6,7 @@ export function runStrikeContactsTest() {
   const held = new Set([60])
   const active = new Set([60])
   const flashes: number[] = []
-  const tick = (now: number) => contacts.update(now, held, active, 'neonMist', s => flashes.push(s.x))
+  const tick = (now: number) => contacts.update(now, held, active, s => flashes.push(s.x))
   const draw = (time: number, x = 30) => {
     contacts.beginFrame()
     contacts.touch(60, time, x, 200, 20)

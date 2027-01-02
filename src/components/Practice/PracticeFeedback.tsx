@@ -42,8 +42,6 @@ function judgementText(kind: Verdict) {
       return { text: t`Early`, color: 'var(--text-amber)' }
     case 'late':
       return { text: t`Late`, color: 'var(--text-amber)' }
-    case 'miss':
-      return { text: t`Missed`, color: 'var(--flag-red, #d9606e)' }
     default:
       return null
   }

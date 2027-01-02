@@ -1,3 +1,9 @@
+import { TagsManager } from './SettingsPanel/LibraryTags'
+import { clientPref, setClientPref } from '../utils/clientPrefs'
+import { isAndroidApp } from '../platform/android/runtime'
+import { t } from '../utils/i18n'
+import { LyricsMark } from './SettingsPanel/LibrarySongName'
+import { ChordChartExport } from './ChordChartExport'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ContextMenu, ContextMenuItem } from './ContextMenu'
 import { createPortal } from 'react-dom'
@@ -6,8 +12,9 @@ import { useStore } from '../store'
 import { scan } from '../store/curriculum'
 import { linkLessons, useLessonIndex } from '../store/lessonIndex'
 import { invalidateSyncedHistory, pendingHistoryWrites } from '../practice/history'
+import { libraryGroups } from '../practice/libraryGroups'
 import { checkRelative, leaf, parent } from '../practice/libraryManager'
-import { describe, checkReplacement, type Lesson } from '../practice/songImport'
+import { describe, checkReplacement, summaryText, type Summary, type Policy, type Lesson } from '../practice/songImport'
 import { syncChanged } from '../sync/changes'
 import type { LocalSong } from '../sync/local'
 import { base64ToBytes, bytesToBase64 } from '../utils/base64'
@@ -20,7 +27,6 @@ const join = (a: string, b: string) => (a ? a + '/' + b : b)
 const conforms = (path: string) => /\.(midi?|kar)$/i.test(path)
 const bytes = (n: number) => (n < 1048576 ? Math.ceil(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB')
 const title = (s: LocalSong) => s.lesson ?? describe(s.path, s.digest, '')
-const group = (s: LocalSong) => [title(s).artist, title(s).title].join(' - ').toLowerCase()
 function index(rows: LocalSong[], key: (s: LocalSong) => string) {
   const map = new Map<string, LocalSong[]>()
   for (const row of rows) {
@@ -32,6 +38,7 @@ function index(rows: LocalSong[], key: (s: LocalSong) => string) {
 }
 const filters = [
   'All songs',
+  'Hidden files',
   'Identical files',
   'Same filename',
   'Other arrangements',
@@ -44,6 +51,7 @@ const filters = [
 ]
 const operations = [
   'Move',
+  'New folder from selection',
   'Copy',
   'Rename',
   'Song details',
@@ -60,11 +68,16 @@ const operations = [
   'Remove download',
   'Delete everywhere',
 ]
-export const folderOps = ['New folder', 'Rename folder', 'Move folder', 'Delete folder', 'Move contents up']
-export const songActions = (count: number) => operations.filter(op =>
+const folderOps = ['New folder', 'Rename folder', 'Move folder', 'Delete folder', 'Move contents up']
+const songActions = (count: number) => operations.filter(op =>
   count === 1 || !['Rename', 'Song details', 'Replace MIDI'].includes(op))
-export type LibraryRequest = { op: string; folder?: string; paths?: string[] }
-type Props = { refresh: () => Promise<void>; initial?: string[] }
+type FileTarget = { path: string; name: string }
+type Props = {
+  refresh: () => Promise<void>
+  initial?: string[]
+  fileInfo?: (target: FileTarget) => void
+  exportAudio?: (target: FileTarget) => void
+}
 export default function LibraryManager(props: Props) {
   const [open, setOpen] = useState(false)
   return (
@@ -83,10 +96,7 @@ export default function LibraryManager(props: Props) {
     </>
   )
 }
-export function LibraryAction({ request, ...props }: Props & { request: LibraryRequest; close: () => void }) {
-  return createPortal(<Manager {...props} initial={request.paths} request={request} />, document.body)
-}
-function Manager({ close, refresh, initial, request }: Props & { close: () => void; request?: LibraryRequest }) {
+function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { close: () => void }) {
   const root = useStore((s) => s.libraryFolder) ?? ''
   const sep = root.includes('\\') ? '\\' : '/'
   const absolute = (path: string) => root + sep + path.split('/').join(sep)
@@ -97,10 +107,10 @@ function Manager({ close, refresh, initial, request }: Props & { close: () => vo
   const [dirs, setDirs] = useState<string[]>([])
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState(filters[0])
-  const [folder, setFolder] = useState(request?.folder ?? '')
+  const [folder, setFolder] = useState('')
   const [popup, setPopup] = useState<{ x: number; y: number; folders?: boolean } | null>(null)
   const popupRef = useRef<HTMLDivElement>(null)
-  const [selection, setSelection] = useState(new Set(initial))
+  const [selection, setSelection] = useState(() => new Set(initial))
   const [action, setAction] = useState('')
   const [text, setText] = useState('')
   const [destination, setDestination] = useState('')
@@ -119,22 +129,38 @@ function Manager({ close, refresh, initial, request }: Props & { close: () => vo
   const bin = filter === 'Recycle Bin'
   const live = useMemo(() => rows.filter((s) => !s.removed), [rows])
   const active = useMemo(() => (bin ? rows.filter((s) => s.removed) : live), [bin, rows, live])
+  const hiddenPaths = useStore(s => s.hiddenLibraryFiles)
+  const hidden = useMemo(() => new Set(hiddenPaths), [hiddenPaths])
+  const previousFolders = useStore(s => s.lastFolderOf)
   const favourites = useStore((s) => s.libraryFavourites)
   const tags = useStore((s) => s.songTags)
   const links = useLessonIndex((s) => s.links)
-  const groups = useMemo(() => index(live, group), [live])
-  const names = useMemo(() => index(live, (s) => leaf(s.path).toLowerCase()), [live])
+  const groups = useMemo(() => libraryGroups(live, filter), [live, filter])
+  const names = useMemo(() => filter === 'Same filename'
+    ? index(live, (s) => leaf(s.path).toLowerCase()) : null, [live, filter])
+  const needsHashes = filter === 'Identical files' || action === 'Storage usage'
   const hashes = useMemo(() => {
-    const map = index(live, (s) => s.digest)
+    const map = new Map<string, { keep: LocalSong; count: number }>()
+    if (!needsHashes) return map
     const score = (s: LocalSong) =>
       (s.takes ?? 0) * 1000 +
       Number(!!s.history) * 100 +
       Number(favourites.has(s.absolute)) * 10 +
       Number(!!s.lesson) +
       (tags[s.absolute]?.length ?? 0)
-    for (const list of map.values()) list.sort((a, b) => score(b) - score(a) || a.path.localeCompare(b.path))
+    // Only the preferred copy and the number of duplicates are displayed.
+    for (const song of live) {
+      const entry = map.get(song.digest)
+      if (!entry) {
+        map.set(song.digest, { keep: song, count: 1 })
+        continue
+      }
+      entry.count++
+      const delta = score(song) - score(entry.keep)
+      if (delta > 0 || (delta === 0 && song.path.localeCompare(entry.keep.path) < 0)) entry.keep = song
+    }
     return map
-  }, [live, favourites, tags])
+  }, [live, favourites, tags, needsHashes])
   const folders = useMemo(() => {
     const counts = new Map<string, { n: number; size: number }>()
     function add(dir: string, size?: number) {
@@ -155,49 +181,39 @@ function Manager({ close, refresh, initial, request }: Props & { close: () => vo
     () => index(live, (s) => s.path.slice(s.path.lastIndexOf('.') + 1).toUpperCase()),
     [live],
   )
-  const contents = active.filter((s) => !folder || s.path.startsWith(folder + '/'))
-  const visible = contents.filter((s) => {
-    const m = title(s)
-    if (
-      query &&
-      ![s.path, m.artist, m.title, m.category, m.notes, ...(tags[s.absolute] ?? [])]
-        .join(' ')
-        .toLowerCase()
-        .includes(query.toLowerCase())
-    )
-      return false
-    if (filter.startsWith('Type · ')) return s.path.toUpperCase().endsWith('.' + filter.slice(7))
-    switch (filter) {
-      case 'Identical files':
-        return hashes.get(s.digest)!.length > 1
-      case 'Same filename':
-        return names.get(leaf(s.path).toLowerCase())!.length > 1
-      case 'Other arrangements':
-        return groups.get(group(s))!.some((t) => s.digest !== t.digest)
-      case 'Older revisions':
-        return groups
-          .get(group(s))!
-          .some((t) => title(t).simple === m.simple && title(t).revision > m.revision)
-      case 'Missing partner':
-        return (
-          !!m.difficulty &&
-          !links[s.absolute] &&
-          !groups.get(group(s))!.some((t) => title(t).simple !== m.simple)
-        )
-      case 'Uncategorised':
-        return !m.category || /unknown|uncategor/i.test(m.category)
-      case 'Invalid MIDI':
-        return invalid?.has(s.path)
-      case 'Empty folders':
-        return false
-      default:
-        return true
-    }
-  })
-  if (filter === 'Identical files') visible.sort((a, b) => a.digest.localeCompare(b.digest))
-  if (filter === 'Same filename') visible.sort((a, b) => leaf(a.path).localeCompare(leaf(b.path)))
-  if (filter === 'Other arrangements') visible.sort((a, b) => group(a).localeCompare(group(b)))
-  const selected = active.filter((s) => selection.has(s.absolute))
+  const activeSize = useMemo(() => active.reduce((n, s) => n + s.size, 0), [active])
+  const contents = useMemo(() => folder ? active.filter(s => s.path.startsWith(folder + '/')) : active, [active, folder])
+  const visible = useMemo(() => {
+    const term = query.toLowerCase()
+    if (!term && (filter === 'All songs' || bin)) return contents
+    if (filter === 'Empty folders') return []
+    const matches = contents.filter(s => {
+      if (term) {
+        const m = title(s)
+        if (![s.path, m.artist, m.title, m.category, m.notes, ...(tags[s.absolute] ?? [])]
+          .join(' ').toLowerCase().includes(term)) return false
+      }
+      if (groups) return groups.has(s) && (filter !== 'Missing partner' || !links[s.absolute])
+      if (names) return names.get(leaf(s.path).toLowerCase())!.length > 1
+      if (filter.startsWith('Type · ')) return s.path.toUpperCase().endsWith('.' + filter.slice(7))
+      switch (filter) {
+        case 'Hidden files': return hidden.has(s.absolute)
+        case 'Identical files': return hashes.get(s.digest)!.count > 1
+        case 'Uncategorised': {
+          const category = title(s).category
+          return !category || /unknown|uncategor/i.test(category)
+        }
+        case 'Invalid MIDI': return invalid?.has(s.path)
+        default: return true
+      }
+    })
+    if (filter === 'Identical files') matches.sort((a, b) => a.digest.localeCompare(b.digest))
+    if (names) matches.sort((a, b) => leaf(a.path).localeCompare(leaf(b.path)))
+    if (filter === 'Other arrangements' && groups)
+      matches.sort((a, b) => groups.get(a)!.localeCompare(groups.get(b)!))
+    return matches
+  }, [contents, query, filter, bin, tags, groups, links, names, hidden, hashes, invalid])
+  const selected = useMemo(() => selection.size ? active.filter(s => selection.has(s.absolute)) : [], [active, selection])
   const first = selected[0]
   function clear() {
     setSelection(new Set())
@@ -206,14 +222,63 @@ function Manager({ close, refresh, initial, request }: Props & { close: () => vo
     setNotice('')
     anchor.current = ''
   }
-  const [loaded, setLoaded] = useState(false)
+  const [decision, setDecision] = useState<{ summary: Summary; resolve: (policy: Policy) => void }>()
+  const pendingImport = useRef<((policy: Policy) => void) | null>(null)
+  useEffect(() => () => pendingImport.current?.('cancel'), [])
+
+  async function importSongs(folder: boolean) {
+    const store = useStore.getState()
+    if (isAndroidApp) {
+      const { importAndroidLibrary } = await import('../platform/android/bridge')
+      const result = await importAndroidLibrary(folder, summary => new Promise(resolve => {
+        pendingImport.current = resolve
+        setDecision({ summary, resolve: policy => {
+          pendingImport.current = null
+          setDecision(undefined)
+          resolve(policy)
+        } })
+      }))
+      if (result.moves.length) store.remapLibraryPaths(result.moves)
+      result.paths.forEach(invalidateSyncedHistory)
+      if (result.imported || result.existing || result.failed || result.skipped)
+        setNotice(t`Imported: ${result.imported}. Already in Library: ${result.existing}. Failed: ${result.failed}. Skipped: ${result.skipped}.`)
+      if (!result.paths.length && !result.moves.length) return
+      await refresh()
+    } else if (folder) {
+      const result = await window.electronAPI.openFolder()
+      if (!result) return
+      const path = typeof result === 'string' ? result : result.root
+      if (typeof result !== 'string') {
+        if (result.moves.length) store.remapLibraryPaths(result.moves)
+        result.updated.forEach(invalidateSyncedHistory)
+      }
+      store.setLibraryFolderAndFiles(path, await window.electronAPI.scanMidiFolder(path))
+    } else {
+      const file = await window.electronAPI.openMidiFile()
+      if (!file?.filePath) return
+      await store.notifyLibrarySaved(file.filePath)
+    }
+    setInvalid(null)
+    await load()
+  }
+
+  async function exportLibrary() {
+    if (!isAndroidApp) {
+      await window.electronAPI.openFolderInExplorer(root)
+      return
+    }
+    if (!confirm('Export all active songs as a ZIP archive?')) return
+    const { archive } = await import('../practice/libraryArchive')
+    const saved = await archive(live, api)
+    setNotice(saved ? 'Saved ' + saved : 'Cancelled')
+  }
+
   async function load() {
     const all: LocalSong[] = await api('inventory')
     setRows(all.sort((a, b) => a.path.localeCompare(b.path)))
     setDirs((await manage('folders')).map(relative))
     setRemovedDirs((await manage('binFolders')).map(relative))
     setDays(await manage('retention'))
-    setLoaded(true)
   }
   async function run(fn: () => Promise<void>) {
     setBusy(true)
@@ -231,19 +296,8 @@ function Manager({ close, refresh, initial, request }: Props & { close: () => vo
     void run(load)
     return () => clearTimeout(press.current)
   }, [])
-  const launched = useRef(false)
-  useEffect(() => {
-    if (!request || launched.current || busy || !dialog.current?.open) return
-    if (!loaded) return
-    launched.current = true
-    if (selected.length !== selection.size || (folder && !folders.some(([d]) => d === folder))) {
-      setNotice('Library changed. Select the items again.')
-      return
-    }
-    begin(request.op)
-  }, [busy, request, loaded])
   function cancelAction() {
-    if (request || !action) close()
+    if (!action) close()
     else setAction('')
   }
   function folderMenu(e: React.MouseEvent, path: string) {
@@ -256,6 +310,28 @@ function Manager({ close, refresh, initial, request }: Props & { close: () => vo
     setPopup({ x: e.clientX, y: e.clientY, folders: true })
   }
   function begin(op: string) {
+    if (op === 'Export folder…') {
+      void run(async () => { await window.electronAPI.openFolderInExplorer(absolute(folder)) })
+      return
+    }
+    if (op === 'Export a copy…') {
+      void run(async () => { await window.electronAPI.showItemInFolder(first.absolute) })
+      return
+    }
+    if (op === 'File info' || op === 'Export to audio') {
+      const name = leaf(first.path)
+      close()
+      if (op === 'File info') fileInfo?.({path:first.absolute, name})
+      else exportAudio?.({path:first.absolute, name:name.replace(/\.[^.]+$/, '')})
+      return
+    }
+    if (op === 'Hide from library' || op === 'Unhide') {
+      const paths = new Set(selected.map(s => s.absolute))
+      const next = op === 'Unhide' ? hiddenPaths.filter(p => !paths.has(p)) : [...new Set([...hiddenPaths, ...paths])]
+      useStore.setState({hiddenLibraryFiles:next})
+      clear()
+      return
+    }
     setText(
       op === 'Rename'
         ? leaf(first.path)
@@ -302,7 +378,6 @@ function Manager({ close, refresh, initial, request }: Props & { close: () => vo
     setInvalid(bad)
     setNotice(bad.size + ' invalid or unreadable files')
   }
-  const below = folders.map(([d]) => d).filter((d) => d === folder || d.startsWith(folder + '/'))
   const isFolder = folderOps.includes(action) || action === 'Restore folder' || action === 'Purge folder'
   const targetRows =
     action === 'Backup' || action === 'Rebuild analysis'
@@ -547,7 +622,11 @@ function Manager({ close, refresh, initial, request }: Props & { close: () => vo
         drop: action === 'Delete folder' ? folder : undefined,
         binFolder: action === 'Empty bin' ? '' : bin && isFolder ? folder : undefined,
       })
-      if (['trash', 'unpin', 'purge'].includes(op)) for (const p of paths) state.queueRemove(p)
+      if (['trash', 'unpin', 'purge'].includes(op)) {
+        for (const p of paths) state.queueRemove(p)
+        if (isAndroidApp && paths.includes(clientPref('androidLastSong') ?? ''))
+          void setClientPref('androidLastSong', undefined).catch(console.error)
+      }
       if (op === 'purge') {
         state.setFavourites(paths, false)
         const next = { ...tags }
@@ -560,10 +639,11 @@ function Manager({ close, refresh, initial, request }: Props & { close: () => vo
       if (isFolder) setFolder('')
     } else {
       const name = text.trim()
-      if (['Rename', 'Rename folder', 'New folder'].includes(action) && (!name || /[\\/]/.test(name)))
+      if (['Rename', 'Rename folder', 'New folder', 'New folder from selection'].includes(action) && (!name || /[\\/]/.test(name)))
         throw Error('Enter a single name.')
+      const newGroup = action === 'New folder from selection'
       const dest =
-        action === 'New folder'
+        action === 'New folder' || newGroup
           ? join(folder, name)
           : action === 'Rename folder'
             ? join(parent(folder), name)
@@ -575,16 +655,16 @@ function Manager({ close, refresh, initial, request }: Props & { close: () => vo
       if (isFolder && action !== 'New folder' && (dest === folder || dest.startsWith(folder + '/')))
         throw Error('Choose a different parent folder.')
       if (
-        isFolder &&
+        (isFolder || newGroup) &&
         action !== 'Move contents up' &&
         folders.some(([d]) => d.toLowerCase() === dest.toLowerCase())
       )
         throw Error('Folder already exists.')
       const create =
-        action === 'New folder'
+        action === 'New folder' || newGroup
           ? [dest]
           : isFolder
-            ? below
+            ? folders.map(([d]) => d).filter(d => d === folder || d.startsWith(folder + '/'))
                 .map((d) => dest + d.slice(folder.length))
                 .map((d) => d.replace(/^\//, ''))
                 .filter(Boolean)
@@ -602,6 +682,10 @@ function Manager({ close, refresh, initial, request }: Props & { close: () => vo
               .join(' - ')
               .replace(/[\\/:*?"<>|]/g, '-') + ext
           let to = join(dest, isFolder ? s.path.slice(folder.length + 1) : leaf(s.path))
+          if (action === 'Undo move') {
+            if (!previousFolders.has(s.absolute)) throw Error('Move history unavailable.')
+            to = join(previousFolders.get(s.absolute) ?? '', leaf(s.path))
+          }
           if (action === 'Rename')
             to = join(parent(s.path), name.toLowerCase().endsWith(ext.toLowerCase()) ? name : name + ext)
           if (action === 'Generate filenames') to = join(parent(s.path), generated)
@@ -632,6 +716,20 @@ function Manager({ close, refresh, initial, request }: Props & { close: () => vo
         create,
         drop: isFolder && action !== 'New folder' ? folder : undefined,
       })
+      if (action !== 'Copy') {
+        const history = new Map(previousFolders)
+        for (const pair of pairs) {
+          history.delete(pair.path)
+          if (action === 'Move' || newGroup || action === 'Undo move')
+            history.set(absolute(pair.to), parent(pair.from))
+        }
+        state.setLastFolderOf(history)
+        if (isAndroidApp) {
+          const last = clientPref('androidLastSong')
+          const moved = pairs.find(pair => pair.path === last)
+          if (moved) void setClientPref('androidLastSong', absolute(moved.to)).catch(console.error)
+        }
+      }
       if (action !== 'Copy')
         state.remapLibraryPaths(pairs.map((p) => ({ oldPath: p.path, newPath: absolute(p.to) })))
       if (isFolder) setFolder(dest)
@@ -643,7 +741,6 @@ function Manager({ close, refresh, initial, request }: Props & { close: () => vo
     setInvalid(null)
     clear()
     setNotice(result)
-    if (request) close()
   }
   const actions = (ops: string[]) => ops.map((op) => <option key={op}>{op}</option>)
   const menu = (name: string, ops: string[], disabled = false) => (
@@ -655,17 +752,45 @@ function Manager({ close, refresh, initial, request }: Props & { close: () => vo
     </select>
   )
   const fileActions = bin ? ['Restore', 'Purge'] : songActions(selected.length)
-  const folderActions = bin ? (folder ? ['Restore folder', 'Purge folder'] : ['Empty bin']) : folder ? folderOps : ['New folder']
-  const folderOptions = folders.map(([d, c]) => (
+  if (!bin && selected.length) {
+    if (selected.every(s => previousFolders.has(s.absolute))) fileActions.push('Undo move')
+    if (selected.some(s => !hidden.has(s.absolute))) fileActions.push('Hide from library')
+    if (selected.some(s => hidden.has(s.absolute))) fileActions.push('Unhide')
+    if (selected.length === 1) {
+      if (fileInfo) fileActions.push('File info')
+      if (!isAndroidApp) fileActions.push('Export a copy…')
+      if (exportAudio) fileActions.push('Export to audio')
+    }
+  }
+  const folderActions = bin ? (folder ? ['Restore folder', 'Purge folder'] : ['Empty bin']) : folder ? [...folderOps, ...(!isAndroidApp ? ['Export folder…'] : [])] : ['New folder']
+  const folderOptions = useMemo(() => folders.map(([d, c]) => (
     <option key={d} value={d}>
       {d} ({c.n} · {bytes(c.size)})
     </option>
-  ))
+  )), [folders])
   return (
     <dialog
       className="library-manager"
       ref={dialog}
       aria-label="Manage library"
+      onDragOver={e => { e.preventDefault(); e.stopPropagation() }}
+      onDrop={e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const files = Array.from(e.dataTransfer.files)
+        if (busy || action || !root || isAndroidApp || !files.length) return
+        void run(async () => {
+          try {
+            for (const file of files) {
+              if (!/\.(midi?|kar|musicxml|xml|mxl|gp[345]?|gpx|cap)$/i.test(file.name)) throw Error(t`Unsupported file type`)
+              await window.electronAPI.copyMidiToLibrary(window.electronAPI.getPathForFile(file), root)
+            }
+          } finally {
+            await refresh()
+            await load()
+          }
+        })
+      }}
       onClick={e => e.stopPropagation()}
       onPointerDownCapture={e => {
         if (popup && !popupRef.current?.contains(e.target as Node)) setPopup(null)
@@ -687,6 +812,9 @@ function Manager({ close, refresh, initial, request }: Props & { close: () => vo
       {popup && !busy && !action && (popup.folders || selected.length > 0) && (
         <ContextMenu ref={popupRef} x={popup.x} y={popup.y} className="library-actions"
           ariaLabel={popup.folders ? 'Folder actions' : 'Song actions'}>
+          {!popup.folders && !bin && selected.length === 1 && (
+            <ChordChartExport path={selected[0].absolute} close={() => setPopup(null)} report={setNotice} />
+          )}
           {(popup.folders ? folderActions : fileActions).map(op => (
             <ContextMenuItem key={op} danger={/^(Delete|Purge|Reset|Remove download)/.test(op)} onClick={() => {
               setPopup(null)
@@ -699,8 +827,29 @@ function Manager({ close, refresh, initial, request }: Props & { close: () => vo
           ))}
         </ContextMenu>
       )}
+      {decision && <dialog ref={node => { if (node && !node.open) node.showModal() }}
+        style={{ background: '#14181e', color: 'white', border: '1px solid #475261', borderRadius: 12, maxWidth: '90vw', margin: 'auto' }}
+        onCancel={() => decision.resolve('cancel')}>
+        <strong>Import songs</strong>
+        <p>{summaryText(decision.summary)}</p>
+        {!!(decision.summary.changed + decision.summary.renamed) &&
+          <p>Updates keep practice history. Changed arrangements start with a fresh checkpoint.</p>}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <button onClick={() => decision.resolve('update')}>{decision.summary.changed + decision.summary.renamed ? 'Update existing' : 'Import'}</button>
+          {!!(decision.summary.changed + decision.summary.renamed) && <>
+            <button onClick={() => decision.resolve('both')}>Keep both</button>
+            <button onClick={() => decision.resolve('skip')}>Skip existing</button>
+          </>}
+          <button onClick={() => decision.resolve('cancel')}>Cancel</button>
+        </div>
+      </dialog>}
       <header>
         <strong>{action || 'Manage library'}</strong>
+        {!action && <div className="lm-controls lm-transfers">
+          <button disabled={busy} onClick={() => run(() => importSongs(false))}>{isAndroidApp ? t`Import files` : t`Import file`}</button>
+          <button disabled={busy} onClick={() => run(() => importSongs(true))}>{t`Import folder`}</button>
+          <button disabled={busy || !live.length || (!isAndroidApp && !root)} onClick={() => run(exportLibrary)}>{t`Export library…`}</button>
+        </div>}
         <button aria-label="Close" disabled={busy} onClick={cancelAction}>
           <X size={18} />
         </button>
@@ -719,7 +868,7 @@ function Manager({ close, refresh, initial, request }: Props & { close: () => vo
                 }}
               >
                 <option value="">
-                  All folders ({active.length} · {bytes(active.reduce((n, s) => n + s.size, 0))})
+                  All folders ({active.length} · {bytes(activeSize)})
                 </option>
                 {folderOptions}
               </select>
@@ -755,7 +904,7 @@ function Manager({ close, refresh, initial, request }: Props & { close: () => vo
                 'Maintenance',
                 bin
                   ? ['Storage usage', 'Retention', 'Empty bin']
-                  : ['Storage usage', 'Backup', 'Restore backup', 'Rebuild analysis', 'Retention'],
+                  : ['Manage tags', 'Storage usage', 'Backup', 'Restore backup', 'Rebuild analysis', 'Retention'],
               )}
             </div>
             <div className="lm-controls">
@@ -777,7 +926,7 @@ function Manager({ close, refresh, initial, request }: Props & { close: () => vo
                   onClick={() => {
                     const shown = new Set(visible.map((r) => r.absolute))
                     const extras = visible.filter((s) => {
-                      const keep = hashes.get(s.digest)![0]
+                      const keep = hashes.get(s.digest)!.keep
                       return (
                         keep !== s &&
                         shown.has(keep.absolute) &&
@@ -857,13 +1006,14 @@ function Manager({ close, refresh, initial, request }: Props & { close: () => vo
                       >
                         <input type="checkbox" readOnly tabIndex={-1} checked={selection.has(s.absolute)} />
                         <span>
-                          {leaf(s.path)}
+                          {leaf(s.path)}<LyricsMark path={s.absolute} />
                           <small>
                             {parent(s.path) || 'Library'} · {bytes(s.size)} · {s.takes ?? 0} takes · v
                             {m.revision}
                             {s.removed ? ' · Deleted ' + new Date(s.removed).toLocaleDateString() : ''}
                             {favourites.has(s.absolute) ? ' · ★' : ''}
-                            {filter === 'Identical files' && hashes.get(s.digest)?.[0] === s
+                            {hidden.has(s.absolute) ? ' · Hidden' : ''}
+                            {filter === 'Identical files' && hashes.get(s.digest)?.keep === s
                               ? ' · Suggested keeper'
                               : ''}
                           </small>
@@ -887,7 +1037,7 @@ function Manager({ close, refresh, initial, request }: Props & { close: () => vo
           </>
         ) : (
           <div className="lm-editor">
-            <strong>
+            {action === 'Manage tags' ? <TagsManager /> : <strong>
               {action === 'Storage usage'
                 ? 'Library'
                 : isFolder
@@ -895,7 +1045,7 @@ function Manager({ close, refresh, initial, request }: Props & { close: () => vo
                   : targetRows.length === 1
                     ? targetRows[0].path
                     : targetRows.length + ' songs'}
-            </strong>
+            </strong>}
             {['Move', 'Copy', 'Move folder'].includes(action) && (
               <label>
                 Destination
@@ -905,7 +1055,7 @@ function Manager({ close, refresh, initial, request }: Props & { close: () => vo
                 </select>
               </label>
             )}
-            {['New folder', 'Rename folder', 'Rename', 'Add tags', 'Remove tags'].includes(action) && (
+            {['New folder', 'New folder from selection', 'Rename folder', 'Rename', 'Add tags', 'Remove tags'].includes(action) && (
               <label>
                 {action.includes('tags') ? 'Tags separated by commas' : 'Name'}
                 <input value={text} onChange={(e) => setText(e.target.value)} />
@@ -917,7 +1067,7 @@ function Manager({ close, refresh, initial, request }: Props & { close: () => vo
                   Active library · {live.length} songs · {bytes(live.reduce((n, s) => n + s.size, 0))}
                 </p>
                 <p>
-                  Unique song data · {bytes([...hashes.values()].reduce((n, list) => n + list[0].size, 0))}
+                  Unique song data · {bytes([...hashes.values()].reduce((n, entry) => n + entry.keep.size, 0))}
                 </p>
                 <p>
                   Shared copies · {live.length - hashes.size} · Identical files share one copy of the MIDI
@@ -1027,8 +1177,8 @@ function Manager({ close, refresh, initial, request }: Props & { close: () => vo
               </>
             )}
             <div className="lm-controls">
-              <button onClick={cancelAction}>Cancel</button>
-              {action !== 'Song details' && action !== 'Storage usage' && (
+              <button onClick={cancelAction}>{action === 'Manage tags' ? 'Done' : 'Cancel'}</button>
+              {action !== 'Manage tags' && action !== 'Song details' && action !== 'Storage usage' && (
                 <button className="lm-apply" onClick={() => run(() => apply(action))}>
                   Review changes
                 </button>

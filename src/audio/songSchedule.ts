@@ -1,3 +1,4 @@
+import { guideVelocity } from './guideVelocity'
 import { tempoRatio } from '../piano/mode'
 import { useStore } from '../store'
 import type { ParsedNote, ParsedTrack } from '../types'
@@ -6,7 +7,8 @@ import { amberHex } from '../utils/hitEffectQueue'
 import { isShown } from '../utils/trackShown'
 import { liveHandColor } from './liveHandColor'
 import { NES } from '../utils/noteEditorState'
-import { clearAllKeys, playSongKey } from '../piano/noteLifecycle'
+import { playbackLights, clearAllKeys } from '../store/playbackKeys'
+import { playSongKey } from '../piano/noteLifecycle'
 import { inTimeOrder, scheduleNoteTimeline } from './noteTimeline'
 
 type Prepared = { notes: readonly ParsedNote[]; homogeneous: boolean; revision: number }
@@ -59,7 +61,7 @@ export function scheduleSong(tracks: ParsedTrack[], start: number, anchor: numbe
   if (attack) {
     const audible = parts.filter(t => t.audible)
     cancelAudio = scheduleNoteTimeline(audible.map(t => t.notes), start, ratio, anchor, immediate, (note, index) => {
-      attack(audible[index].channel, pitch(note), Math.round(note.velocity * 127), duration(note))
+      attack(audible[index].channel, pitch(note), guideVelocity(Math.round(note.velocity * 127), settings.get(audible[index].index)?.practiceGuide), duration(note))
     })
   }
 
@@ -69,11 +71,11 @@ export function scheduleSong(tracks: ParsedTrack[], start: number, anchor: numbe
     if (stopped) return
     const current = useStore.getState()
     const routing = new Map(current.tracks.map(t => [t.index, t]))
-    const visible: (Prepared & { keyboard: boolean; color: string })[] = []
+    const visible: (Prepared & { color: string })[] = []
     for (const part of parts) {
       const ts = routing.get(part.index)
-      if (!ts || !isShown(ts, solo) || (!ts.showOnKeyboard && current.hitEffectScope !== 'all')) continue
-      visible.push({ ...part, keyboard: ts.showOnKeyboard, color: ts.color ?? amberHex() })
+      if (!ts || !isShown(ts, solo) || !ts.showOnKeyboard) continue
+      visible.push({ ...part, color: ts.color ?? amberHex() })
     }
     // A visual-only change must not replay attacks or restart the synth.
     const cut = cancelLights ? start + Math.max(0, (performance.now() - anchor) / 1000 - latency()) * ratio : start
@@ -84,8 +86,8 @@ export function scheduleSong(tracks: ParsedTrack[], start: number, anchor: numbe
       const color = liveHandColor(note, track.color, track.homogeneous)
       const key = pitch(note)
       const velocity = note.velocity * 127
-      playSongKey(key, color, duration(note), velocity, track.keyboard)
-    })
+      playSongKey(key, color, duration(note), velocity)
+    }, playbackLights.publish)
   }
   refreshLights()
   return {

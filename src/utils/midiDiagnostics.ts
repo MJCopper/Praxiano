@@ -151,7 +151,7 @@ function nativeOutputReport() {
   const s = useNativeAudio.getState().status
   if (!s) return null
   const { channelPeaks: _p, masterPeak: _m, position: _pos, playing: _pl, ...rest } = s
-  return { ...rest, lowLatencyOn: useMidiSettings.getState().nativeExclusive }
+  return { ...rest, lowLatencyOn: s.mode === 'exclusive' || s.mode === 'asio' }
 }
 
 export function exportPerformanceLog() {

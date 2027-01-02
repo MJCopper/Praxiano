@@ -38,7 +38,6 @@ function useSessionTab(): Tab | null {
   if (playing) return null
   return progress ? 'progress' : card ? 'overview' : null
 }
-export const useSessionOpen = (): boolean => useSessionTab() !== null
 
 /** The window closed, whichever page was showing */
 export function closeSession(): void {

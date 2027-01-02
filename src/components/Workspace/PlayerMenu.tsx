@@ -2,7 +2,7 @@ import KeyboardControls from '../Keyboard/KeyboardControls'
 import { isTapCapturing, registerTap, cancelTap } from '../../utils/tapTempoSession'
 import { subscribeConfirm } from '../../utils/confirmController'
 import { useSongEditor } from '../TrackPanel/TrackPanel'
-import { setFullscreen, useFullscreen } from './fullscreen'
+import { setFullscreen } from './fullscreen'
 import { showQuickPractice } from './CoachSlot'
 import { isAndroidApp } from '../../platform/android/runtime'
 import { toggleSession } from '../Practice/SessionPanel'
@@ -14,20 +14,20 @@ import { waitSelected } from '../../piano/mode'
 import './universalMenu.css'
 import PlaybackControls, { MasterVolume } from '../Transport/PlaybackControls'
 import { editLessonFromPractice, fixHandsFromPractice, setTrialCard } from '../../practice/practiceMode'
-import { PlayerActions } from './PlayerActions'
+import { InstrumentButton, PlayerActions } from './PlayerActions'
 import { SyncIndicator } from '../../sync/SyncPanel'
 import { destinations, useDestination } from './destinations'
 import { ViewPicker, usePlayerView } from './ViewPicker'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Library, Menu, Settings, X, ListMusic, Pencil, GraduationCap, UserRound, ChevronRight, Piano, AudioLines, PanelsTopLeft, Play, FileMusic } from 'lucide-react'
+import { Menu, Settings, X, ListMusic, Pencil, GraduationCap, UserRound, ChevronRight, Piano, AudioLines, PanelsTopLeft, Play, FileMusic } from 'lucide-react'
 import { useStore } from '../../store'
 import { usePractice } from '../../practice/practiceMode'
 import { PianoEngine } from '../../piano/PianoEngine'
 import { useTraining } from '../../practice/training'
 import { t } from '../../utils/i18n'
 import { Action, IconAction } from './Controls'
-import { visit } from './navigation'
+import { navigate } from './navigation'
 import { usePlayerMenuSlot, usePlayerNavBottom } from './playerNavBottom'
 
 type MenuProps = { closePanel?: () => void; openMixer?: () => void; browsing?: boolean }
@@ -48,21 +48,20 @@ export function PlayerMenu(props: MenuProps) {
 
 function MenuTrigger({ closePanel, openMixer, browsing = false }: MenuProps) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const active = usePracticing()
   const [visible, show] = useState(false)
   const full = usePlayerNavBottom(bottom => bottom > 0)
   const label = t`Menu`
   const slot = usePlayerMenuSlot()
   const trigger = (
     <IconAction label={label} hint={visible ? t`Close menu` : t`Open menu`} aria-label={label} aria-haspopup="dialog" aria-expanded={visible}
-      data-player-menu data-tour="player-menu" onClick={e => {
+      data-player-menu onClick={e => {
         closePanel?.()
         const el = dialog.current!
         el.style.setProperty('--menu-top', e.currentTarget.getBoundingClientRect().bottom + 4 + 'px')
         show(true)
         el.showModal()
       }}>
-      <Menu size={19} data-tour={full || browsing ? undefined : active ? 'practice-exit' : 'practice-button'} />
+      <Menu size={19} />
     </IconAction>
   )
   return <>
@@ -89,7 +88,6 @@ function MenuTrigger({ closePanel, openMixer, browsing = false }: MenuProps) {
 function MenuContent({ dialog, browsing, full, openMixer }: MenuProps & {
   dialog: HTMLDialogElement; browsing: boolean; full: boolean
 }) {
-  const fullscreen = useFullscreen(s => s.active)
   const current = useDestination()
   const links = destinations()
   const file = useStore(s => s.midi?.fileName)
@@ -132,7 +130,7 @@ function MenuContent({ dialog, browsing, full, openMixer }: MenuProps & {
       viewport.removeEventListener('scroll', resize)
     }
   }, [dialog])
-  useEffect(() => {
+  useLayoutEffect(() => {
     function cancel(e: Event) {
       const playlist = dialog.querySelector<HTMLButtonElement>('[data-close-playlist]')
       const popup = dialog.querySelector<HTMLButtonElement>('[aria-haspopup="menu"][aria-expanded="true"]')
@@ -164,21 +162,17 @@ function MenuContent({ dialog, browsing, full, openMixer }: MenuProps & {
         {links.map(([id, text, Icon]) =>
           <Action key={id} aria-current={id === current ? 'page' : undefined} onClick={() => {
             close()
-            visit(id)
+            navigate(id)
           }}><Icon size={18} />{text}</Action>)}
         {settings}
       </div>}
       <section key={page ?? 'root'} className="ws-menu-content" aria-label={title}>
         {!page && <>
           {full && settings}
-          {fullscreen && !browsing && !openMixer && <Action onClick={() => {
-            close()
-            useStore.getState().setSettingsPanelOpen(true)
-          }}><Library size={18} />{t`Library panel`}</Action>}
           <RootActions enter={enter} screen={current} close={close} />
           <SyncIndicator />
         </>}
-        {page === 'playback' && <PlaybackControls menu close={close} />}
+        {page === 'playback' && <PlaybackControls close={close} />}
         {page === 'view' && <ViewPicker close={close} />}
         {page === 'song' && <MenuTools close={close} openMixer={openMixer} />}
         {page === 'audio' && <>
@@ -234,7 +228,6 @@ function RootActions({ enter, screen, close }: { enter: EnterPage; screen: Retur
   const song = useStore(s => player && !!s.midi)
   const free = screen === 'play' && !song
   const keyboardFirst = free || screen === 'exercises'
-  const queue = useStore(s => free && (s.queueEnabled || s.queue.paths.length > 0))
   const size = useStore(s => s.keyboardSize)
   const engine = useStore(s => s.audioEngine)
   const vst = useMidiSettings(s => s.vstMode)
@@ -248,9 +241,10 @@ function RootActions({ enter, screen, close }: { enter: EnterPage; screen: Retur
     {!free && metronome}
     {keyboardFirst && keyboard}
     <MenuRow id="audio" value={output} enter={enter} />
+    <InstrumentButton close={close} root />
     {!keyboardFirst && keyboard}
     {free && metronome}
-    {queue && <QueueButton beforeOpenSong={close} />}
+    {free && <QueueButton beforeOpenSong={close} />}
   </>
 }
 
@@ -266,8 +260,6 @@ function MenuTools({ close, openMixer }: { close: () => void; openMixer?: () => 
   const ready = usePractice(s => s.songReady)
   const trial = usePractice(s => s.trial)
   const song = useStore(s => !!s.midi)
-  const queue = useStore(s => s.queueEnabled || s.queue.paths.length > 0)
-  const notes = useStore(s => s.noteEditorEnabled)
   const editing = useStore(s => s.noteEditorActive)
   const edit = useSongEditor()
   function launch(action: () => void) {
@@ -275,10 +267,11 @@ function MenuTools({ close, openMixer }: { close: () => void; openMixer?: () => 
     action()
   }
   return <div className="ws-menu-grid" role="group" aria-label={t`Song tools`}>
-    {song && !openMixer && <Action onClick={() => launch(() => {
-      useStore.getState().setTrackPanelOpen(true)
+    {song && <Action onClick={() => launch(() => {
+      if (openMixer) openMixer()
+      else useStore.getState().setTrackPanelOpen(true)
     })}><ListMusic size={17} />{t`Tracks`}</Action>}
-    {(queue || practice) && <QueueButton beforeOpenSong={close} />}
+    <QueueButton beforeOpenSong={close} />
     {practice && trial && <Action onClick={() => launch(() => setTrialCard(true))}>{t`Not a lesson`}</Action>}
     {!practice && <Action onClick={toggleGuided}><GraduationCap size={17} />{t`Guided practice`}</Action>}
     {message && <p role="alert">{message}</p>}
@@ -289,8 +282,8 @@ function MenuTools({ close, openMixer }: { close: () => void; openMixer?: () => 
       })}><Pencil size={17} />{t`Edit lesson`}</Action> :
       <>
         <Action onClick={() => launch(() => edit('playback'))}><Pencil size={17} />{t`Playback editor`}</Action>
-        {notes && <Action onClick={() => launch(() => edit('notes', () => setFullscreen(false)))}>
-          <Pencil size={17} />{t`MIDI note editor`}</Action>}
+        <Action onClick={() => launch(() => edit('notes', () => setFullscreen(false)))}>
+          <Pencil size={17} />{t`MIDI note editor`}</Action>
       </>
     )}
   </div>

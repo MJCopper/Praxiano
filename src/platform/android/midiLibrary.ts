@@ -1,7 +1,7 @@
 import { checkReplacement, asCandidate, importInventory, lessonWrite, retireRevision, type Match, type Lesson } from '../../practice/songImport'
 import { base64ToBytes } from '../../utils/base64'
 import { statement, insertIndexedSong, moveIndexedSong, type SqlStatement, type SqlRow } from '../../practice/historySql'
-import { fileInfo, insertBlob, listMidi, midiStats, moveFile, pruneBlob, putFile, supportedSong } from '../../practice/midiLibrarySql'
+import { fileInfo, insertBlob, lyricsMetadata, libraryEntry, listMidi, midiStats, moveFile, pruneBlob, putFile, supportedSong } from '../../practice/midiLibrarySql'
 import { songKey } from '../../utils/songIdentity'
 import { basename, extname } from './path'
 
@@ -65,6 +65,7 @@ export function mobileMidiLibrary(query: Query, batch: Batch) {
     await batch([
       ...commands,
       { ...statement(insertBlob, digest, data), blobIndex: 1 },
+      ...(/\.(mid|midi|kar)$/i.test(path) ? [lyricsMetadata(digest, bytes).command] : []),
       putFile(path, path, digest, bytes.length, mtime, songKey(bytes.buffer)),
       insertIndexedSong(path, path),
       ...(previous && previous.digest !== digest ? [pruneBlob(previous.digest)] : []),
@@ -74,13 +75,19 @@ export function mobileMidiLibrary(query: Query, batch: Batch) {
   }
   return {
     info, read, save,
+    async checkLyrics(path: string) {
+      const row = await info(path)
+      if (!row) return
+      const data = await read(path)
+      if (!data || (await info(path))?.digest !== row.digest) return
+      const { lyrics, command } = lyricsMetadata(String(row.digest), base64ToBytes(data))
+      await batch([command])
+      return { path, size: Number(row.size), mtime: Number(row.mtime), lyrics }
+    },
     inventory: async () => (await query(importInventory)).map(asCandidate),
     stats: (paths: string[]) => midiStats(paths, path => path, query),
     async files() {
-      return (await query(listMidi())).map(row => {
-        const path = String(row.path)
-        return { path, name: basename(path) }
-      })
+      return (await query(listMidi())).map(row => libraryEntry(row, basename))
     },
     async move(from: string, to: string) {
       if (!await info(from)) throw Error('Song not found')

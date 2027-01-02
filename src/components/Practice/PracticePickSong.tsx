@@ -1,3 +1,4 @@
+import { openLibrary } from '../Workspace/navigation'
 import { useEffect } from 'react'
 import { LessonNotice } from './LessonNotice'
 import { useStore } from '../../store'
@@ -28,7 +29,7 @@ export default function PracticePickSong({ mobile = false }: { mobile?: boolean 
   const notReady = usePractice((s) => s.notReady)
   const open = useStore((s) => s.midi?.fileName ?? null)
   // a song that isn't a lesson can still be tried as it is (its piano or keyboard part)
-  const canTry = !!open && notReady !== null && notReady !== 'off' && notReady !== 'editing' && !!trialHands()
+  const canTry = !!open && notReady !== null && notReady !== 'editing' && !!trialHands()
 
   // × or Esc: out of practice mode, back to the song in plain playback. The card
   // shows only when nothing here can be played, so staying would leave an empty
@@ -36,11 +37,10 @@ export default function PracticePickSong({ mobile = false }: { mobile?: boolean 
   useEffect(() => {
     if (songReady || (mobile && libraryOpen)) return
     const onKey = (e: KeyboardEvent) => {
-      // not while a tour, a menu or a dialog takes the Esc
+      // not while a menu or a dialog takes the Esc
       if (
         e.key !== 'Escape' ||
         e.defaultPrevented ||
-        useStore.getState().tourActive ||
         document.querySelector('[aria-modal="true"]')
       )
         return
@@ -163,15 +163,11 @@ function PickerPlaylist() {
   const view = useQueueView()
   const search = usePlaylistSearch(view)
   const { results, shown, term } = search
-  const openLibrary = () => {
-    const s = useStore.getState()
-    s.setSettingsPanelOpen(true)
-  }
   return (
     <section className="picker-playlist" aria-label={t`Playlist`}>
       <div className="picker-playlist-heading">
         {paths.length ? <PlaylistSearch search={search} /> : <strong>{t`Playlist`}</strong>}
-        <button onClick={openLibrary}>
+        <button onClick={() => openLibrary()}>
           <Library size={16} />
           {t`Library`}
         </button>

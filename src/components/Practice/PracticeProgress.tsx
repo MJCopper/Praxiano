@@ -18,7 +18,6 @@ import {
   kindName,
   progressWords,
   measureOf,
-  dayOf,
   needAttention,
   whenText,
   timeText,
@@ -198,6 +197,7 @@ export function ProgressChart<T extends ChartDay>({
   )
 }
 
+const NO_TAKES: TakeRecord[] = []
 const NO_SESSIONS: SessionRecord[] = []
 
 function useSongSessions(): SessionRecord[] {
@@ -296,47 +296,44 @@ const speedText = (min: number, max: number) => (min === max ? `${min} %` : `${m
 export function ProgressTab() {
   const sample = useProgress((s) => s.sample)
   const sessions = useSongSessions()
-  const sorted = useMemo(
-    () => [...(sample ?? sessions.flatMap((session) => session.takes))].sort((a, b) => b.at - a.at),
-    [sample, sessions],
-  )
+  const { byHand, latestHand } = useMemo(() => {
+    const sorted = sample ? sample.slice() : sessions.flatMap(session => session.takes)
+    sorted.sort((a, b) => b.at - a.at)
+    const byHand = new Map<ProgressHand, TakeRecord[]>()
+    for (const take of sorted) {
+      const key = progressHand(take)
+      const list = byHand.get(key)
+      if (list) list.push(take)
+      else byHand.set(key, [take])
+    }
+    return { byHand, latestHand: sorted.length ? progressHand(sorted[0]) : undefined }
+  }, [sample, sessions])
   const initialHand = practisedHand()
   const [pickedHand, setHand] = useState<ProgressHand | null>(null)
   const [pickedWait, setWait] = useState<boolean | null>(null)
   const [pickedPassage, setPassage] = useState<string | null>(null)
   const [pickedDay, setDay] = useState<string | null>(null)
-  const hands: ProgressHand[] = sorted.some((take) => progressHand(take) === 'unknown')
-    ? ['L', 'R', 'B', 'unknown']
-    : ['L', 'R', 'B']
-  const hand =
-    pickedHand ??
-    (sorted.some((take) => progressHand(take) === initialHand)
-      ? initialHand
-      : sorted[0]
-        ? progressHand(sorted[0])
-        : initialHand)
-  const handTakes = useMemo(() => sorted.filter((take) => progressHand(take) === hand), [sorted, hand])
+  const hands: ProgressHand[] = byHand.has('unknown') ? ['L', 'R', 'B', 'unknown'] : ['L', 'R', 'B']
+  const hand = pickedHand ?? (byHand.has(initialHand) ? initialHand : latestHand ?? initialHand)
+  const handTakes = byHand.get(hand) ?? NO_TAKES
   const wait = pickedWait ?? (handTakes[0] ? waitedForNotes(handTakes[0]) : usePractice.getState().waitOn)
   const [source, setSource] = useState<'keys' | 'mic' | null>(null)
-  const hasMic = wait && handTakes.some((k) => k.input === 'mic')
-  const mic = hasMic && (source ? source === 'mic' : handTakes.find(waitedForNotes)?.input === 'mic')
-  const modeTakes = useMemo(
-    () => handTakes.filter((take) => waitedForNotes(take) === wait && (take.input === 'mic') === mic),
-    [handTakes, wait, mic],
-  )
-  const passages = useMemo(() => {
-    const entries = new Map<string, ProgressPassage>()
-    for (const take of modeTakes) {
-      const passage = progressPassage(take)
-      if (!entries.has(passage.key)) entries.set(passage.key, passage)
+  const hasMic = useMemo(() => wait && handTakes.some(k => k.input === 'mic'), [wait, handTakes])
+  const mic = useMemo(() => hasMic && (source ? source === 'mic' : handTakes.find(waitedForNotes)?.input === 'mic'),
+    [hasMic, source, handTakes])
+  const { passages, byPassage } = useMemo(() => {
+    const byPassage = new Map<string, ProgressPassage & { takes: TakeRecord[] }>()
+    for (const take of handTakes) {
+      if (waitedForNotes(take) !== wait || (take.input === 'mic') !== mic) continue
+      const info = progressPassage(take)
+      const existing = byPassage.get(info.key)
+      if (existing) existing.takes.push(take)
+      else byPassage.set(info.key, { ...info, takes: [take] })
     }
-    return [...entries.values()]
-  }, [modeTakes])
-  const passage = passages.find((entry) => entry.key === pickedPassage) ?? passages[0]
-  const takes = useMemo(
-    () => modeTakes.filter((take) => progressPassage(take).key === passage?.key),
-    [modeTakes, passage],
-  )
+    return { passages: [...byPassage.values()], byPassage }
+  }, [handTakes, wait, mic])
+  const passage = byPassage.get(pickedPassage ?? '') ?? passages[0]
+  const takes = passage?.takes ?? NO_TAKES
   const totals = useMemo(() => progressTotals(takes), [takes])
   const days = useMemo(() => dailyProgress(takes), [takes])
   const revisit = useMemo(() => needAttention(takes), [takes])
@@ -552,19 +549,23 @@ export function ProgressTab() {
 
 /** File info: a short version for a song, from its kept numbers */
 export function PracticeProgressSummary({ path }: { path: string }) {
-  const [takes, setTakes] = useState<TakeRecord[] | null>(null)
+  const [history, setHistory] = useState<{ path: string; takes: TakeRecord[] } | null>(null)
   useEffect(() => {
     let live = true
     loadHistory(path).then((h) => {
-      if (live) setTakes(allTakes(h))
+      if (live) setHistory({ path, takes: allTakes(h) })
     })
     return () => {
       live = false
     }
   }, [path])
-  if (!takes?.length) return null
-  const g = kindsOf(takes)[0]
-  const days = daysOf(g.takes)
+  const summary = useMemo(() => {
+    if (history?.path !== path || !history.takes.length) return null
+    const g = kindsOf(history.takes)[0]
+    return { kind: g.kind, days: daysOf(g.takes) }
+  }, [history, path])
+  if (!summary) return null
+  const { kind, days } = summary
   const words = progressWords(days)
   return (
     <div style={{ marginTop: 12, borderTop: '1px solid var(--border-row)', paddingTop: 10 }}>
@@ -578,7 +579,7 @@ export function PracticeProgressSummary({ path }: { path: string }) {
           marginBottom: 6,
         }}
       >
-        {t`Practice`} · {kindName(g.kind)}
+        {t`Practice`} · {kindName(kind)}
       </div>
       <div
         style={{
@@ -588,7 +589,7 @@ export function PracticeProgressSummary({ path }: { path: string }) {
           alignItems: 'center',
         }}
       >
-        <ProgressChart days={days} measure={measureOf(g.kind)} compact />
+        <ProgressChart days={days} measure={measureOf(kind)} compact />
         <div style={{ fontSize: 11, lineHeight: 1.4, color: 'var(--text-default)' }}>
           {words.slice(0, 2).join(' ')}
         </div>

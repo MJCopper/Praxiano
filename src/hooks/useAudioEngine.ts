@@ -1,5 +1,6 @@
 import { tempoRatio } from '../piano/mode'
-import { previewKey, clearAllKeys } from '../piano/noteLifecycle'
+import { previewKey } from '../piano/noteLifecycle'
+import { clearAllKeys } from '../store/playbackKeys'
 import {useInstrument} from '../audio/liveInstrument'
 import { activeMidiData, scheduleSong } from '../audio/songSchedule'
 import { filterPlaybackTracks, playbackTrackChange } from '../audio/playbackTrackFilter'
@@ -109,7 +110,7 @@ function initJZZ(): Promise<void> {
         const vst = window.electronAPI.vst
         useMidiSettings.setState({ vstLoading: true })
         try {
-          const name = await vst?.open(wanted)
+          const name = await vst?.open(wanted, prefs.windowsDriver)
           if (name && vst && externalSelected() && useMidiSettings.getState().externalOutput === wanted) {
             const send = (bytes: number[]) => vst.command(bytes)
             _port = { send, close: () => vst.command('close') }
@@ -362,7 +363,7 @@ async function openSelectedOutput(): Promise<void> {
   if (_port && _port !== _tinyPort) { try { _port.close() } catch {} }
   _externalNotes = null
   _openOutput = ''
-  useMidiSettings.setState({ externalConnected: false, vstLatency:0, vstName: '' })
+  useMidiSettings.setState({ externalConnected: false, vstLatency:0, vstDevice: '', vstName: '' })
   _port = null; _jzzReady = false; _jzzInitP = null; _prepared = null
   if (usesJzz(useStore.getState().audioEngine)) await initJZZ()
 }
@@ -596,7 +597,7 @@ export function useAudioEngine() {
             (state.detectedKey?.transpose ?? 0) !== (previous.detectedKey?.transpose ?? 0)) {
           schedulingRef.current = true
           try { buildPlayer(state.currentTime) } finally { schedulingRef.current = false }
-        } else if (change === 'lights' || state.hitEffectScope !== previous.hitEffectScope) {
+        } else if (change === 'lights') {
           refreshPlaybackLights()
         }
       }
@@ -620,6 +621,9 @@ export function useAudioEngine() {
         void reopenGmOutput().catch(console.error)
       }
     })
+    const offDevice = window.electronAPI.vst?.onDevice?.((id, vstDevice) => {
+      if (externalSelected() && useMidiSettings.getState().externalOutput === id) useMidiSettings.setState({ vstDevice })
+    })
     const offLatency=window.electronAPI.vst?.onLatency((id,us)=>{
       if (!externalSelected() || useMidiSettings.getState().externalOutput!==id || !Number.isFinite(us)) return
       if (us<0) {
@@ -634,7 +638,7 @@ export function useAudioEngine() {
       _externalNotes = null
       _port = null
       _openOutput = ''
-      useMidiSettings.setState({ externalConnected: false, vstLatency:0, vstLoading: false })
+      useMidiSettings.setState({ externalConnected: false, vstLatency:0, vstDevice: '', vstLoading: false })
       if (useStore.getState().playbackState === 'playing') useStore.getState().setPlaybackState('paused')
     })
     const cleanup = () => {
@@ -642,7 +646,7 @@ export function useAudioEngine() {
       if (externalSelected() && useMidiSettings.getState().externalOutput.startsWith('vst3:')) window.electronAPI.vst?.command('close')
     }
     window.addEventListener('pagehide', cleanup)
-    return () => { unsubscribe(); offLatency?.(); offExit?.(); window.removeEventListener('pagehide', cleanup); cleanup() }
+    return () => { unsubscribe(); offDevice?.(); offLatency?.(); offExit?.(); window.removeEventListener('pagehide', cleanup); cleanup() }
   }, [])
 
   // ── Live volume changes — send CC 7 immediately while port is open ──────────

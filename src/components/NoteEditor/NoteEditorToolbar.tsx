@@ -37,7 +37,6 @@ const selectSignature = selectTracks(tracks => tracks.map(t => `${t.index}:${t.g
 export default function NoteEditorToolbar() {
   const noteEditorActive        = useStore(s => s.noteEditorActive)
   const setNoteEditorActive     = useStore(s => s.setNoteEditorActive)
-  const noteEditorEnabled       = useStore(s => s.noteEditorEnabled)
   const noteEditorToolbarX      = useStore(s => s.noteEditorToolbarX)
   const noteEditorToolbarY      = useStore(s => s.noteEditorToolbarY)
   const setNoteEditorToolbarPos = useStore(s => s.setNoteEditorToolbarPos)
@@ -129,14 +128,6 @@ export default function NoteEditorToolbar() {
     NES.onHintChange = handler
     return () => { if (NES.onHintChange === handler) NES.onHintChange = null }
   }, [])
-
-  // ── Force-exit edit mode when noteEditorEnabled is toggled off ────────────
-  useEffect(() => {
-    if (!noteEditorEnabled && noteEditorActive) {
-      setNoteEditorActive(false)
-      NES.reset()
-    }
-  }, [noteEditorEnabled, noteEditorActive, setNoteEditorActive])
 
   // ── Save handler — shown as a button in the toolbar, also registered on NES ──
   // Returns true on successful save, false if cancelled or failed. The save

@@ -1,11 +1,9 @@
-// ── How wide the Library drawer may be. Today's width is the narrowest, and dragging
-// the panel's edge adds up to a quarter more. The extra only comes out of room the
-// window has beyond its smallest size (900 wide, in the app's own zoomed units),
-// so the piano roll never gets less space than it had before this existed. The Tracks
-// panel keeps its fixed width. ───────────────────────────────────
+// Large desktops can expand the drawer while preserving space for the piano.
+export const PHONE_LIBRARY = '(max-width: 700px), (max-height: 520px) and (max-width: 1050px)'
+export const phoneLibrary = () => window.matchMedia(PHONE_LIBRARY).matches
 
 export const LIBRARY_MIN_WIDTH = 260
-export const LIBRARY_MAX_WIDTH = 325   // +25 %
+export const LIBRARY_MAX_WIDTH = 600
 const SMALLEST_WINDOW = 900            // BrowserWindow minWidth in main.ts
 
 /** A remembered or dragged width, kept inside the range. */

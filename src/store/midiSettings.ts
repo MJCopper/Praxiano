@@ -1,3 +1,4 @@
+import { windowsDriver, type WindowsDriver } from '../audio/windowsDriver'
 import { create } from 'zustand'
 import type { KeyRange } from '../utils/keyboardRange'
 import type { KeyLightSetup } from '../utils/keyLights'
@@ -6,11 +7,11 @@ import type { KeyLightSetup } from '../utils/keyLights'
 // Kept apart from the main store: everything here is about the player's own
 // keyboard, and the live part (activity lights, detected pedals) changes on
 // every key press — a separate store keeps those updates from waking every
-// main-store subscriber. Settings persist under one `midiSettings` key in
-// praxiano-prefs.json.
+// main-store subscriber. Settings persist under one `midiSettings` key in SQLite.
 
 export type LiveResponse = 'low' | 'balanced' | 'stable'
-export type VelocityCurve = 'soft' | 'normal' | 'hard' | 'fixed'
+const velocityCurves = ['softer', 'soft', 'normal', 'hard', 'fixed'] as const
+export type VelocityCurve = typeof velocityCurves[number]
 export type ControlKind =
   | 'sustain' | 'sostenuto' | 'soft' | 'pitchBend' | 'modWheel'
   | 'channelPressure' | 'polyPressure' | 'expression' | 'volume'
@@ -20,6 +21,7 @@ export const CONTROL_KINDS: ControlKind[] = [
 ]
 
 export interface MidiPrefs {
+  windowsDriver: WindowsDriver
   listenMode: 'all' | 'selected'
   selectedDevices: string[]       // device keys (cleaned model names) to listen to in 'selected' mode
   autoReconnect: boolean          // a re-plugged keyboard is listened to again without a click
@@ -55,6 +57,7 @@ export const MIDI_DEFAULTS: MidiPrefs = {
   autoReconnect: true,
   autoLowLatency: true,
   nativeExclusive: false,
+  windowsDriver: 'standard',
   liveResponse: 'low',
   latencyOffsetMs: 0,
   velocityCurve: 'normal',
@@ -102,6 +105,7 @@ export interface MidiOutputInfo { port: string; name: string }
 interface MidiLive {
   prefsLoaded: boolean
   accessError: string | null
+  vstDevice: string
   vstLatency:number
   vstName: string
   vstLoading: boolean
@@ -129,6 +133,7 @@ export const useMidiSettings = create<MidiState>((set) => ({
   ...MIDI_DEFAULTS,
   prefsLoaded: false,
   accessError: null,
+  vstDevice: '',
   vstLatency:0,
   vstName: '',
   vstLoading: false,
@@ -186,6 +191,9 @@ export const midiPrefsReady: Promise<void> = (async () => {
         const d = MIDI_DEFAULTS[k], v = saved[k]
         if (v === undefined || typeof v !== typeof d || Array.isArray(d) !== Array.isArray(v)) continue
         if (v === null) continue
+        if (k === 'velocityCurve' && !velocityCurves.includes(v)) continue
+        if ((k === 'fixedVelocity' || k === 'minVelocity' || k === 'maxVelocity') &&
+            (!Number.isInteger(v) || v < 1 || v > 127)) continue
         ;(merged as any)[k] = k === 'controls' ? Object.fromEntries(CONTROL_KINDS.map(kind => [
           kind, typeof v[kind] === 'boolean' ? v[kind] : MIDI_DEFAULTS.controls[kind],
         ]))
@@ -205,6 +213,7 @@ export const midiPrefsReady: Promise<void> = (async () => {
       if (merged.lastMidi?.startsWith('vst3:')) merged.lastMidi = ''
       // Automatic mode follows connected keyboards, not yesterday's device state.
       if (merged.autoLowLatency !== false) delete merged.nativeExclusive
+      merged.windowsDriver = windowsDriver(merged.windowsDriver)
       useMidiSettings.setState(merged)
     }
   } catch {}
@@ -212,23 +221,34 @@ export const midiPrefsReady: Promise<void> = (async () => {
 })()
 
 // ── Save on change — only the settings, never the live state ───────────────
-let _lastSaved = ''
-let _saveTimer: ReturnType<typeof setTimeout> | null = null
+let _saveTimer: ReturnType<typeof setTimeout> | undefined
+function flushMidiPrefs() {
+  _saveTimer = undefined
+  const midiSettings = pickPrefs(useMidiSettings.getState())
+  window.electronAPI?.setPrefs?.({ midiSettings })?.catch(() => {})
+}
+
 const _unsub = useMidiSettings.subscribe((s, previous) => {
-  if (!s.prefsLoaded) return
-  if (previous.prefsLoaded && !PREF_KEYS.some(key => !Object.is(s[key], previous[key]))) return
-  const json = JSON.stringify(pickPrefs(s))
-  if (json === _lastSaved) return
-  if (!_lastSaved) { _lastSaved = json; return } // first pass after load: nothing changed yet
-  _lastSaved = json
-  if (_saveTimer) clearTimeout(_saveTimer)
-  _saveTimer = setTimeout(() => { window.electronAPI?.setPrefs?.({ midiSettings: JSON.parse(json) }).catch(() => {}) }, 300)
+  if (!s.prefsLoaded || !previous.prefsLoaded) return
+  // Live activity changes on every note. Build the saved object only once,
+  // after a preference edit settles, and let the bridge serialize it.
+  for (const key of PREF_KEYS) {
+    if (Object.is(s[key], previous[key])) continue
+    clearTimeout(_saveTimer)
+    _saveTimer = setTimeout(flushMidiPrefs, 300)
+    break
+  }
 })
 
 // MIDI 1.0 velocities are integer bytes. Calculate the curves once.
+function velocityTable(exponent: number) {
+  const shape = (v: number) => Math.round(Math.pow(v / 127, exponent) * 127)
+  return { values: Uint8Array.from({ length: 128 }, (_, i) => shape(i)), shape }
+}
 const velocityTables = {
-  soft: Uint8Array.from({ length: 128 }, (_, i) => Math.round(Math.pow(i / 127, 0.6) * 127)),
-  hard: Uint8Array.from({ length: 128 }, (_, i) => Math.round(Math.pow(i / 127, 1.6) * 127)),
+  softer: velocityTable(0.4),
+  soft: velocityTable(0.6),
+  hard: velocityTable(1.6),
 }
 
 /** The caller checks the input floor against raw velocity before applying the curve. */
@@ -236,9 +256,8 @@ export function shapeVelocity(raw: number, s: Pick<MidiPrefs, 'velocityCurve' | 
   let v = s.fixedVelocity
   if (s.velocityCurve !== 'fixed') {
     const bounded = Math.max(1, Math.min(127, raw))
-    if (s.velocityCurve === 'soft' || s.velocityCurve === 'hard') {
-      v = velocityTables[s.velocityCurve][bounded] ?? Math.round(Math.pow(bounded / 127, s.velocityCurve === 'soft' ? 0.6 : 1.6) * 127)
-    } else v = Math.round(bounded)
+    const table = s.velocityCurve === 'normal' ? undefined : velocityTables[s.velocityCurve]
+    v = table ? (table.values[bounded] ?? table.shape(bounded)) : Math.round(bounded)
   }
   return Math.max(1, Math.min(s.maxVelocity, v))
 }

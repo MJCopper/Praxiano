@@ -1,4 +1,4 @@
-import { useLayoutEffect, useEffect, useState, type DragEvent, type ReactNode } from 'react'
+import { useLayoutEffect, useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { FolderOpen, X } from 'lucide-react'
 import { t } from '../../utils/i18n'
@@ -77,30 +77,30 @@ function boxPath(w: number, h: number, pY: number): string {
   ].join(' ')
 }
 
-export default function LibraryFolderBox({ folder, count, closing, dropTarget, onClose, onScroll, onDragOver, onDragLeave, onDrop, children }: {
+export default function LibraryFolderBox({ folder, count, closing, onClose, onScroll, children }: {
   folder: string
   count: number
   /** sliding back in; the caller takes the box away when it's done */
   closing: boolean
-  dropTarget: boolean
   onClose: () => void
   onScroll: () => void
-  onDragOver?: (e: DragEvent) => void
-  onDragLeave?: (e: DragEvent) => void
-  onDrop?: (e: DragEvent) => void
   children: ReactNode
 }) {
   // stays on the piano roll while the window, the Library or the keyboard changes size
   const [box, setBox] = useState<Box | null>(null)
   useLayoutEffect(() => {
     const roll = document.querySelector('[data-piano-roll-area]')
+    const drawer = document.querySelector('[data-library-open]')
     const place = () => {
       const r = getPianoRollAreaRect()
       if (!r) return
-      const left = r.left + OFFSET_X
-      const top = r.top + OFFSET_Y
-      const width = Math.max(0, Math.min(WIDTH, r.width - OFFSET_X))
-      const height = Math.max(0, Math.min(r.bottom, getKeyboardHeaderTop()) - OFFSET_Y - top)
+      const panel = drawer?.getBoundingClientRect() ?? r
+      const beside = r.right - panel.right >= WIDTH + OFFSET_X
+      const width = Math.max(0, Math.min(WIDTH, window.innerWidth - 2 * OFFSET_X))
+      const left = beside ? panel.right + OFFSET_X : Math.max(OFFSET_X, Math.min(panel.right + OFFSET_X, window.innerWidth - width - OFFSET_X))
+      const top = (beside ? r.top : panel.top) + OFFSET_Y
+      const bottom = beside ? Math.min(r.bottom, getKeyboardHeaderTop()) : panel.bottom
+      const height = Math.max(0, bottom - OFFSET_Y - top)
       let mid = top + height / 2
       const row = findFolderRow(folder)
       if (row) {
@@ -124,6 +124,7 @@ export default function LibraryFolderBox({ folder, count, closing, dropTarget, o
     place()
     const ro = new ResizeObserver(place)
     if (roll) ro.observe(roll)
+    if (drawer) ro.observe(drawer)
     window.addEventListener('resize', place)
     window.addEventListener('scroll', place, true)
     return () => {
@@ -134,24 +135,22 @@ export default function LibraryFolderBox({ folder, count, closing, dropTarget, o
   }, [folder])
 
   useEffect(() => {
-    const onDown = (e: PointerEvent) => { if ((e.target as HTMLElement).closest?.('[data-piano-roll-area]')) onClose() }
     const onKey = (e: KeyboardEvent) => {
       // a menu, a dialog or a name being typed takes Esc first
       if (e.key !== 'Escape' || document.querySelector('[role="menu"], [aria-modal="true"]') || (e.target as HTMLElement).closest?.('input, textarea')) return
+      e.preventDefault()
       onClose()
     }
-    window.addEventListener('pointerdown', onDown, true)
     window.addEventListener('keydown', onKey, true)
-    return () => { window.removeEventListener('pointerdown', onDown, true); window.removeEventListener('keydown', onKey, true) }
+    return () => { window.removeEventListener('keydown', onKey, true) }
   }, [onClose])
 
   if (!box) return null
   return createPortal(
-    <div style={{ position: 'fixed', left: box.left, top: box.top, width: box.width, height: box.height, overflow: 'visible', zIndex: 19, pointerEvents: 'none' }}>
+    <div className="library-folder-popup" style={{ position: 'fixed', left: box.left, top: box.top, width: box.width, height: box.height, overflow: 'visible', pointerEvents: 'none' }}>
       <div
         role="region" aria-label={t`Files in ${folder}`} data-library-folder-box
         className={closing ? 'praxiano-folder-out' : 'praxiano-folder-in'}
-        onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}
         style={{ position: 'relative', width: '100%', height: '100%', pointerEvents: 'auto' }}
       >
         <svg
@@ -169,7 +168,7 @@ export default function LibraryFolderBox({ folder, count, closing, dropTarget, o
             d={boxPath(box.width, box.height, box.pointerY)}
             strokeWidth={1}
             strokeLinejoin="round"
-            style={{ fill: 'var(--bg-modal)', stroke: dropTarget ? 'var(--text-amber)' : 'var(--accent-amber-strong)' }}
+            style={{ fill: 'var(--bg-modal)', stroke: 'var(--accent-amber-strong)' }}
           />
         </svg>
         <div style={{

@@ -115,9 +115,7 @@ window.testPicker=()=>usePractice.setState({songReady:false,notReady:'no-piano'}
 window.testNotice=()=>{window.testSong();useStore.setState(s=>({midi:{...s.midi,_arranged:{mode:'test',original:'Test.mid'}},lessonNoticeSeen:[],playbackState:'stopped'}));usePractice.setState({active:true,songReady:true})}
 const {default:LoopBars}=await import('/src/components/Practice/LoopBars')
 const {TempoOptions}=await import('/src/components/Practice/TempoOptions')
-const {default:LessonVersions}=await import('/src/components/Practice/LessonVersions')
 const {default:ResumeLesson}=await import('/src/components/Practice/ResumeLesson')
-const {useLessonIndex}=await import('/src/store/lessonIndex')
 const {useSongVersions}=await import('/src/practice/songVersions')
 const {registerQueueOpener}=await import('/src/utils/queueControl')
 const {QuickArrangements}=await import('/src/components/Practice/ArrangementPicker')
@@ -144,7 +142,7 @@ window.testPlaylist=async()=>{
  const {QueueButton}=await import('/src/components/Transport/QueueButton')
  usePractice.setState({active:false})
  const paths=Array.from({length:30},(_,i)=>'Library/Study '+(i+1)+'.mid')
- useStore.setState(s=>({midi:{...s.midi,_filePath:paths[22]},queueEnabled:true,queue:{paths,index:22},queueViews:{playback:'songs',practice:'lessons'}}))
+ useStore.setState(s=>({midi:{...s.midi,_filePath:paths[22]},queue:{paths,index:22},queueViews:{playback:'songs',practice:'lessons'}}))
  registerQueueOpener(async path=>{window.playlistSelection=path;return 'opened'})
  const panel=document.createElement('div')
  panel.id='playlist-test'
@@ -180,15 +178,14 @@ window.testPDF=async()=>{
  document.body.append(panel)
  createRoot(panel).render(<Reader path="Sample.mid" reference={false}/>)
 }
-window.testPairing=()=>{
+window.testResumeLesson=()=>{
   const path='Pop/Exercise - Simple.mid'
   window.lessonRows=[{path,progress:{step:'right',speed:75,ready:false}}]
-  useLessonIndex.setState({ready:true,links:{}})
   useStore.setState(s=>({midi:{...s.midi,_filePath:path},libraryFiles:[{path},...Array.from({length:14},(_,i)=>({path:'Folder'.repeat(18)+'/Variation '+i+'.mid'}))]}))
   const panel=document.createElement('div')
   panel.style.cssText='position:fixed;inset:0 auto auto 0;width:280px;z-index:9200;background:var(--bg-panel)'
   document.body.append(panel)
-  createRoot(panel).render(<><ResumeLesson/><LessonVersions/></>)
+  createRoot(panel).render(<ResumeLesson/>)
 }
 window.testNumbers=()=>{usePractice.setState({active:false,ramp:false});useStore.setState({barStarts:Array.from({length:20},(_,i)=>i),currentTime:0,loopStart:null,loopEnd:null});createRoot(document.getElementById('numbers')).render(<><LoopBars/><TempoOptions/></>)}
 function Fixture(){
@@ -430,9 +427,9 @@ try {
   await dim.check()
   await playbar.uncheck()
   if (await dim.isEnabled()) throw Error('Dimming without playbar')
-  for (const size of [25, 37, 49]) {
+  for (const size of [25, 32, 37, 49]) {
     await page.evaluate((size) => window.testSize(size), size)
-    await menu.getByText('The playbar stays on for 25, 37 and 49 keys.').waitFor()
+    await menu.getByText('The playbar stays on for 25, 32, 37 and 49 keys.').waitFor()
     if ((await playbar.isEnabled()) || !(await playbar.isChecked()) || !(await dim.isChecked()))
       throw Error('Portable playbar state')
   }
@@ -813,39 +810,9 @@ try {
   await applyRule.click()
   await page.locator('#numbers summary').filter({ hasText: '85%' }).waitFor()
   console.log('Practice numbers passed')
-  await page.evaluate(() => window.testPairing())
+  await page.evaluate(() => window.testResumeLesson())
   await page.getByRole('button', { name: /Resume lesson.*Right hand.*75%/ }).waitFor()
-  const pair = page.getByRole('button', { name: 'Pair versions', exact: true })
-  await pair.click()
-  const pairing = page.getByRole('dialog', { name: 'Pair versions' })
-  const pairSearch = pairing.getByRole('searchbox')
-  await pairSearch.fill('missing')
-  await pairing.getByRole('status').waitFor()
-  await pairSearch.fill('Variation')
-  for (const [width, height] of [
-    [320, 480],
-    [568, 260],
-    [1440, 820],
-  ]) {
-    await page.setViewportSize({ width, height })
-    const fits = await pairing.evaluate((el) => {
-      const results = el.querySelector('.pair-results')
-      results.scrollTop = results.scrollHeight
-      return (
-        results.clientHeight >= 48 &&
-        el.getBoundingClientRect().bottom <= innerHeight &&
-        [el, results, ...results.querySelectorAll('button')].every((n) => n.scrollWidth <= n.clientWidth + 1)
-      )
-    })
-    if (!fits) throw Error('Pairing overflow at ' + width)
-  }
-  await pairSearch.fill('Variation 13')
-  await pairing.getByRole('button', { name: /Variation 13/ }).click()
-  await pairing.waitFor({ state: 'hidden' })
-  await page.getByRole('button', { name: 'Variation 13.mid', exact: true }).waitFor()
-  await pair.click()
-  await pairing.getByRole('button', { name: 'Restore automatic pairing' }).click()
-  await pairing.waitFor({ state: 'hidden' })
+  await page.setViewportSize({ width: 1440, height: 820 })
   console.log('Lesson library passed')
   await page.evaluate(() => window.testArrangements())
   await page.getByText('Version · Original', { exact: true }).click()

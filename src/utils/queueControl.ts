@@ -29,7 +29,6 @@ export async function openQueueAt(index: number, autoplay: boolean): Promise<voi
  *  Only the songs the playlist's view shows (utils/queueView.ts): in Lessons, the next lesson. */
 export function queueStep(dir: 1 | -1, autoplay = useStore.getState().playbackState === 'playing'): boolean {
   const s = useStore.getState()
-  if (!s.queueEnabled) return false
   const i = stepInView(s.queue, shownQueueIndexes(), dir)
   if (i === null) return false
   void openQueueAt(i, autoplay)

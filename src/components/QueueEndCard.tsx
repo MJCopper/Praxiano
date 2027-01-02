@@ -5,7 +5,7 @@ import { libraryDisplayName } from '../utils/libraryNames'
 import { nextQueueSong, openQueueAt, openSongIsQueued, firstShownQueueSong } from '../utils/queueControl'
 import { DragGrip } from './DragGrip'
 
-// ── When a queued song plays to its end (Settings › Practice queue › When a song
+// ── When a queued song plays to its end (Queue › When a song
 // ends). Repeat and Stop need no card. Ask shows Again · Next · Stop queue; Play
 // the next song shows the same card counting down 3 s, so it can still be changed.
 // After the last song: Queue finished · Start again.
@@ -27,7 +27,7 @@ export default function QueueEndCard({ replay }: { replay: () => void }) {
     if (!endedAt || endedAt - lastHandled.current < SAME_END_MS) return
     lastHandled.current = endedAt
     const s = useStore.getState()
-    if (!s.queueEnabled || !openSongIsQueued()) return
+    if (!openSongIsQueued()) return
     const next = nextQueueSong()
     if (s.queueEndAction === 'stop') return
     if (s.queueEndAction === 'repeat') { replay(); return }

@@ -245,8 +245,7 @@ export default function LoopRegionStrip() {
     const unsubscribe = useStore.subscribe((next, prev) => {
       storeRef.current = next
       if (next.midi !== prev.midi) density = undefined
-      if (next.appTheme !== prev.appTheme) resolveLoopStripColorsFromCSS()
-      if (next.midi !== prev.midi || next.appTheme !== prev.appTheme ||
+      if (next.midi !== prev.midi ||
           next.currentTime !== prev.currentTime || next.loopStart !== prev.loopStart ||
           next.loopEnd !== prev.loopEnd) schedule()
     })

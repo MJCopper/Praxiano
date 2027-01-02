@@ -77,7 +77,6 @@ export function semisFromMidi(midiNotes: number[]): number[] {
 }
 
 const lowestNote  = (v: number[]) => v[0]
-const highestNote = (v: number[]) => v[v.length - 1]
 const avgPitch    = (v: number[]) => v.reduce((s, n) => s + n, 0) / v.length
 const norm12      = (n: number) => ((n % 12) + 12) % 12
 

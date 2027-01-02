@@ -443,7 +443,6 @@ export function practiseBars(from: number, to: number, mode?: { hand: TakeRecord
   const start = s.barStarts[from - 1]
   const end = Math.min(s.barStarts[to] ?? s.midi.duration, s.midi.duration)
   if (start === undefined || end <= start) return null
-  if (!s.loopRegionEnabled) s.setLoopRegionEnabled(true)
   s.setLoopRegion(start, end)
   s.setLoopRegionActive(true)
   const p = usePractice.getState()

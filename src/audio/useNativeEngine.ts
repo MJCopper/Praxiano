@@ -1,6 +1,7 @@
+import { guideVelocity } from './guideVelocity'
 import { tempoRatio } from '../piano/mode'
 import { activeMidiData, scheduleSong } from './songSchedule'
-import { clearAllKeys } from '../piano/noteLifecycle'
+import { clearAllKeys } from '../store/playbackKeys'
 import {useInstrument} from './liveInstrument'
 import { isPracticeStepMove } from '../practice/stepMotion'
 // ── Native audio engine (beta) — the renderer side of song playback ──────────
@@ -12,7 +13,7 @@ import { isPracticeStepMove } from '../practice/stepMotion'
 
 import { useEffect } from 'react'
 import { useStore } from '../store'
-import { useMidiSettings, latencyOffsetSec } from '../store/midiSettings'
+import { useMidiSettings, latencyOffsetSec, midiPrefsReady } from '../store/midiSettings'
 import { startNative, stopNative, nativeCall, isNativeRunning, useNativeAudio, onNativeRestart } from './nativeClient'
 import { programTimeline } from './programTimeline'
 import { volumeRatio } from './songVolume'
@@ -52,7 +53,6 @@ export const nativeSetMasterReverb = (v: number) => { _masterReverb = v; for (le
 export const nativeSetMasterChorus = (v: number) => { _masterChorus = v; for (let c = 0; c < 16; c++) pushChannel(c) }
 export const nativeSetMasterTone = (v: number) => nativeCall('setToneDb', v * 12)
 export const nativeSetMasterCompressor = (enabled: boolean, preset: number) => nativeCall('setCompressor', enabled, preset)
-export const nativeSetMasterPan = (_v: number) => { /* master pan: not in the native mixer yet */ }
 
 // ── Low latency follows the keyboards: off (sharing the sound card, so a
 // browser or video call keeps playing) unless a MIDI keyboard is connected.
@@ -61,12 +61,13 @@ export const nativeSetMasterPan = (_v: number) => { /* master pan: not in the na
 // those. Never saved, so every start begins from that rule. The rule itself
 // can be switched off (MIDI Keyboard › Sound & Latency: autoLowLatency). ──
 let _keyboards = new Set<string>()
-useMidiSettings.subscribe((m) => {
+useMidiSettings.subscribe((m, previous) => {
+  if (m.devices === previous.devices) return
   const now = new Set(m.devices.filter(d => d.connected && !d.virtual).map(d => d.key))
   const fresh = [...now].some(k => !_keyboards.has(k))
   const allGone = _keyboards.size > 0 && now.size === 0
   _keyboards = now
-  if (!m.autoLowLatency) return
+  if (!m.autoLowLatency || m.windowsDriver !== 'standard') return
   if (fresh) setLowLatency(true)
   else if (allGone) setLowLatency(false)
 })
@@ -115,9 +116,10 @@ function sendSong() {
   for (const t of midi.tracks) {
     const ch = t.channel & 0x0f
     trackCount = Math.max(trackCount, t.index + 1)
+    const guide = tracks.find(track => track.index === t.index)?.practiceGuide
     for (const n of t.notes) {
       const vel = Math.max(1, Math.min(127, Math.round(n.velocity * 127)))
-      ev.push([n.time, 2, t.index, 0x90 | ch, n.midi, vel])
+      ev.push([n.time, 2, t.index, 0x90 | ch, n.midi, guideVelocity(vel, guide)])
       ev.push([n.time + Math.max(n.duration, 0.04), 0, t.index, 0x80 | ch, n.midi, 0])
     }
     for (const p of t.sustainEvents ?? []) ev.push([p.time, 1, t.index, 0xb0 | ch, 64, p.down ? 127 : 0])
@@ -222,10 +224,12 @@ function startVisuals(startSec: number) {
 // Only one start may own the audio host handshake. Coalesce rapid bank changes.
 let starts = Promise.resolve()
 let revision = 0
-function startEngine() {
+export function startEngine() {
   const request = ++revision
   const current = () => request === revision && useStore.getState().audioEngine === 'native'
   starts = starts.then(async () => {
+    if (!current()) return
+    await Promise.all([midiPrefsReady, window.electronAPI.vst?.release?.()])
     if (!current()) return
     const paths = await window.electronAPI.nativeSoundfontPaths(useStore.getState().selectedSoundfont)
     if (!current()) return
@@ -240,7 +244,7 @@ function startEngine() {
 async function startBank(paths: string[], current: () => boolean) {
   _liveChDirty = true
   const exclusive = useMidiSettings.getState().nativeExclusive
-  const ok = await startNative({ soundfonts: paths, exclusive })
+  const ok = await startNative({ soundfonts: paths, exclusive, driver: useMidiSettings.getState().windowsDriver })
   if (!current()) return
   if (ok && exclusive !== useMidiSettings.getState().nativeExclusive)
     nativeCall('setExclusive', useMidiSettings.getState().nativeExclusive)
@@ -281,7 +285,9 @@ export function useNativeEngine() {
       if (s.masterCompEnabled !== p.masterCompEnabled || s.masterCompPreset !== p.masterCompPreset) nativeCall('setCompressor', s.masterCompEnabled, s.masterCompPreset)
       if (changes?.mix && s.midi === p.midi) sendTrackState(s.tracks)
       // instruments chosen in the track panel
-      if (changes?.programs && s.midi === p.midi) {
+      if (changes && s.midi === p.midi && s.tracks.some((t, i) => t.practiceGuide !== p.tracks[i]?.practiceGuide)) {
+        resendSongKeepingPlace()
+      } else if (changes?.programs && s.midi === p.midi) {
         const midi = activeMidiData()
         let resend = false
         for (const t of s.tracks) {
@@ -316,7 +322,7 @@ export function useNativeEngine() {
       } else if (ps === 'playing' && (bpmChanged || transposeChanged || changes?.routing)) {
         // keep the engine on the UI clock's position and redraw what's lit
         nativeCall('seek', s.currentTime); startVisuals(s.currentTime)
-      } else if (ps === 'playing' && (changes?.lights || s.hitEffectScope !== p.hitEffectScope || s.midi !== p.midi)) {
+      } else if (ps === 'playing' && (changes?.lights || s.midi !== p.midi)) {
         startVisuals(s.currentTime)
       } else if (ps !== 'playing' && s.currentTime !== p.currentTime && !isPracticeStepMove()) {
         nativeCall('seek', s.currentTime)

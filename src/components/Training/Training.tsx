@@ -1,4 +1,6 @@
+import { exerciseLabels } from './exerciseLabels'
 import { syncAfterWrite } from '../../sync/changes'
+import { HandReview } from '../Practice/HandReview'
 import { StudioSong, ToolHeading } from '../Workspace/StudioTools'
 import { Course } from './Course'
 import { useCourse, blockId, changeRules } from '../../store/curriculum'
@@ -119,7 +121,7 @@ function TrainingSession() {
   }
   const { started, calibrating } = useTraining()
   const tool = useCourse((s) => s.tool)
-  const source = useStore((s) => (tool === 'arrange' || tool === 'video' ? s.midi : null))
+  const source = useStore((s) => (tool === 'arrange' || tool === 'hands' || tool === 'video' ? s.midi : null))
   const [mode, setMode] = useState<Exercise>('pitch')
   const [bpm, setBpm] = useState(80)
   const [hand, setHand] = useState<TrainingAttempt['hand']>()
@@ -168,34 +170,13 @@ function TrainingSession() {
     anchor <= range.max - (scale ? 12 * octaves : 0)
       ? anchor
       : undefined
-  const modes: Record<Exercise, string> = {
-    lanes: t`Falling lanes`,
-    rhythm: t`Echo a rhythm`,
-    treble: t`Read treble clef`,
-    bass: t`Read bass clef`,
-    grand: t`Read both staves`,
-    progression: t`Chord changes`,
-    playTriad: t`Play a triad`,
-    nameInterval: t`Name the interval`,
-    quality: t`Name the chord`,
-    inversion: t`Chord inversions`,
-    pitch: t`Match a note`,
-    interval: t`Echo an interval`,
-    memory: t`Musical memory`,
-    independence: t`Finger independence`,
-    harmonicMinor: t`Harmonic minor`,
-    melodicMinor: t`Melodic minor`,
-    dominantSeventh: t`Dominant seventh arpeggio`,
-    diminishedSeventh: t`Diminished seventh arpeggio`,
-    majorSeventh: t`Major seventh arpeggio`,
-    major: t`Major scale`,
-    minor: t`Natural minor scale`,
-    chromatic: t`Chromatic scale`,
-    pentatonic: t`Major pentatonic scale`,
-    blues: t`Blues scale`,
-    majorArpeggio: t`Major arpeggio`,
-    minorArpeggio: t`Minor arpeggio`,
-  }
+  const modes = exerciseLabels()
+  const requested = useCourse(s => s.requestedExercise)
+  useEffect(() => {
+    if (!requested || !exercises) return
+    useCourse.setState({ requestedExercise: null })
+    train(requested)
+  }, [requested, exercises])
   useEffect(() => {
     const offStore = useStore.subscribe((s, prev) => {
       // Choosing a source fills Studio's empty state. Opening a result from a
@@ -203,7 +184,7 @@ function TrainingSession() {
       if (s.midi !== prev.midi) {
         const { page, tool } = useCourse.getState()
         const studioSource =
-          s.midi && ((page === 'studio' && !tool) || (!prev.midi && (tool === 'arrange' || tool === 'video')))
+          s.midi && ((page === 'studio' && !tool) || (!prev.midi && (tool === 'arrange' || tool === 'hands' || tool === 'video')))
         if (!studioSource) return closeTraining()
       }
       if (
@@ -236,11 +217,13 @@ function TrainingSession() {
       <section aria-label={t`Studio`} className="training-panel training-workspace">
         <div className="training-content ws-tool" key={tool}>
           <ToolHeading tool={tool} />
-          {(tool === 'arrange' || tool === 'video') && !source ? (
+          {(tool === 'arrange' || tool === 'hands' || tool === 'video') && !source ? (
             <StudioSong />
           ) : (
             <>
-              {tool === 'arrange' ? (
+              {tool === 'hands' ? (
+                <HandReview editor />
+              ) : tool === 'arrange' ? (
                 <Arrange key={source?._filePath ?? source?.fileName} />
               ) : tool === 'bank' ? (
                 <SampleBank />

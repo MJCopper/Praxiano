@@ -250,7 +250,7 @@ export function drawSystem(el: HTMLDivElement, bars: ScoreBar[], opts: {
         for (const g of groups.values()) tuplets.push(new Tuplet(g, { numNotes: 3, notesOccupied: 2, bracketed: true }))
         const voice = new Voice({ numBeats: bar.num, beatValue: bar.den }).setMode(Voice.Mode.SOFT).addTickables(notes)
         voices.push(voice); byStave[hand].push(voice)
-        const real = notes.filter((n, k) => events[k].keys) as StaveNote[]
+        const real = notes.filter((_, k) => events[k].keys) as StaveNote[]
         beams.push(...Beam.generateBeams(real, { groups: Beam.getDefaultBeamGroups(`${bar.num}/${bar.den}`), ...(stem !== undefined ? { stemDirection: stem, maintainStemDirections: true } : {}) }))
         if (v === 1 && hand === 'L') events.forEach((ev, k) => { if (!ev.ghost) allLow.push({ ev, note: notes[k] }) })
 

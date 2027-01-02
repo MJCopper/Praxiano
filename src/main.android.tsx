@@ -14,19 +14,18 @@ async function start() {
   await installAndroidBridge()
   const { libraryRestored, useStore } = await import('./store')
   await libraryRestored
-  const { PORTABLE_SIZES, STANDARD_SIZES, isPortableSize } = await import('./utils/keyLayout')
+  const { KEYBOARD_SIZES } = await import('./utils/keyLayout')
   const keyboard = useStore.getState()
   const storedSize = Number(clientPref('androidKeyboardSize'))
-  const preferred = [...PORTABLE_SIZES, ...STANDARD_SIZES].find(size => size === storedSize)
+  const preferred = KEYBOARD_SIZES.find(size => size === storedSize)
   if (preferred) {
-    if (isPortableSize(preferred)) keyboard.setPortableKeyboards(true)
     keyboard.setKeyboardSize(preferred)
-  } else if (Math.min(innerWidth, innerHeight) < 700 && keyboard.portableKeyboards) {
+  } else if (Math.min(innerWidth, innerHeight) < 700) {
     keyboard.setKeyboardSize(37)
   }
   const [
     { mountApp },
-    { default: Transport, AndroidControls: Controls, AndroidOctaveControls: OctaveControls, AndroidLifecycle: Lifecycle },
+    { default: Transport, mobileSettings: settings, AndroidOctaveControls: OctaveControls, AndroidLifecycle: Lifecycle },
     { default: Library },
     { default: Tracks },
   ] = await Promise.all([
@@ -35,7 +34,7 @@ async function start() {
     import('./platform/android/AndroidLibrary'),
     import('./platform/android/AndroidTracks'),
   ])
-  mountApp({ Transport, Controls, Library, Tracks, OctaveControls, Lifecycle })
+  mountApp({ Transport, settings, Library, Tracks, OctaveControls, Lifecycle })
 }
 
 void start().catch(error => {

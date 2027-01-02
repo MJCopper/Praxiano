@@ -22,7 +22,7 @@ import { useFocusTrap } from '../hooks/useFocusTrap'
 import { fileHasLyrics } from '../utils/lyricsCheck'
 import { TagPill } from './SettingsPanel/LibraryTags'
 import { PracticeProgressSummary } from './Practice/PracticeProgress'
-import { trySongInPractice } from '../practice/practiceMode'
+import { PianoEngine } from '../piano/PianoEngine'
 import { Midi } from '@tonejs/midi'
 import { arrangedIn } from '../practice/arrangedMark'
 import { isPraxianoVersionBase } from '../utils/praxianoVersioning'
@@ -39,9 +39,6 @@ function formatLogDate(ts: number): string {
 }
 function formatLogTime(ts: number): string {
   return new Date(ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
-}
-function formatLogTimestamp(ts: number): string {
-  return `${formatLogDate(ts)}\n${formatLogTime(ts)}`
 }
 
 interface Props {
@@ -68,7 +65,6 @@ export default function FileInfoModal({ filePath, fileName, onClose, onRenamed, 
   const noteNaming   = useStore((s) => s.noteNaming)
   const accidentals  = useStore((s) => s.accidentals)
   const noteEditorActive = useStore((s) => s.noteEditorActive)
-  const practiceOn = useStore((s) => s.practiceModeEnabled)
 
   // ── Copy bars: other files with this song's notes. null = list closed ──────
   const [otherVersions, setOtherVersions] = useState<OtherVersion[] | 'checking' | null>(null)
@@ -199,7 +195,6 @@ export default function FileInfoModal({ filePath, fileName, onClose, onRenamed, 
         const parsed = parseMidiMetadata(buffer, currentName)
         if (!cancelled) {
           setMeta(parsed)
-          // read from the file itself, whatever Settings › Show files with lyrics says
           setHasLyrics(/\.(mid|midi|kar)$/i.test(currentPath) ? fileHasLyrics(buffer) : null)
           if (isPraxianoVersionBase(currentName.replace(/\.midi?$/i, ''))) void (async () => {
             let mark: ReturnType<typeof arrangedIn> = null
@@ -281,7 +276,7 @@ export default function FileInfoModal({ filePath, fileName, onClose, onRenamed, 
   const currentVersion = versions?.find(v => v.path === currentPath)
   const currentVersionLabel = currentVersion ? (currentVersion.version === 0 ? t`Original` : `v${currentVersion.version}`) : null
 
-  // This song's tags, kept by Praxiano (right-click › Tag in the Library)
+  // This song's tags, kept by Praxiano (Manage library › Add tags)
   const songTags = useStore(s => s.songTags[currentPath])
   // two to a line (wider than tall, like the other windows); `wide` has a line of its own
   const rows: { label: string; value: string; node?: ReactNode; wide?: boolean }[] = meta ? [
@@ -592,7 +587,6 @@ export default function FileInfoModal({ filePath, fileName, onClose, onRenamed, 
               </button>
             </Tooltip>
             </div>
-            {practiceOn && (
               <Tooltip
                 title={t`Try it in practice mode`}
                 description={t`Opens the song in practice mode: a lesson as usual, any other song as it is, with Praxiano's guess at the hands.`}
@@ -600,7 +594,7 @@ export default function FileInfoModal({ filePath, fileName, onClose, onRenamed, 
                 wrapperStyle={{ display: 'block', marginTop: 8 }}
               >
                 <button
-                  onClick={() => { onClose(); void trySongInPractice(currentPath) }}
+                  onClick={() => { onClose(); void PianoEngine.trySongInPractice(currentPath) }}
                   style={{
                     width: '100%', padding: '6px 0', borderRadius: 'var(--radius-md)',
                     background: 'var(--accent-amber-subtle)', border: '1px solid var(--accent-amber-strong)', color: 'var(--text-amber)',
@@ -611,7 +605,6 @@ export default function FileInfoModal({ filePath, fileName, onClose, onRenamed, 
                   <Piano size={13} /> {t`Try it in practice mode`}
                 </button>
               </Tooltip>
-            )}
 
             {otherVersions !== null && (
               <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>

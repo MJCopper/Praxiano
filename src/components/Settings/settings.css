@@ -149,18 +149,6 @@
   font-size: 16px;
   font-weight: 600;
 }
-.settings-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  flex-wrap: wrap;
-  padding: 4px 14px;
-  border-top: 1px solid var(--border-row);
-}
-.settings-footer button {
-  min-height: var(--setting-height);
-}
 .settings-tabs {
   display: flex;
   align-items: center;
@@ -263,9 +251,6 @@
 [data-settings-header] .settings-cancel { width: auto; padding: 0 6px; }
 @container (max-width: 600px) {
   .settings-stack-small { grid-template-columns: minmax(0, 1fr) !important; row-gap: 8px; }
-  .translation-head { display: none !important; }
-  .translation-row { grid-template-columns: minmax(0, 1fr) auto !important; }
-  .translation-row > :is(button, :last-child) { grid-column: 1 / -1; white-space: normal !important; }
   [data-setting-card] .settings-card-heading:has(> :nth-child(2):not([role=switch],span)) {
     grid-template-columns: minmax(0, 1fr) !important;
   }
@@ -288,9 +273,9 @@
 }
 .player-drawer {
   --drawer-target: 36px;
-  position: relative;
-  width: calc(var(--drawer-target) + 8px);
-  flex: none;
+  position: absolute;
+  inset: 0 auto 0 0;
+  box-shadow: 6px 0 22px rgb(0 0 0 / 35%);
   background: var(--bg-modal);
   border-right: 1px solid var(--border2);
 }
@@ -313,53 +298,6 @@
 .drawer-resize:is(:hover, :focus-visible, :active) {
   box-shadow: inset 2px 0 var(--text-amber);
 }
-.settings-drawer-tabs[data-collapsed='true'] {
-  flex-direction: column;
-  border-bottom: none;
-}
-.settings-drawer-tabs .drawer-close {
-  flex: 0 0 var(--drawer-target);
-}
-.settings-drawer-tabs button svg {
-  flex: none;
-}
-.settings-drawer-tabs button:focus-visible {
-  outline: 2px solid var(--text-amber);
-  outline-offset: -2px;
-}
-.settings-drawer-tabs {
-  display: flex;
-  gap: 4px;
-  padding: 4px;
-  border-bottom: 1px solid var(--border);
-  flex: none;
-}
-.settings-drawer-tabs button {
-  display: flex;
-  flex: 1 1 auto;
-  justify-content: center;
-  align-items: center;
-  padding: 4px;
-  gap: 5px;
-  min-width: 0;
-  min-height: 36px;
-  border-radius: 8px;
-  background: none;
-  border: 1px solid transparent;
-  font: 600 13px var(--font-ui);
-  color: var(--text-muted);
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-.settings-drawer-tabs button:is(:hover, [aria-pressed='true']) {
-  background: var(--accent-amber-subtle);
-  border-color: var(--accent-amber-strong);
-  color: var(--text-amber);
-}
-.settings-options > * {
-  flex-basis: 65px !important;
-  min-width: 0;
-}
 [data-setting-card] .settings-option {
   min-height: var(--setting-height);
   min-width: 0;
@@ -370,9 +308,6 @@
   }
   .drawer-resize {
     width: 10px;
-  }
-  .settings-drawer-tabs button {
-    min-height: 48px;
   }
 }
 
@@ -456,11 +391,6 @@
 .studio-fonts [role=alert], .studio-routing [role=alert] { color: var(--status-error); }
 
 /* Size controls to the available card width, including search results. */
-.visual-effects {
-  display: grid;
-  gap: 10px;
-  margin-top: 12px;
-}
 .visual-info {
   display: grid;
   gap: 10px;
@@ -476,8 +406,7 @@
   max-height: 180px;
 }
 .visual-field,
-.visual-toggle,
-.visual-hint {
+.visual-toggle {
   min-width: 0;
   font: 500 12px/1.4 var(--font-ui);
   color: var(--text-default);
@@ -487,8 +416,7 @@
   gap: 5px;
   grid-template-columns: minmax(0, 1fr);
 }
-.visual-field select,
-.particle-actions button {
+.visual-field select {
   min-width: 0;
   min-height: var(--setting-height);
   padding: 4px 9px;
@@ -499,13 +427,11 @@
   color: var(--text-active);
   cursor: pointer;
 }
-.visual-field select:is(:hover, :focus-visible),
-.particle-actions button:enabled:hover {
+.visual-field select:is(:hover, :focus-visible) {
   border-color: var(--accent-amber-strong);
 }
 .visual-toggle,
-.visual-slider > div,
-.hand-picker label {
+.visual-slider > div {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -513,75 +439,6 @@
 }
 .visual-toggle {
   cursor: pointer;
-}
-.visual-hint {
-  color: var(--text-muted);
-}
-/* Keep colour editing inside the scrolling card, including on short screens. */
-.hand-picker, .particle-actions {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(90px, 1fr);
-  gap: 8px;
-  align-items: center;
-}
-.hand-picker label, .particle-colour summary {
-  cursor: pointer;
-  font-size: 13px;
-}
-.hand-picker label span, .particle-preview {
-  display: inline-block;
-  flex: none;
-  border: 1px solid var(--border2);
-  border-radius: 6px;
-  box-sizing: border-box;
-}
-.hand-picker label span { width: var(--setting-height); height: var(--setting-height); }
-.hand-picker input[type=color] { width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.hand-picker label span:focus-within { outline: 2px solid var(--text-amber); }
-.settings-hex {
-  width: 100%;
-  min-width: 0;
-  min-height: var(--setting-height);
-  box-sizing: border-box;
-  padding: 4px 8px;
-  background: var(--bg-modal);
-  border: 1px solid var(--border2);
-  border-radius: 8px;
-  color: var(--text-default);
-  font: 13px var(--font-mono);
-}
-.settings-hex[aria-invalid=true] { border-color: var(--status-error); }
-.particle-colour { min-width: 0; border-bottom: 1px solid var(--border2); }
-.particle-colour summary { padding-block: 10px; min-height: var(--setting-height); box-sizing: border-box; }
-.particle-colour summary::marker { color: var(--text-amber); }
-.particle-preview { width: 20px; height: 20px; vertical-align: middle; margin-inline: 4px 8px; }
-.particle-palette {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(var(--setting-height), 1fr));
-  gap: 6px;
-  margin-block: 6px 10px;
-}
-@container (min-width: 304px) and (max-width: 580px) {
-  .particle-palette { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-}
-.particle-colour p { margin-block: 8px; }
-.particle-palette button {
-  border: 1px solid var(--border2);
-  border-radius: 8px;
-  display: grid;
-  place-items: center;
-  min-height: var(--setting-height);
-  padding: 0;
-  cursor: pointer;
-  color: #111;
-}
-.particle-palette button:focus-visible { box-shadow: inset 0 0 0 3px #fff, inset 0 0 0 5px #111; }
-.particle-actions button:disabled { opacity: .6; cursor: default; }
-.visual-effects > .visual-options {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
-}
-@container (min-width: 320px) and (max-width: 460px) {
-  .visual-effects > .visual-options > :last-child:nth-child(3) { grid-column: 1 / -1; }
 }
 .visual-slider {
   gap: 0;
@@ -694,20 +551,6 @@
 @container (max-width: 450px) {
   .sync-actions button:first-child:nth-last-child(3) { grid-column: 1 / -1; }
 }
-.settings-languages {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
-  column-gap: 12px;
-}
-.settings-unavailable { border-top: 1px solid var(--border2); margin-top: 8px; }
-.settings-unavailable summary {
-  box-sizing: border-box;
-  padding: 12px 0;
-  cursor: pointer;
-  font-size: 13px;
-  color: var(--text-muted);
-}
-.settings-unavailable summary::marker { color: var(--text-amber); }
 .sync-dashboard button { cursor: pointer; }
 .sync-dashboard button:disabled { opacity: .55; cursor: default; }
 .sync-dashboard button:not(:disabled):hover { border-color: var(--text-amber) !important; }
@@ -743,7 +586,6 @@
 .settings-disclosure > button[aria-expanded=true] { margin-bottom: 8px; }
 .settings-disclosure > button[aria-expanded=true]::after { content: '−'; }
 .settings-card-heading:has(> button[role=switch]) { cursor: pointer; }
-.visual-effects .settings-disclosure > div:not([hidden]) { display: grid; gap: 8px; }
 @container (max-width: 600px) {
   .settings-button-row {
     width: 100% !important;
@@ -761,8 +603,6 @@
 
 [data-setting-card=midiKeyboards] details { min-width: 0; }
 [data-setting-card=midiKeyboards] details :is(input, select) { max-width: 100%; }
-.settings-languages button > span:last-child,
-[data-setting-card=handColors] button > span:last-child { white-space: normal !important; }
 @media (pointer: coarse) {
   [data-settings-content] button:has(> svg:only-child) { min-width: 48px; }
   [data-settings-content] label:has(> input[type=checkbox]) {
@@ -771,7 +611,6 @@
     min-height: 48px;
     gap: 6px;
   }
-  [data-setting-card=handColors] button { font-size: 12px !important; }
 }
 
 [data-setting-card=keyRange] .settings-button-row {
@@ -810,19 +649,18 @@
   gap: 6px;
   font-size: 13px;
 }
-.settings-device, .settings-computer-input {
+.settings-device {
   border-top: 1px solid var(--border2);
   padding-top: 6px;
 }
-.settings-device-name, .settings-device > label, .settings-computer-input {
+.settings-device-name, .settings-device > label {
   display: flex;
   align-items: center;
   min-width: 0;
   gap: 8px;
   overflow-wrap: anywhere;
 }
-.settings-device > label, .settings-computer-input { cursor: pointer; }
-.settings-computer-input { justify-content: space-between; font-weight: 600; }
+.settings-device > label { cursor: pointer; }
 .settings-device input { accent-color: var(--text-amber); flex: none; margin: 0; }
 .settings-device-name[data-playing] { color: var(--text-amber); }
 .settings-device-status { color: var(--text-muted); }
@@ -840,8 +678,7 @@
   .settings-device-actions > button:first-child { grid-column: 1 / -1; }
 }
 .settings-inputs button:not([role=switch], .settings-option),
-.settings-inputs :is(select, input:not([type=checkbox], [type=range])),
-.android-controls-grid :is(select, button) {
+.settings-inputs :is(select, input:not([type=checkbox], [type=range])) {
   min-width: 0;
   min-height: var(--setting-height);
   border: 1px solid var(--border2);
@@ -852,8 +689,23 @@
   padding: 6px 8px;
   overflow-wrap: anywhere;
 }
-.settings-inputs :is(button, select):enabled, .android-controls-grid :is(select, button) { cursor: pointer; }
+.settings-inputs :is(button, select):enabled { cursor: pointer; }
 .settings-inputs button:disabled { color: var(--text-muted); opacity: .6; }
 .settings-inputs details { display: grid; gap: 6px; }
 .settings-inputs summary { cursor: pointer; padding-block: 10px; box-sizing: border-box; }
 .settings-inputs summary::marker { color: var(--text-amber); }
+
+.settings-fingering {
+  background: var(--bg-tile);
+  border: 1px solid var(--border2);
+  border-radius: var(--radius-lg);
+}
+.settings-fingering [data-setting-card] {
+  height: auto !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+.settings-fingering [data-setting-card] + [data-setting-card] {
+  border-top: 1px solid var(--border2) !important;
+}

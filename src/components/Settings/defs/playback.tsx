@@ -1,8 +1,7 @@
-import { AudioLines, Timer, TriangleAlert, Save, Hand, Repeat, Focus, Pause, SkipForward, Gauge, ArrowUpRight, Eye } from 'lucide-react'
-import { Numbers } from '../../../utils/extraIcons'
+import { TriangleAlert, Save, Pause, SkipForward, Gauge, Eye } from 'lucide-react'
 import { useStore } from '../../../store'
 import { t } from '../../../utils/i18n'
-import { Switch, OptionBtn, FingerStepper, InlineIcon, SubLabel, HelpText, ButtonRow } from '../controls'
+import { Switch, OptionBtn, SubLabel, HelpText, ButtonRow } from '../controls'
 import type { SettingDef } from '../types'
 import { applySkipEmptyBarsChange } from '../../../utils/reloadOpenSong'
 import { confirmDialog } from '../../../utils/confirmController'
@@ -31,27 +30,6 @@ export function UnsavedWarningPreview() {
   )
 }
 
-function TapTempoExtra() {
-  const on = useStore(s => s.tapTempoPadEnabled)
-  const mode = useStore(s => s.tapTempoMode)
-  const setMode = useStore(s => s.setTapTempoMode)
-  if (!on) return null
-  return (
-    <>
-      <SubLabel>{t`Tap Tempo counting`}</SubLabel>
-      <ButtonRow>
-        <OptionBtn active={mode === 'beat'} onClick={() => setMode('beat')}>{t`Every beat`}</OptionBtn>
-        <OptionBtn active={mode === 'bar'} onClick={() => setMode('bar')}>{t`Only the 1`}</OptionBtn>
-      </ButtonRow>
-      <HelpText>
-        {mode === 'beat'
-          ? t`Tap 1, 2, 3, 4 — like tapping your foot. Your first tap is the 1.`
-          : t`Tap only the first beat of each bar. Every tap is a 1.`}
-      </HelpText>
-    </>
-  )
-}
-
 function TempoWarningsExtra() {
   const on = useStore(s => s.tempoWarningsEnabled)
   const dismissedCount = useStore(s => Object.keys(s.tempoWarningDismissed).length)
@@ -63,21 +41,6 @@ function TempoWarningsExtra() {
         <OptionBtn active={false} onClick={useStore.getState().clearTempoWarningDismissals}>
           {dismissedCount === 1 ? t`Show the warning for 1 dismissed song again` : t`Show dismissed warnings again (${dismissedCount})`}
         </OptionBtn>
-      </ButtonRow>
-    </>
-  )
-}
-
-function CountInExtra() {
-  const on = useStore(s => s.countInEnabled)
-  const bars = useStore(s => s.countInBars)
-  const setBars = useStore(s => s.setCountInBars)
-  if (!on) return null
-  return (
-    <>
-      <SubLabel>{t`Count-in bars`}</SubLabel>
-      <ButtonRow>
-        {[1, 2, 3, 4].map(n => <OptionBtn key={n} active={bars === n} onClick={() => setBars(n)}>{String(n)}</OptionBtn>)}
       </ButtonRow>
     </>
   )
@@ -129,21 +92,8 @@ export function ExplorersHearPreview() {
 
 export const PLAYBACK_DEFS: SettingDef[] = [
   {
-    id: 'unsavedWarning', icon: TriangleAlert, kind: 'switch',
-    Control: () => { const v = useStore(s => s.unsavedWarningEnabled); return <Switch value={v} onChange={useStore.getState().setUnsavedWarningEnabled} label={t`Warn about unsaved changes`} /> },
-  },
-  {
     id: 'saveTrackChanges', icon: Save, kind: 'switch',
     Control: () => { const v = useStore(s => s.saveTrackChangesEnabled); return <Switch value={v} onChange={useStore.getState().setSaveTrackChangesEnabled} label={t`Save track changes`} /> },
-  },
-  {
-    id: 'noteEditor', icon: AudioLines, kind: 'switch',
-    Control: () => { const v = useStore(s => s.noteEditorEnabled); return <Switch value={v} onChange={useStore.getState().setNoteEditorEnabled} label={t`MIDI Note Editor`} /> },
-    Description: () => <>{t`Shows`} <InlineIcon><AudioLines size={11} /></InlineIcon> {t`icon in the Tracks panel. Enables MIDI note-editing mode directly on the piano roll.`}</>,
-  },
-  {
-    id: 'tapTempo', icon: Timer, kind: 'switch', Extra: TapTempoExtra,
-    Control: () => { const v = useStore(s => s.tapTempoPadEnabled); return <Switch value={v} onChange={useStore.getState().setTapTempoPadEnabled} label={t`Tap Tempo`} /> },
   },
   {
     id: 'tempoWarnings', icon: TriangleAlert, kind: 'switch', Extra: TempoWarningsExtra,
@@ -155,20 +105,11 @@ export const PLAYBACK_DEFS: SettingDef[] = [
     Control: () => { const v = useStore(s => s.tempoWarningsEnabled); return <Switch value={v} onChange={useStore.getState().setTempoWarningsEnabled} label={t`Tempo warnings`} /> },
   },
   {
-    id: 'countIn', icon: Numbers, kind: 'switch', Extra: CountInExtra,
-    Control: () => { const v = useStore(s => s.countInEnabled); return <Switch value={v} onChange={useStore.getState().setCountInEnabled} label={t`Count-in`} /> },
-  },
-  {
     id: 'skipEmptyBars', icon: SkipForward, kind: 'switch', Extra: SkipEmptyBarsExtra,
     Description: () => <>
-      {t`Songs that begin with silent bars open with the music on bar 1: the piano roll, bar numbers, playback, loops and step-through all start there. Your files are never changed — switch it off to see a song exactly as written. Switching this on switches off Chord Transcription, whose charts number the bars as the file has them.`}
+      {t`Songs that begin with silent bars open with the music on bar 1: the piano roll, bar numbers, playback, loops and step-through all start there. Your files are never changed — switch it off to see a song exactly as written.`}
     </>,
     Control: () => { const v = useStore(s => s.skipEmptyBars); return <Switch value={v} onChange={x => { useStore.getState().setSkipEmptyBars(x); void applySkipEmptyBarsChange() }} label={t`Skip empty bars at the start`} /> },
-  },
-  {
-    id: 'loopRegion', icon: Repeat, kind: 'switch',
-    Control: () => { const v = useStore(s => s.loopRegionEnabled); return <Switch value={v} onChange={useStore.getState().setLoopRegionEnabled} label={t`Loop region`} /> },
-    Description: () => <>{t`Shows a strip to select and loop-play a section. Alt+Click & drag to select. Click`} <InlineIcon><Repeat size={11} /></InlineIcon> {t`icon to loop.`}</>,
   },
   {
     id: 'tempoDisplay', icon: Gauge, kind: 'choice',
@@ -190,9 +131,5 @@ export const PLAYBACK_DEFS: SettingDef[] = [
   {
     id: 'mutedOnRoll', icon: Eye, kind: 'switch',
     Control: () => { const v = useStore(s => s.mutedOnRoll); return <Switch value={v} onChange={useStore.getState().setMutedOnRoll} label={t`Muted tracks stay on the roll`} /> },
-  },
-  {
-    id: 'focusMode', icon: Focus, kind: 'switch',
-    Control: () => { const v = useStore(s => s.autoMuteNonKeyboard); return <Switch value={v} onChange={useStore.getState().setAutoMuteNonKeyboard} label={t`Focus mode`} /> },
   },
 ]

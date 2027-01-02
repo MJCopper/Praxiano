@@ -20,16 +20,16 @@ import {
   Music2,
   Pencil,
 } from 'lucide-react'
-import { useCourse } from '../../store/curriculum'
 import { useStore } from '../../store'
 import { t } from '../../utils/i18n'
 import { isAndroidApp } from '../../platform/android/runtime'
 import { patterns, type Exercise } from '../../practice/training'
 import { Action, Card } from './Controls'
-import { visit, showPlayer } from './navigation'
+import { navigate, visit, showPlayer } from './navigation'
 
 function Navigation({ player }: { player: boolean }) {
   const current = useDestination()
+  const libraryOpen = useStore(s => s.settingsPanelOpen)
   const links = destinations()
   return (
     <nav className="training-nav ws-navigation app-no-drag" aria-label={t`Navigation`}>
@@ -41,17 +41,12 @@ function Navigation({ player }: { player: boolean }) {
         <Action
           key={id}
           aria-label={name}
-          data-tour={
-            player && id === 'practise'
-              ? 'practice-button'
-              : player && id === 'play'
-                ? 'practice-exit'
-                : undefined
-          }
           aria-keyshortcuts={`Alt+${index + 1}${index ? ' F' + (index+1) : ''}`}
           data-hint={isAndroidApp ? name : `${name} (${index ? 'F' + (index+1) + ' · ' : ''}Alt+${index + 1})`}
           aria-current={current === id ? 'page' : undefined}
-          onClick={() => visit(id)}
+          data-library-toggle={id === 'learn' || undefined}
+          aria-expanded={id === 'learn' ? libraryOpen : undefined}
+          onClick={() => navigate(id)}
         >
           <Icon size={18} />
           <span>{name}</span>
@@ -112,9 +107,7 @@ export function PlayerNavigation({
 
 export function Studio() {
   const openEditor = useSongEditor()
-  const notesEnabled = useStore(s => s.noteEditorEnabled)
   const midi = useStore((s) => s.midi)
-  const audio = useStore((s) => s.exportAudioEnabled)
   const [exporting, exportAudio] = useState(false)
   const [notice, report] = useState('')
   const raw = midi?._origRaw ?? midi?._unmovedRaw ?? midi?._raw
@@ -154,6 +147,7 @@ export function Studio() {
         </Card>
         <Card title={t`Arrange and edit`}>
           {tool('arrange')}
+          {tool('hands')}
           {tool('letters')}
           {!isAndroidApp && (
             <>
@@ -163,12 +157,12 @@ export function Studio() {
                 disabled={!midi}
                 run={() => openEditor('playback', () => showPlayer(false))}
               />
-              {notesEnabled && <ToolAction
+              <ToolAction
                 icon={AudioLines}
                 label={t`MIDI note editor`}
                 disabled={!midi}
                 run={() => openEditor('notes', () => showPlayer(false))}
-              />}
+              />
               <ToolAction
                 icon={ListTree}
                 label={t`Tracks`}
@@ -197,7 +191,7 @@ export function Studio() {
         </Card>
         <Card title={t`Export`}>
           <ToolAction icon={FileMusic} label={t`Save MIDI copy`} disabled={!raw} run={saveCopy} />
-          {!isAndroidApp && audio && (
+          {!isAndroidApp && (
             <ToolAction
               icon={FileAudio}
               label={t`Export audio`}
@@ -316,30 +310,6 @@ export function Skills({
           ))}
         </Card>
       ))}
-      <Card title={t`Library`}>
-        {['Finger Exercises', 'Clementi Piano Method'].map((category) => (
-          <Action
-            key={category}
-            onClick={() => {
-              useCourse.setState({
-                category,
-                folder: '',
-                tag: '',
-                search: '',
-                level: '',
-                hands: '',
-                status: '',
-                fit: false,
-                stars: false,
-                offset: 0,
-              })
-              visit('learn')
-            }}
-          >
-            {category}
-          </Action>
-        ))}
-      </Card>
     </div>
   )
 }

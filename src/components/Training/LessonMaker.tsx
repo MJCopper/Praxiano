@@ -1,3 +1,4 @@
+import { KEYBOARD_SIZES, PIANO_RANGES } from '../../utils/keyLayout'
 import { registerCopy } from '../../store/curriculum'
 import { useState } from 'react'
 import { t } from '../../utils/i18n'
@@ -111,12 +112,12 @@ export function LessonMaker() {
           value={fit}
           onChange={(e) => {
             setFit(+e.target.value)
-            setBase(+e.target.value === 88 ? 21 : 48)
+            setBase(PIANO_RANGES[+e.target.value]?.min ?? 48)
           }}
         >
           <option value="0">{t`Original octaves`}</option>
           <option value="-1">{t`Current keyboard`}</option>
-          {[25, 37, 49, 61, 88].map((n) => (
+          {KEYBOARD_SIZES.map((n) => (
             <option key={n} value={n}>{t`${n} keys`}</option>
           ))}
         </select>

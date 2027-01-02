@@ -1,6 +1,6 @@
 import { useRangeCue } from '../../practice/rangePlan'
 import { chooseKeyboardSize } from './keyboardPreference'
-import { useMemo, useState, useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react'
+import { useState, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { useStore } from '../../store'
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react'
 import { usePracticing } from '../../piano/usePianoTransport'
@@ -10,12 +10,11 @@ import { stepEvents } from '../../utils/stepThrough'
 import { t } from '../../utils/i18n'
 import Tooltip from '../Tooltip'
 import type { KeyboardSize } from '../../types'
-import { STANDARD_SIZES, PORTABLE_SIZES, isPortableSize, octaveLimits } from '../../utils/keyLayout'
+import { KEYBOARD_SIZES, STANDARD_SIZES, PORTABLE_SIZES, isPortableSize, octaveLimits } from '../../utils/keyLayout'
 import { targetRange } from '../../utils/keyView'
 import { getNoteLabel } from '../../utils/noteNames'
 
-const SIZES: KeyboardSize[] = [...STANDARD_SIZES]
-const PORTABLE: KeyboardSize[] = [...PORTABLE_SIZES]
+
 
 function ChordDisplayToggle() {
   const { info } = useLayoutChoice()
@@ -44,7 +43,6 @@ export default function KeyboardControls({ dismiss, mobile }: { dismiss?: () => 
   const midiEditorOpen    = useStore((s) => s.midiEditorOpen)
   const undockBlocked = chordExplorerOpen || scaleExplorerOpen || mixerOpen || midiEditorOpen
 
-  const portableKeyboards = useStore((s) => s.portableKeyboards)
 
   const isDocked = keyboardMode === 'docked'
   const { info } = useLayoutChoice()
@@ -92,12 +90,11 @@ export default function KeyboardControls({ dismiss, mobile }: { dismiss?: () => 
   }, [isDocked, stepThroughEnabled])
 
   if (dismiss) {
-    const sizes = portableKeyboards || isPortableSize(keyboardSize) ? [...PORTABLE, ...SIZES] : SIZES
     return (
       <div className="pf-piano-options">
         <label>{t`Keyboard size`}
           <select value={keyboardSize} onChange={e => chooseKeyboardSize(Number(e.target.value) as KeyboardSize)}>
-            {sizes.map(n => <option key={n} value={n}>{t`${n} keys`}</option>)}
+            {KEYBOARD_SIZES.map(n => <option key={n} value={n}>{t`${n} keys`}</option>)}
           </select>
         </label>
         {isPortableSize(keyboardSize) && <div className="pf-piano-row"><OctaveControls size={keyboardSize} /></div>}
@@ -134,26 +131,19 @@ export default function KeyboardControls({ dismiss, mobile }: { dismiss?: () => 
     >
       {/* ── Left: key size selector + dock/float toggle ──────────────────────── */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', justifySelf: 'start', minWidth: 0 }}>
-        {/* ── Portable keyboards (Settings › Keyboard): 25 / 37 / 49 keys first,
-            smallest to largest left to right, then a thin line and 61 / 73 / 88:
-            one row of six evenly spaced sizes. On 25 / 37 / 49 their octave
-            buttons ‹ C3–C5 › show at the far left; on 61 / 73 / 88 they take
-            no room at all (the user's call: no empty gap). ── */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)' }}>
-          {portableKeyboards && <>
             {isPortableSize(keyboardSize) && (
               <span style={{ display: 'flex', marginRight: 'var(--space-2)' }}>
                 <OctaveControls size={keyboardSize} />
               </span>
             )}
-            {PORTABLE.map(n => (
+            {PORTABLE_SIZES.map(n => (
               <Tooltip key={n} title={t`Switch to ${n}-key layout`} oneLine>
                 <SizeButton active={keyboardSize === n} onClick={() => chooseKeyboardSize(n)}>{n}</SizeButton>
               </Tooltip>
             ))}
             <div aria-hidden style={{ width: 1, height: 10, background: 'var(--border)' }} />
-          </>}
-          {SIZES.map((size) => (
+          {STANDARD_SIZES.map((size) => (
             <Tooltip key={size} title={t`Switch to ${size}-key layout`} oneLine>
             <button
               onClick={() => chooseKeyboardSize(size)}
@@ -233,7 +223,7 @@ export default function KeyboardControls({ dismiss, mobile }: { dismiss?: () => 
   )
 }
 
-// ── Octave buttons for a portable size (25 / 37 / 49): ‹ C3–C5 › ─────────────
+// ── Octave buttons for a portable size (25 / 32 / 37 / 49): ‹ C3–C5 › ─────────────
 function OctaveControls({ size }: { size: KeyboardSize }) {
   const octave = useStore(s => s.keyboardOctave)
   const naming = useStore(s => s.noteNaming)

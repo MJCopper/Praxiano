@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="praxiano_launcher_background">#02020D</color>
-    <!-- Android 7 uses the original artwork without an adaptive mask. -->
-    <item type="mipmap" name="praxiano_launcher">@drawable/praxiano_launcher</item>
 </resources>

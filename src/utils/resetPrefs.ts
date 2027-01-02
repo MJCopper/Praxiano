@@ -1,6 +1,6 @@
 // ── Starting over (6. 12. 2026, the user) ───────────────────────────────────
 // Reset settings (Settings › Reset, for everyone): every option back to how a
-// new install starts, the first-start tours shown again. What you made with
+// new install starts. What you made with
 // your songs stays: the Library folder, tags, favourites, hidden songs, tapped
 // tempos, the playlist (and practice history, kept in its own folder). The
 // keyboards Praxiano has measured stay unless you tick them too.
@@ -42,9 +42,6 @@ export const SONG_KEYS: string[] = LIBRARY_PARTS.flatMap(p => PART_KEYS[p])
 /** The keyboards Praxiano has met and measured, inside midiSettings (store/midiSettings.ts resetPrefs keeps the same) */
 export const KEYBOARD_FIELDS = ['seenDevices', 'lastDevice', 'keyRanges', 'rangeAsked', 'keyLights']
 
-/** A new install's tours: all still to show (utils/tours.ts) */
-export const FRESH_TOURS = { firstLaunch: false, firstSong: false, practice: false }
-
 /** The settings file after Reset settings */
 export function resetSettings(prefs: Prefs, opts: { keyboards: boolean }): Prefs {
   const out: Prefs = {}
@@ -55,7 +52,6 @@ export function resetSettings(prefs: Prefs, opts: { keyboards: boolean }): Prefs
     for (const f of KEYBOARD_FIELDS) if (f in (midi as Prefs)) kept[f] = (midi as Prefs)[f]
     if (Object.keys(kept).length) out.midiSettings = kept
   }
-  out.tours = { ...FRESH_TOURS }
   return out
 }
 

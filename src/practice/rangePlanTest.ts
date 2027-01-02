@@ -10,6 +10,13 @@ export function runRangePlanTest() {
   assert.deepEqual(octaveRoute(-1,1,base), {reset:false,steps:2})
   assert.deepEqual(octaveRoute(3,0,base), {reset:true,steps:0})
   assert.deepEqual(octaveRoute(-3,1,{low:36,high:84}), {reset:false,steps:4})
+  const keyStep32 = { low: 41, high: 72 }
+  assert.deepEqual(octaveRoute(-3, 1, keyStep32), { reset: true, steps: 1 })
+  for (const guided of [false, true]) {
+    const edges = [note(5, 0), note(108, 1)]
+    planOctaves(edges, keyStep32, .03, guided)
+    assert.deepEqual(edges.map(n => n.octave), [-3, 3])
+  }
   const returnTrip = [note(120,0), note(60,1)]
   planOctaves(returnTrip,base,.03)
   assert.deepEqual(returnTrip.map(n => n.octave),[3,1], 'automatic favours the closest octave')

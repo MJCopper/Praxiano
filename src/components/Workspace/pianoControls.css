@@ -10,7 +10,6 @@
   }
 }
 .pf-bar,
-.pf-dock,
 .pf-info {
   font: 500 13px/1.35 var(--font-ui);
   color: var(--text-active);
@@ -19,8 +18,7 @@
 .pf-bar,
 .pf-time,
 .pf-speed,
-.pf-info,
-.pf-tabs {
+.pf-info {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -41,8 +39,7 @@
   text-overflow: ellipsis;
   font-weight: 600;
 }
-.pf-bar button:not(.toolbar-icon-action) svg,
-.pf-dock button > svg {
+.pf-bar button:not(.toolbar-icon-action) svg {
   width: 17px;
   height: 17px;
   flex: none;
@@ -53,7 +50,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-:is(.pf-bar, .pf-dock) :is(button, select, input[type='number']) {
+.pf-bar :is(button, select, input[type='number']) {
   font: inherit;
   color: inherit;
   background: var(--bg-tile);
@@ -71,16 +68,16 @@
   background: transparent;
   border-color: transparent;
 }
-:is(.pf-bar, .pf-dock) button:is(:hover, [aria-pressed='true']):not(:disabled) {
+.pf-bar button:is(:hover, [aria-pressed='true']):not(:disabled) {
   color: var(--text-amber);
   background: var(--state-hover-bg);
   border-color: currentColor;
 }
-:is(.pf-bar, .pf-dock) button:disabled {
+.pf-bar button:disabled {
   opacity: 0.5;
   cursor: default;
 }
-:is(.pf-bar, .pf-dock) :focus-visible {
+.pf-bar :focus-visible {
   outline: 2px solid var(--text-amber);
   outline-offset: -2px;
 }
@@ -88,8 +85,7 @@
   max-width: 125px;
   flex: none;
 }
-.pf-bar .ws-stepper,
-.pf-dock .ws-stepper {
+.pf-bar .ws-stepper {
   display: flex;
   align-items: center;
   gap: 2px;
@@ -99,11 +95,11 @@
 .pf-info {
   font-variant-numeric: tabular-nums;
 }
-:is(.pf-speed, .pf-dock) .ws-stepper button {
+.pf-speed .ws-stepper button {
   min-width: var(--pf-hit);
   font-size: 17px;
 }
-:is(.pf-speed, .pf-dock) .ws-stepper input {
+.pf-speed .ws-stepper input {
   width: 48px;
   text-align: center;
   appearance: textfield;
@@ -118,42 +114,12 @@
   max-width: 480px;
   font-size: 12px;
 }
-.pf-time input,
-.pf-dock input[type='range'] {
+.pf-time input {
   flex: 1;
   min-width: 42px;
   width: 100%;
   accent-color: var(--text-amber);
   height: var(--pf-hit);
-}
-.pf-dock .pf-time {
-  flex: none;
-}
-.pf-dock {
-  box-sizing: border-box;
-  min-width: 0;
-  padding: 12px;
-}
-.pf-dock {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.pf-dock > * {
-  flex-shrink: 0;
-}
-.pf-dock button {
-  display: inline-flex;
-  justify-content: center;
-  gap: 6px;
-  align-items: center;
-  min-width: var(--pf-hit);
-}
-.pf-tabs {
-  flex-wrap: wrap;
-}
-.pf-tabs button {
-  flex: 1;
 }
 .pf-info {
   height: 34px;
@@ -188,16 +154,6 @@
   .pf-bar {
     gap: 2px;
     padding-inline: 3px;
-  }
-}
-@media (max-width: 759px), (max-height: 499px) {
-  .pf-dock {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
-    align-content: start;
-  }
-  .pf-tabs {
-    grid-column: 1/-1;
   }
 }
 
@@ -239,6 +195,31 @@
   pointer-events: none;
 }
 .pf-roll-info[hidden] { display: none; }
+/* The toolbar's scrubber sits above the other readouts while the bar is hidden. */
+.pf-roll-info .pf-time {
+  width: min(360px, 34vw);
+  min-width: 0;
+  font: 600 12px/1.4 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  text-shadow: 0 1px 3px #000, 0 0 2px #000;
+  user-select: none;
+}
+.pf-roll-info .pf-time input {
+  pointer-events: auto;
+  touch-action: none;
+  margin: 0;
+  height: 26px;
+}
+@media (pointer: coarse) {
+  .pf-roll-info .pf-time input { height: 40px; }
+}
+@media (max-width: 600px) {
+  .pf-roll-info .pf-time span:last-child { display: none; }
+}
+@media (max-width: 360px) {
+  .pf-roll-info .pf-time span { display: none; }
+}
 .pf-chord {
   pointer-events: auto;
   max-width: min(155px, 45vw);
@@ -290,15 +271,4 @@
   flex-grow: 0;
   flex-basis: 36%;
   margin-right: auto;
-}
-.pf-touch-controls { min-width: 0; }
-.pf-touch-controls .pf-tabs { padding: 6px 12px; }
-.pf-touch-controls .pf-tabs button {
-  background: var(--bg-tile);
-  border: var(--pf-edge);
-  border-radius: var(--pf-curve);
-}
-.pf-touch-controls .pf-tabs button[aria-pressed='true'] {
-  color: var(--text-amber);
-  border-color: currentColor;
 }

@@ -26,7 +26,7 @@ export function PlayerActions({ close, openMixer, browsing }: { close: () => voi
   )
 }
 
-export function InstrumentButton({ close }: { close?: () => void }) {
+export function InstrumentButton({ close, root }: { close?: () => void; root?: boolean }) {
   const external = useStore((s) => s.audioEngine === 'external')
   const vstMode = useMidiSettings((s) => s.vstMode)
   const ready = useMidiSettings(
@@ -37,7 +37,7 @@ export function InstrumentButton({ close }: { close?: () => void }) {
 
   if (close) return (
     <button type="button" data-hint={t`Instrument editor`} onClick={() => { close(); void vst.command('editor') }}>
-      <SlidersVertical size={18} />{t`Instrument`}
+      <SlidersVertical size={root ? 19 : 18} />{root ? t`VST Instrument` : t`Instrument`}
     </button>
   )
   return (

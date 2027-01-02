@@ -67,7 +67,7 @@ export function PracticeModes({ close }: { close?: () => void }) {
       ) : (
         <>
           <div className="mode-buttons" role="group" aria-label={t`Practice mode`}>
-            <PracticeToggles placement="menu" />
+            <PracticeToggles />
             <button
               aria-pressed={p.ramp}
               disabled={p.trial}
@@ -78,7 +78,7 @@ export function PracticeModes({ close }: { close?: () => void }) {
             <label>
               <input type="checkbox" checked={p.hearMine} onChange={e => setHearMine(e.currentTarget.checked)} />
               {t`Guide audio`}
-              <small>{t`Play my part quietly with me`}</small>
+              <small>{t`Quietly play notes I miss`}</small>
             </label>
           )}
           {p.ramp && (

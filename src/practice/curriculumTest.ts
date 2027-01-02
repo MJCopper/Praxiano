@@ -103,6 +103,14 @@ export async function runCurriculumTest() {
     c = item('Artist - Other - Simple')
   assert.equal(a.group, b.group)
   assert.notEqual(a.group, c.group)
+  // Folder names alone must never change ranking or the warm-up.
+  const legacy = { ...defaults, method: true }
+  for (const category of ['Finger Exercises', 'Clementi Piano Method', 'My collection']) {
+    const song = { ...a, category }
+    assert.equal(recommend([song], range, legacy, 3)[0].i, song)
+    assert.equal(recommend([song, b], range, { ...legacy, ability: 3 }, 3)[0].i, b)
+    assert.deepEqual(daily([song], range, legacy, 15, 3), daily([a], range, defaults, 15, 3))
+  }
   assert.equal(recommend([a, b], range, { ...defaults, ability: 3 }, 3)[0].i, b)
   assert.equal(recommend([a, b], range, defaults, 3)[0].i, a)
   assert.equal(recommend([{ ...a, edit: { exclude: true } }], range, defaults, 3).length, 0)
@@ -179,6 +187,17 @@ export async function runCurriculumTest() {
       v: 1, sessions: [{ id: 2, takes: Array.from({ length: 501 }, (_, i) =>
         ({ ...k, at: 100002000, blockId: 'block-' + i })) }],
     }, exact ? { key: b.path } : {}))
+    const pageSizes: number[] = []
+    const library = await catalogue({ paths: [a.path, b.path] }, exact, cmd => {
+      const rows = query(cmd)
+      if (cmd.sql.includes('FROM takes')) pageSizes.push(rows.length)
+      return rows
+    }, batch)
+    assert.deepEqual(pageSizes, [250, 250, 3])
+    assert.equal(library.find(row => row.path === a.path)?.progress.count, 2)
+    const long = library.find(row => row.path === b.path)!.progress
+    assert.equal(long.count, 501)
+    assert.equal(long.weak?.count, 10)
     for (let j = 0; j < 502; j++)
       db.prepare('INSERT INTO training_attempts VALUES(?,?,?,?)').run(
         String(j).padStart(3, '0'),

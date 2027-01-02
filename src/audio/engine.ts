@@ -42,6 +42,3 @@ export function setMasterCompressor(enabled: boolean, preset: number) {
   native.nativeSetMasterCompressor(enabled, preset)
 }
 export const COMPRESSOR_PRESETS = samples.COMPRESSOR_PRESETS
-
-/** Engines whose mixer has per-channel effects and a master section */
-export function hasMixerEffects(): boolean { return engine() === 'samples' || engine() === 'native' }

@@ -39,14 +39,6 @@ export function LearningPreferences() {
           </select>
         </label>
         <label>
-          <input
-            type="checkbox"
-            checked={rules.method}
-            onChange={() => changeRules({ method: !rules.method })}
-          />
-          {t`Follow Clementi in order`}
-        </label>
-        <label>
           <input type="checkbox" checked={rules.auto} onChange={() => changeRules({ auto: !rules.auto })} />
           {t`Automatically advance guided steps`}
         </label>

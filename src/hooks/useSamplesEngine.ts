@@ -1,6 +1,6 @@
 import { activeMidiData, scheduleSong } from '../audio/songSchedule'
 import { tempoRatio } from '../piano/mode'
-import { clearAllKeys } from '../piano/noteLifecycle'
+import { clearAllKeys } from '../store/playbackKeys'
 import {useInstrument} from '../audio/liveInstrument'
 import {awaitSoundBank} from '../audio/loadBank'
 import { attachMirror, monitorMic } from '../audio/studioMirror'
@@ -964,8 +964,7 @@ export function useSamplesEngine() {
         clearSchedule(); clearAllKeys()
       } else if (ps === 'playing' && (bpmChanged || transposeChanged || tracksChanged || state.midi !== previous.midi)) {
         buildSamplesPlayer(state.currentTime)
-      } else if (ps === 'playing' && (state.hitEffectScope !== previous.hitEffectScope ||
-          studioLightsChanged(previous.tracks, state.tracks))) {
+      } else if (ps === 'playing' && studioLightsChanged(previous.tracks, state.tracks)) {
         song?.refreshLights()
       }
     })

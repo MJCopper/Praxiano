@@ -1,3 +1,4 @@
+import { MIDI_STATS_BATCH } from '../practice/midiLibrarySql'
 import { handPlanStamp } from '../practice/readPracticeSong'
 import { songKey } from '../utils/songIdentity'
 import { base64ToBytes } from '../utils/base64'
@@ -33,33 +34,42 @@ export type Schedule = { date: string; blocks: Block[]; active?: string }
 export type Page = 'today' | 'learn' | 'practice' | 'exercises' | 'progress' | 'studio'
 const rulesKey = 'curriculum.rules.v1',
   planKey = 'curriculum.plan.v1'
-export const useCourse = create(() => ({
-  page: 'today' as Page,
-  tool: '',
-  drillBar: 0,
+export const libraryFilterDefaults = {
   folder: '',
   tag: '',
-  items: [] as Item[],
-  rules: defaults,
-  schedule: null as Schedule | null,
-  activeBar: 1,
-  repair: null as null | { path: string; bar: number; after: number },
-  selected: '',
   practisedOnly: false,
-  orderBy: 'category',
+  orderBy: '',
   search: '',
   category: '',
   level: '',
   hands: '',
   status: '',
   fit: false,
+  lyricsOnly: false,
   stars: false,
-  offset: 0,
+}
+export const useCourse = create(() => ({
+  page: 'today' as Page,
+  libraryView: 'files' as 'files' | 'details' | 'queue',
+  libraryReturn: 'files' as 'files' | 'queue',
+  replacement: '',
+  filesFolder: null as string | null,
+  requestedExercise: null as Exercise | null,
+  tool: '',
+  drillBar: 0,
+  items: [] as Item[],
+  rules: defaults,
+  schedule: null as Schedule | null,
+  activeBar: 1,
+  repair: null as null | { path: string; bar: number; after: number },
+  selected: '',
+  ...libraryFilterDefaults,
   busy: false,
   checked: 0,
   error: false,
   ready: false,
   paused: false,
+  retryScan: 0,
 }))
 const set = useCourse.setState
 let pending = Promise.resolve()
@@ -176,8 +186,6 @@ export function scan(files: { path: string }[], retry = false) {
     const links = prefs['lessons.links'] ?? {}
 
     set({ busy: true, checked: 0 })
-    while (current() && blocked()) await wait(250)
-    if (!current()) return
     const selected = useStore.getState().midi?._filePath
     const planned = new Set((useCourse.getState().schedule ?? plan)?.blocks?.map((b) => b.path))
     const priority = (p: string) =>
@@ -186,8 +194,8 @@ export function scan(files: { path: string }[], retry = false) {
         : /[\\/]Lessons[\\/]| - (Simple|Easy|Medium|Hard)\.midi?$/i.test(p)
           ? 1
           : 2
-    const paths = [...new Set(files.map((f) => f.path).filter((p) => /\.midi?$/i.test(p)))]
-    if (selected && !paths.includes(selected) && /\.midi?$/i.test(selected)) paths.unshift(selected)
+    const paths = [...new Set(files.map((f) => f.path).filter((p) => /\.(midi?|kar)$/i.test(p)))]
+    if (selected && !paths.includes(selected) && /\.(midi?|kar)$/i.test(selected)) paths.unshift(selected)
     const priorities = new Map(paths.map((path) => [path, priority(path)]))
     paths.sort((a, b) => priorities.get(a)! - priorities.get(b)! || collator.compare(a, b))
     const previous = new Map(useCourse.getState().items.map((i) => [i.path, i]))
@@ -211,9 +219,15 @@ export function scan(files: { path: string }[], retry = false) {
         : {}),
     })
     let last = 0
+    let dirty = false
     function publish(checked: number, force = false) {
       if (!force && performance.now() - last < (items.length > 10000 ? 3500 : 600)) return
       last = performance.now()
+      if (!dirty && !edited.size) {
+        if (checked !== useCourse.getState().checked) set({ checked })
+        return
+      }
+      dirty = false
       for (const [path, edit] of edited) {
         const pos = positions.get(path)
         if (pos === undefined) continue
@@ -236,6 +250,7 @@ export function scan(files: { path: string }[], retry = false) {
         if (links[path] && !entry.edit?.group) entry.group = JSON.stringify([path, links[path]].sort())
         items[i + j] = entry
       }
+      dirty = true
       publish(0)
     }
     if (!current()) return
@@ -270,10 +285,10 @@ export function scan(files: { path: string }[], retry = false) {
       })
       if (moved) void savePlan({ ...saved, blocks })
     }
-    for (let i = 0; i < paths.length && current(); i += 24) {
+    for (let i = 0; i < paths.length && current(); i += MIDI_STATS_BATCH) {
       while (current() && blocked()) await wait(250)
       if (!current()) return
-      const chunk = paths.slice(i, i + 24)
+      const chunk = paths.slice(i, i + MIDI_STATS_BATCH)
       const stats = await api.statFiles(chunk)
       if (!current()) return
       const stamps = new Map(stats.map((s) => [s.path, '2/' + s.size + '/' + s.mtime]))
@@ -309,8 +324,9 @@ export function scan(files: { path: string }[], retry = false) {
           if (links[row.path] && !row.edit?.group)
             row.group = JSON.stringify([row.path, links[row.path]].sort())
           items[pos] = row
+          dirty = true
         }
-        publish(i + k + batch.length)
+        publish(batch[batch.length - 1] + 1)
       }
       missing.length = 0
       publish(i + chunk.length)

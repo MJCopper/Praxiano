@@ -24,3 +24,6 @@ mod cpal_driver;
 
 pub use engine::{Command, Engine, EngineConfig, OutputMode, Stats, LIVE_CH};
 pub use song::{Song, SongEvent};
+
+#[cfg(windows)]
+mod windows_device;

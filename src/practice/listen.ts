@@ -1,3 +1,4 @@
+import { practiceGuide } from './guidePlayer'
 import { effectiveRangeMode, outside, planOctaves, useRangeCue } from './rangePlan'
 import { CHORD_GRACE_SEC } from '../utils/midiParser'
 import { pianoClock } from '../piano/pianoClock'
@@ -59,7 +60,7 @@ export function expectedNotes(song = useStore.getState().midi): Expected[] {
     const oneHand = isHomogeneousHandTrack(tr?.notes ?? [])
     for (const n of tr?.notes ?? []) {
       const f = shownFinger(n as { finger?: number; fingerHint?: number })   // your fingering, or a suggestion when they're on (the key lights)
-      out.push({ midi: n.midi + shift, time: n.time, hand: ts.practiceHand, bar: barOf(n.time, s.barStarts) ?? 1, dur: n.duration, track: ts.index, noteHand: practicePartHand(ts.practiceHand, n, oneHand), ...(f ? { finger: f.finger, suggestedFinger: f.suggested } : {}) })
+      out.push({ midi: n.midi + shift, velocity: n.velocity, time: n.time, hand: ts.practiceHand, bar: barOf(n.time, s.barStarts) ?? 1, dur: n.duration, track: ts.index, noteHand: practicePartHand(ts.practiceHand, n, oneHand), ...(f ? { finger: f.finger, suggestedFinger: f.suggested } : {}) })
     }
   }
   return out
@@ -140,6 +141,7 @@ function fitExpectedNotes(notes: Expected[], range = listeningRange(), mode = us
 
 /** A fresh start on your part: what lies before the playhead isn't counted */
 export function rebuildListening(keepWaiting = false): void {
+  practiceGuide.stop()
   const s = useStore.getState()
   if (matcher) emit({ type: 'end', why: usePractice.getState().active ? 'change' : 'leave' })
   rangeChanged = false
@@ -198,6 +200,7 @@ function matchKey(k:{on:boolean;note:number;vel:number;at:number}) {
   if (!k.on || !matcher || !takingKeys()) return
   if (!acoustic() && useStore.getState().audioEngine === 'external' && !useMidiSettings.getState().externalConnected) return
   const wait = useWaiting.getState()
+  practiceGuide.silence(k.note)
   const played = { midi: k.note, time: wait.at ?? heardSongTime(k.at), vel: k.vel }
   const measure = useStore.getState().showFrameStats
   const start = measure ? performance.now() : 0

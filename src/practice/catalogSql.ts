@@ -1,5 +1,5 @@
 import { statement, songPathKey, insertIndexedSong, type SqlStatement, type SqlRow } from './historySql'
-import { describe, progress, type Entry, type Rules, type Item, defaults } from './curriculum'
+import { describe, fresh, addProgressTake, progressReader, type Entry, type Rules, type Item, defaults } from './curriculum'
 import type { TakeRecord } from './take'
 
 export const catalogSchema = [
@@ -93,21 +93,7 @@ export async function catalogue(
     ),
   )
   if (!entries.length) return []
-  const byId = new Map<number, TakeRecord[]>()
-  const takes = await query(
-    statement(
-      `SELECT t.song_id,t.data FROM songs s JOIN takes t ON t.song_id=s.id JOIN curriculum_versions v ON v.song_id=s.id WHERE s.path_key IN (${marks}) AND t.ended_at>=coalesce(v.since,0) ORDER BY t.song_id,t.ended_at,t.session_position,t.position`,
-      ...keys,
-    ),
-  )
-  for (const t of takes) {
-    const id = Number(t.song_id)
-    if (!byId.has(id)) byId.set(id, [])
-    try {
-      byId.get(id)!.push(JSON.parse(String(t.data)))
-    } catch {}
-  }
-  return entries.map((row) => {
+  const items: Item[] = entries.map((row) => {
     const p = describe({
       ...JSON.parse(String(row.data)),
       ...(row.metadata ? {metadata: JSON.parse(String(row.metadata))}: {}),
@@ -116,11 +102,41 @@ export async function catalogue(
       since: row.since,
       id: row.id,
     })
-    return {
-      ...p,
-      progress: progress(byId.get(Number(row.id)) ?? [], p.analysis?.hands ?? 4, req.rules ?? defaults),
-    }
+    return { ...p, progress: fresh() }
   })
+  const byId = new Map(items.map(item => [Number(item.id), item]))
+  const ids = Array.from(byId.keys())
+  const slots = ids.map(() => '?').join(',')
+  let current: Item | undefined
+  let reader: ReturnType<typeof progressReader> | undefined
+  let last: SqlRow | undefined
+  for (;;) {
+    const rows: SqlRow[] = await query(statement(
+      `SELECT t.song_id,t.ended_at,t.session_position,t.position,t.data
+       FROM takes t JOIN curriculum_versions v ON v.song_id=t.song_id
+       WHERE t.song_id IN (${slots}) AND t.ended_at>=v.since
+       ${last ? 'AND (t.song_id,t.ended_at,t.session_position,t.position) > (?,?,?,?)' : ''}
+       ORDER BY t.song_id,t.ended_at,t.session_position,t.position LIMIT 250`,
+      ...ids,
+      ...(last ? [last.song_id, last.ended_at, last.session_position, last.position] : []),
+    ))
+    for (const row of rows) {
+      const item = byId.get(Number(row.song_id))
+      if (!item) continue
+      if (!reader || current !== item) {
+        if (current && reader) current.progress = reader.finish()
+        current = item
+        reader = progressReader(item.analysis?.hands ?? 4, req.rules ?? defaults)
+      }
+      let take: TakeRecord
+      try { take = JSON.parse(String(row.data)) } catch { continue }
+      reader.add(take)
+    }
+    if (rows.length < 250) break
+    last = rows[rows.length - 1]
+  }
+  if (current && reader) current.progress = reader.finish()
+  return items
 }
 
 // Read the entire selected calendar year, independently of Dashboard's paging.
@@ -145,16 +161,15 @@ export async function courseYear(
     prior = -1,
     hand = 4,
     group = '',
-    takes: TakeRecord[] = []
+    summary = fresh()
   function flush() {
-    if (!takes.length) return
-    const p = progress(takes, hand, rules)
+    const p = summary
     if (p.passes >= rules.passes) {
       mastered++
       pieces.add(group)
       if (p.due <= Math.min(Date.now(), end - 1)) review++
     }
-    takes = []
+    summary = fresh()
   }
   // Seek past the full sort key. Multiple takes can finish at the same
   // millisecond, and a song can span several pages.
@@ -182,7 +197,7 @@ export async function courseYear(
           group = String(row.group_key ?? id)
           hand = row.info ? (JSON.parse(String(row.info)).analysis?.hands ?? 4) : 4
         }
-        if (k.at >= Number(row.since ?? 0)) takes.push(k)
+        if (k.at >= Number(row.since ?? 0)) addProgressTake(summary, k, hand, rules)
         songs.add(id)
         days.add(new Date(k.at).toDateString())
         seconds += k.realSec || 0

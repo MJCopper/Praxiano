@@ -20,9 +20,10 @@ interface TrackInfo { index: number; group?: string; isDrum?: boolean; program?:
 
 export function handColouredTracksOf(midi: ParsedMidi | null | undefined, tracks: TrackInfo[]): Set<number> {
   if (!midi) return EMPTY
-  const info = (i: number) => tracks.find(t => t.index === i)
+  const info = new Map<number, TrackInfo>()
+  for (const track of tracks) if (!info.has(track.index)) info.set(track.index, track)
   const sounding = midi.tracks.filter(t => t.notes.length > 0).map(t => {
-    const ts = info(t.index)
+    const ts = info.get(t.index)
     return { index: t.index, notes: t.notes.length, group: ts?.group ?? t.group, isDrum: ts?.isDrum ?? t.isDrum, program: ts?.program ?? (t as any).program }
   })
   const pick = (isPart: (t: typeof sounding[number]) => boolean): Set<number> | null => {
@@ -39,12 +40,14 @@ export function handColouredTracksOf(midi: ParsedMidi | null | undefined, tracks
     ?? EMPTY
 }
 
-// One answer per song and track list (the track list changes with every mute
-// or colour, the song only when another opens)
-let last: { midi: unknown; tracks: unknown; set: Set<number> } | null = null
+// Keep only the latest track configuration for each live song. A closed
+// song must be collectible even when Free Play never requests another lookup.
+const cache = new WeakMap<ParsedMidi, { tracks: TrackInfo[]; set: Set<number> }>()
 export function handColouredTracks(midi: ParsedMidi | null | undefined, tracks: TrackInfo[]): Set<number> {
-  if (last && last.midi === midi && last.tracks === tracks) return last.set
+  if (!midi) return EMPTY
+  const last = cache.get(midi)
+  if (last?.tracks === tracks) return last.set
   const set = handColouredTracksOf(midi, tracks)
-  last = { midi, tracks, set }
+  cache.set(midi, { tracks, set })
   return set
 }

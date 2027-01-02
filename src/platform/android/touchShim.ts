@@ -60,6 +60,9 @@ function fire(type: string, target: Element, t: Touch, extra: MouseEventInit = {
 }
 
 function onTouchStart(e: TouchEvent) {
+  // WebView can treat scripted focus after a tap as keyboard navigation.
+  const root = document.documentElement
+  if (!root.hasAttribute('data-android-touch')) root.setAttribute('data-android-touch', '')
   for (let i = 0; i < e.changedTouches.length; i++) {
     const t = e.changedTouches[i]
     if (tracked.has(t.identifier)) continue
@@ -131,7 +134,7 @@ function onTouchEnd(e: TouchEvent) {
 
 function focusIfFocusable(el: Element) {
   const f = el.closest('button, a, [tabindex], label') as HTMLElement | null
-  if (f && document.activeElement !== f) f.focus({ preventScroll: true })
+  if (f && !f.matches('button, [role="button"]') && document.activeElement !== f) f.focus({ preventScroll: true })
 }
 
 function cancelGestures(){
@@ -144,6 +147,10 @@ function cancelGestures(){
   primaryId=null
 }
 export function installTouchShim() {
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Tab' || event.key.startsWith('Arrow'))
+      document.documentElement.removeAttribute('data-android-touch')
+  }, true)
   window.addEventListener('blur',cancelGestures)
   window.addEventListener('praxiano-background',cancelGestures)
   window.addEventListener('orientationchange',cancelGestures)

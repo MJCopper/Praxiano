@@ -5,10 +5,7 @@ export type Hand = 'L' | 'R'
 
 // Canonical location for the note-hit visual effect pattern — the store and
 // components/PianoRoll/HitEffects.ts both import it from here.
-export type HitEffectPattern =
-  | 'neonGlow' | 'mist' | 'neonMist'
-  | 'glowBloom' | 'rippleRing' | 'particleBurst'
-  | 'smokePlume' | 'colorAura' | 'starburstNova' | 'cometTrail'
+export type HitEffectPattern = 'neonGlow' | 'neonMist' | 'particleBurst'
 
 // Downloadable extra SF2/SF3 sound libraries (Samples engine). 'generaluser-gs'
 // is the always-bundled default and is never downloaded/deleted. User-imported
@@ -156,6 +153,7 @@ export interface TrackState {
   // Practice mode: the part you play — silent unless you ask to hear it, but
   // always shown (utils/trackShown.ts). Never saved.
   practicePart?: boolean
+  practiceGuide?: boolean
   // which hand this piano track is, in practice mode (the song has one track per hand)
   practiceHand?: 'L' | 'R'
   // practice mode: a keyboard in the band (organ, harpsichord, another piano)
@@ -164,8 +162,7 @@ export interface TrackState {
   practiceOnRoll?: boolean
 }
 
-// 25, 37 and 49 are the portable sizes (Settings › Keyboard › Portable keyboards)
-export type KeyboardSize = 25 | 37 | 49 | 61 | 73 | 88
+export type KeyboardSize = typeof import('../utils/keyLayout').KEYBOARD_SIZES[number]
 export type KeyboardMode = 'docked' | 'floating'
 // 'sargam' names single notes on the keyboard and piano roll only (counted from Sa);
 // chord and key names stay Western, so everywhere else it reads as 'english'
@@ -187,6 +184,8 @@ export interface MidiFileResult {
 }
 
 export interface LibraryFile {
+  /** Absent for older imports until the lyrics cache has been populated. */
+  lyrics?: boolean
   name: string
   path: string
 }
@@ -235,13 +234,9 @@ declare global {
       scanMidiFolder:      (path: string) => Promise<LibraryFile[]>
       /** a lesson version's original (its kept path, or the same name), null if gone */
       originalOf:          (path: string) => Promise<string | null>
-      /** songs with marks (tags, queue, stars, hidden) moved outside Praxiano, and where to (electron/movedSongs.ts) */
-      findMovedSongs:      (wanted: string[], library: string[], dryRun?: boolean) => Promise<{ oldPath: string; newPath: string }[]>
       versionsOf:          (path: string) => Promise<{ original: string | null; versions: { path: string; n: number }[] }>
       /** a lesson version (_PRAXIANO_vN only) to the bin */
       removeVersion:       (path: string) => Promise<{ ok: boolean; message?: string }>
-      getDemoFolder:       () => Promise<string | null>
-      readLicenses:        () => Promise<{ praxiano: string; thirdParty: string } | null>
       loadMidiFromPath:    (path: string) => Promise<MidiFileResult | null>
       // Export to audio: writes to <library>/Praxiano/Exports, returns the saved path
       saveExport:          (songPath: string, libraryFolder: string | null, fileName: string, bytes: Uint8Array) => Promise<string>
@@ -250,7 +245,7 @@ declare global {
       windowMinimize:      () => Promise<void>
       windowMaximize:      () => Promise<void>
       windowClose:         () => Promise<void>
-      transcriptGenerate:  (midiPath: string, noteNaming: string, accidentals: string) => Promise<{ success: boolean; path?: string; error?: string }>
+      transcriptGenerate:  (midiPath: string, noteNaming: string, accidentals: string) => Promise<{ success: boolean; canceled?: boolean; path?: string; error?: string }>
       saveFileDialog:      (opts: { defaultPath: string; filters: { name: string; extensions: string[] }[] }) => Promise<string | null>
       saveMidiEditor:      (payload: { filePath: string; outputPath: string; includedTracks: { index: number; newProgram: number; name?: string; color?: string; splitHand?: 'L' | 'R'; visible?: boolean; showOnKeyboard?: boolean; muted?: boolean }[]; mergeGroups: number[][]; mixer?: { index: number; volume: number; pan: number; chorus: number; reverb: number }[]; rhMaxFingers?: number; lhMaxFingers?: number; bpmRatio?: number; transposeSemitones?: number; finalKey?: { semitone: number; isMinor: boolean }; handsUnchecked?: boolean; joinChopped?: number[] }) => Promise<{ ok: boolean; message: string; filePath?: string; fileName?: string; base64?: string }>
       saveMixerChannels:   (payload: { filePath: string; channels: { index: number; volume: number; pan: number; chorus: number; reverb: number }[] }) => Promise<{ ok: boolean; message?: string; filePath?: string; fileName?: string; base64?: string }>
@@ -318,8 +313,10 @@ declare global {
       vst?: {
         available(): Promise<boolean>
         scan(): Promise<{ id: string; name: string }[]>
-        open(id: string): Promise<string | null>
+        open(id: string, driver?: string): Promise<string | null>
+        release?(): Promise<void>
         command(cmd: 'editor' | 'device' | 'save' | 'close' | number[]): void
+        onDevice?(fn: (id: string, description: string) => void): () => void
         onLatency(fn:(id:string,us:number)=>void):()=>void
         onExit(fn: (id: string) => void): () => void
       }
@@ -353,7 +350,6 @@ declare global {
       checkForUpdates:     () => Promise<void>
       getNewVersion:       () => Promise<string | null>
       importClientPrefs?: (prefs: Record<string, unknown>) => Promise<Record<string, unknown>>
-      setLanguage:         (code: string) => Promise<void>
       // Translations (Settings > Translations)
       i18nBoot:            () => import('../../electron/translations').BootState
       i18nRefresh:         (force?: boolean) => Promise<{ stats: import('../i18n/readiness').LangStats[] | null; remote: import('../i18n/readiness').Snapshot | null; fetchedAt: number | null; offline: boolean }>
@@ -369,9 +365,8 @@ declare global {
       // App zoom (Ctrl +/−/0)
       getZoom:             () => Promise<{ percent: number; steps: number[]; max: number }>
       setZoom:             (percent: number) => Promise<{ percent: number; capped: boolean } | null>
-      setFitToWindow?:     (on: boolean) => Promise<void>
-      onZoomChanged:       (fn: (data: { percent: number; capped: boolean }) => void) => void
-      offZoomChanged:      (fn: (data: { percent: number; capped: boolean }) => void) => void
+      onZoomChanged:       (fn: (data: { percent: number; capped: boolean; max: number; automatic: boolean }) => void) => void
+      offZoomChanged:      (fn: (data: { percent: number; capped: boolean; max: number; automatic: boolean }) => void) => void
     }
   }
 }
@@ -417,7 +412,7 @@ export interface TapSession {
 // ── Settings window group ids
 export type SettingsGroupId =
   // 'playback-editing' is the Playback group (its id kept so saved choices still apply)
-  | 'audio' | 'sync' | 'midi-files-library' | 'playback-editing' | 'practice' | 'editing'
-  | 'notation' | 'keyboard' | 'piano-roll' | 'appearance' | 'controls' | 'midi' | 'language' | 'reset'
+  | 'audio' | 'sync' | 'playback-editing' | 'practice'
+  | 'notation' | 'keyboard' | 'piano-roll' | 'midi' | 'advanced'
   // dev mode only (simAvailable): every test tool
   | 'devtools'

@@ -12,7 +12,6 @@ import { NES } from '../utils/noteEditorState'
 import { focusRole } from '../utils/keyboardGroups'
 import type { SongCheck } from './songCheck'
 import { songCheckOf } from './songCheckOf'
-import { openSongByPath } from '../utils/queueControl'
 import { HAND_ASSIGN_GROUPS } from '../utils/keyboardGroups'
 import { meterFromDrums, type MeterFix } from '../utils/meterCheck'
 import { rememberPracticePlace } from './editRoundTrip'
@@ -21,7 +20,6 @@ import { sameSongSwap } from './handsApart'
 import { usePractice, type PracticeWay, type PracticeView, type PracticeHand, type GateReason } from './practiceState'
 export { usePractice, type PracticeWay, type PracticeView, type PracticeHand, type GateReason } from './practiceState'
 
-export const PRACTICE_SIZES: KeyboardSize[] = [61, 73, 88]
 
 // A queued transport operation or visual belongs to one song and part.
 // Changing either invalidates it without releasing physical keys.
@@ -44,17 +42,20 @@ usePractice.subscribe((state, previous) => {
 // ── Your choices, remembered ─────────────────────────────────────────────────
 // Practice starts with Play along, both hands, the whole band, and Wait on.
 // What you choose (the way of
-// playing, hands, waiting, your part heard or not, the level, the view, what
+// playing, hands, your part heard or not, the level, the view, what
 // you hear of the band) is kept: from song to song and from one day to the next.
-interface Choices { way: PracticeWay; hand: PracticeHand; waitOn: boolean; hearMine: boolean; level: 1 | 2 | 3; view: PracticeView; band: BandPreset }
-const FIRST_CHOICES: Choices = { way: 'practise', hand: 'B', waitOn: true, hearMine: false, level: 1, view: 'roll', band: 'band' }
+interface Choices { way: PracticeWay; hand: PracticeHand; hearMine: boolean; level: 1 | 2 | 3; view: PracticeView; band: BandPreset }
+const FIRST_CHOICES: Choices = { way: 'practise', hand: 'B', hearMine: false, level: 1, view: 'roll', band: 'band' }
 let choices: Choices = { ...FIRST_CHOICES }
 let choicesLoaded = false
 void window.electronAPI?.getPrefs?.(['practiceChoices']).then((p: any) => {
   const c = p?.practiceChoices
-  if (c && typeof c === 'object') choices = { ...FIRST_CHOICES, ...c }
+  if (c && typeof c === 'object') {
+    const { waitOn: _legacyWait, ...saved } = c
+    choices = { ...FIRST_CHOICES, ...saved }
+  }
   // Wait for me became Play along with Wait on (25. 11., the user: two ways do it all)
-  if ((choices.way as string) === 'wait') choices = { ...choices, way: 'practise', hand: 'B', waitOn: true }
+  if ((choices.way as string) === 'wait') choices = { ...choices, way: 'practise', hand: 'B' }
   if(!usePractice.getState().active && usePractice.getState().view==='roll' &&
     ['roll','split','score','letters','keyboard'].includes(choices.view))usePractice.setState({view:choices.view})
   choicesLoaded = true
@@ -118,7 +119,6 @@ export function applyMeterFix(fix: MeterFix): void {
 // hands: each piano track the player practises, and its hand (one or two tracks)
 export function practiceGate(): { ok: true; hands: Record<number, 'L' | 'R'>; onlyHand: 'L' | 'R' | null } | { ok: false; reason: GateReason; passages?: number; pianos?: number } {
   const s = useStore.getState()
-  if (!s.practiceModeEnabled) return { ok: false, reason: 'off' }
   if (!s.midi) return { ok: false, reason: 'no-song' }
   if (s.noteEditorActive) return { ok: false, reason: 'editing' }
   const st = currentSongPractice()!
@@ -142,7 +142,6 @@ let before: {
  *  (picked inside practice mode) */
 export function canEnterPractice(): { ok: true } | { ok: false; reason: GateReason | 'no-queue' } {
   const s = useStore.getState()
-  if (!s.practiceModeEnabled) return { ok: false, reason: 'off' }
   if (s.noteEditorActive) return { ok: false, reason: 'editing' }
   if (practiceGate().ok || s.queue.paths.length > 0) return { ok: true }
   const g = practiceGate()
@@ -195,12 +194,10 @@ export function leavePractice(): void {
   if (s.playbackState === 'playing') useStore.setState({ playbackState: 'paused' })
   if (s.practiceMix) s.setPracticeTracks(false)
   usePractice.setState({ lesson: null, guidedHand: null, active: false, onlyHand: null, songReady: false, notReady: null, trial: false, trialCard: false })
-  trialPath = null
   versionSwitch = null; carriedSpeed = null
   const b = before
   before = null
   if (!b) return
-  // straight into the store: a portable size comes back even if portable keyboards are off now
   useStore.setState({ keyboardSize: b.keyboardSize, keyboardOctave: b.keyboardOctave, metronomeEnabled: b.metronome })
   // the same song: its tempo and key as they were (another song brought its own)
   // (Hands apart has just put the notes back: the same song, another copy of it)
@@ -247,7 +244,8 @@ export function practisedHand(): PracticeHand {
 export function applySound(): void {
   const p = usePractice.getState()
   if (!p.active) return
-  useStore.getState().setPracticeSound(practisedHand(), guideAudio(p))
+  const guide = guideAudio(p) && p.lesson?.step === 'listen'
+  useStore.getState().setPracticeSound(practisedHand(), guide ? 'guide' : false)
 }
 
 /** Fix hands: nothing is edited in practice mode, so leave it and open the
@@ -272,7 +270,6 @@ export function fixHandsFromPractice(): void {
  *  back, at the bar you left (practice/lessonEdit.ts) */
 export function editLessonFromPractice(): boolean {
   if (currentSongPractice()?.state !== 'ready') return false
-  if (!useStore.getState().noteEditorEnabled) useStore.getState().setNoteEditorEnabled(true)
   rememberPracticePlace('fix')
   leavePractice()
   openLessonEdit('practice')
@@ -286,7 +283,6 @@ export function prepareFromPractice(): boolean {
   const st = currentSongPractice()
   if (!st || st.state === 'ready' || st.state === 'one-hand') return false
   // the hands are checked in the Note Editor when you fix them: on, no trip to Settings first
-  if (!useStore.getState().noteEditorEnabled) useStore.getState().setNoteEditorEnabled(true)
   rememberPracticePlace('prepare')
   leavePractice()
   openLessonArranger('practice')
@@ -302,7 +298,6 @@ export function prepareFromPractice(): boolean {
 // Performance not offered, nothing kept for How it went or Progress. When you
 // stop, the trial card says what's missing and how to make it a lesson.
 const songPath = (): string => (((useStore.getState().midi as any)?._filePath as string | undefined) ?? '').replace(/\\/g, '/').toLowerCase()
-let trialPath: string | null = null
 
 /** The tracks a trial plays as your part, and the hand of each (by most of its notes) */
 export function trialHands(): Record<number, 'L' | 'R'> | null {
@@ -339,17 +334,10 @@ export function startTrial(): boolean {
 export function tryInPractice(): boolean {
   if (!usePractice.getState().active) {
     const s = useStore.getState()
-    if (!s.practiceModeEnabled || s.noteEditorActive || !s.midi) return false
+    if (s.noteEditorActive || !s.midi) return false
     if (!enterPractice(true)) return false
   }
   return usePractice.getState().songReady || startTrial()
-}
-
-/** Open a Library song and try it in practice mode */
-export async function trySongInPractice(path: string): Promise<void> {
-  if (songPath() === path.replace(/\\/g, '/').toLowerCase()) { tryInPractice(); return }
-  trialPath = path.replace(/\\/g, '/').toLowerCase()
-  await openSongByPath(path)
 }
 
 /** The trial card (what's missing, what to do), opened when you stop */
@@ -400,10 +388,7 @@ export function expectVersionSwitch(toPath: string | null): void {
 // another from the playlist. The keyboard unplugged: the song pauses.
 useStore.subscribe((s, prev) => {
   if (s.midi === prev.midi) return
-  // a song opened to try in practice mode (Library right-click, File info)
-  const wanted = trialPath && songPath() === trialPath
-  if (wanted) trialPath = null
-  if (!usePractice.getState().active) { changePerformance(); if (wanted) tryInPractice(); return }
+  if (!usePractice.getState().active) { changePerformance(); return }
   const gate = practiceGate()
   // Hands apart or Octave in moved or put back the notes (handsApart.ts): the same song,
   // its tracks untouched, so the session goes on as it was
@@ -450,7 +435,6 @@ useStore.subscribe((s, prev) => {
     if (useStore.getState().practiceMix) useStore.getState().setPracticeTracks(false)
     usePractice.setState({ lesson: null, guidedHand: null, songReady: false, onlyHand: null, notReady: gate.reason === 'no-song' ? null : gate.reason, trial: false, trialCard: false })
     if (leavingLesson) usePractice.setState({ way: s.practiceWaitOnEntry ? 'practise' : choices.way, waitOn: s.practiceWaitOnEntry, ramp: false })
-    if (wanted) startTrial()
   }
 })
 // ── Each way of playing's rules for tempo and the metronome ──────────────────
@@ -498,11 +482,11 @@ useStore.subscribe((s, prev) => {
 
 usePractice.subscribe((p, prev) => {
   // what you choose while practising is kept for next time
-  if (!p.lesson && !prev.lesson && p.active && p.songReady && prev.active && (p.way !== prev.way || p.hand !== prev.hand || p.waitOn !== prev.waitOn
+  if (!p.lesson && !prev.lesson && p.active && p.songReady && prev.active && (p.way !== prev.way || p.hand !== prev.hand
     || p.hearMine !== prev.hearMine || p.level !== prev.level || p.view !== prev.view)) {
-    rememberChoices({ way: p.way, hand: p.hand, waitOn: p.waitOn, hearMine: p.hearMine, level: p.level, view: p.view })
+    rememberChoices({ way: p.way, hand: p.hand, hearMine: p.hearMine, level: p.level, view: p.view })
   }
   if (p.active !== prev.active || p.view !== prev.view) applyPlaybar()
   if (p.way !== prev.way || p.level !== prev.level) applyWayRules()
-  if (p.guidedHand !== prev.guidedHand || p.way !== prev.way || p.hand !== prev.hand || p.hearMine !== prev.hearMine || p.waitOn !== prev.waitOn || (p.active && !prev.active)) applySound()
+  if (p.lesson?.step !== prev.lesson?.step || p.guidedHand !== prev.guidedHand || p.way !== prev.way || p.hand !== prev.hand || p.hearMine !== prev.hearMine || p.waitOn !== prev.waitOn || (p.active && !prev.active)) applySound()
 })

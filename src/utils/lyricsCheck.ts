@@ -1,5 +1,5 @@
 // ── Lyrics check — does a MIDI file carry singable lyrics? ──────────────────
-// For the Library's lyrics mark (Settings › Show files with lyrics) and, later,
+// For the Library's lyrics mark and, later,
 // karaoke mode. Walks every track event by event (a plain byte search would find
 // false matches inside note data) and counts two kinds of words:
 //   - lyric events (meta type 5): the standard place for sung syllables;

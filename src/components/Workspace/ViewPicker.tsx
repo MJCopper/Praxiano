@@ -69,7 +69,7 @@ function WaterfallOptions() {
         <input type="checkbox" checked={bars} onChange={(e) => store.setShowBarNumbers(e.target.checked)} />
         {t`Bar numbers & grid lines`}
       </label>
-      {portable && <small>{t`The playbar stays on for 25, 37 and 49 keys.`}</small>}
+      {portable && <small>{t`The playbar stays on for 25, 32, 37 and 49 keys.`}</small>}
     </div>
   )
 }

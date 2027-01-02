@@ -1,4 +1,4 @@
-import { defaultChoice, pseudo, resolveLanguage, SYSTEM, t, translated, wordsFor, systemLocale, saveChoice, currentChoice } from './i18n'
+import { pseudo, resolveLanguage, t, translated, wordsFor, systemLocale } from './i18n'
 import type { BootState } from '../../electron/translations'
 
 export async function runI18nTest(): Promise<number> {
@@ -22,31 +22,15 @@ export async function runI18nTest(): Promise<number> {
   const ready = new Set(['zh_Hans', 'de'])
   const hasWords = (c: string) => words.has(c)
   const isReady = (c: string) => ready.has(c)
-  const pick = (choice: string, locale: string) => resolveLanguage(choice, locale, isReady, hasWords)
-  for (const locale of ['zh-CN', 'zh', 'zh-Hans', 'zh_CN', 'zh-SG']) check(pick(SYSTEM, locale) === 'zh_Hans', `${locale} means Simplified`)
-  for (const locale of ['zh-TW', 'zh-HK', 'zh-Hant', 'zh-Hant-TW']) check(pick(SYSTEM, locale) === 'en', `${locale} isn't sent to Simplified`)
-  for (const locale of ['en-US', 'sl-SI', '']) check(pick(SYSTEM, locale) === 'en', `${locale || 'no locale'} is English`)
-  check(pick(SYSTEM, 'de-AT') === 'de', 'German computer, German ready')
-  check(pick(SYSTEM, 'fr-FR') === 'en', 'French has words but is not ready: English')
-  check(pick(SYSTEM, 'pt-BR') === 'en', 'Brazilian Portuguese not ready: English')
-  check(resolveLanguage(SYSTEM, 'pt-BR', () => true, hasWords) === 'pt_BR', 'a regional code is found')
-  check(resolveLanguage(SYSTEM, 'it-IT', () => true, hasWords) === 'en', 'ready but no words: English')
-  check(pick('en', 'zh-CN') === 'en', 'a chosen language beats the computer')
-  check(pick('nonsense', 'en-US') === 'en', 'an unknown saved language is English')
-  check(pick('fr', 'en-US') === 'fr', 'a chosen language with words stays even if not ready')
-  check(resolveLanguage('de', 'en-US', () => false, hasWords) === 'de', 'a chosen language is never switched back')
-  check(pick('it', 'en-US') === 'en', 'a chosen language with no words at all is English')
-  check(pick('pseudo', 'en-US') === 'pseudo', 'the test language resolves in test builds')
-  check(defaultChoice() === 'en', 'nothing saved means English')
-
-  // Saving a choice without reloading (Follow system turned off): same saved choice as a change, no reload
-  const told: string[] = []
-  const setLanguage = async (code: string) => { told.push(code) }
-  await saveChoice('de', setLanguage)
-  check(told.join() === 'de', 'the persistence bridge receives the language choice')
-  check(currentChoice === 'de', 'the page knows the new choice without reloading')
-  await saveChoice('en', setLanguage)
-
+  const pick = (locale: string) => resolveLanguage(locale, isReady, hasWords)
+  for (const locale of ['zh-CN', 'zh', 'zh-Hans', 'zh_CN', 'zh-SG']) check(pick(locale) === 'zh_Hans', `${locale} means Simplified`)
+  for (const locale of ['zh-TW', 'zh-HK', 'zh-Hant', 'zh-Hant-TW']) check(pick(locale) === 'en', `${locale} isn't sent to Simplified`)
+  for (const locale of ['en-US', 'sl-SI', '']) check(pick(locale) === 'en', `${locale || 'no locale'} is English`)
+  check(pick('de-AT') === 'de', 'German computer, German ready')
+  check(pick('fr-FR') === 'en', 'French has words but is not ready: English')
+  check(pick('pt-BR') === 'en', 'Brazilian Portuguese not ready: English')
+  check(resolveLanguage('pt-BR', () => true, hasWords) === 'pt_BR', 'a regional code is found')
+  check(resolveLanguage('it-IT', () => true, hasWords) === 'en', 'ready but no words: English')
   // Downloaded words go on top of the shipped ones: a text reworded since keeps its old translation
   const bootWith = (d: Record<string, string>): BootState => ({ texts: 0, seenReady: [], downloaded: { de: { catalog: d, lastChange: null } }, stats: null, fetchedAt: null, remote: null, locale: '' })
   const shipped = { de: { Old: 'Alt', Same: 'Gleich' } }

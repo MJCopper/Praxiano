@@ -4,17 +4,13 @@
 // the save badge in the top bar, instead of a popup per tool. True = go on.
 // The imported-file question (MusicXML…) stays its own: it's about the
 // original file, not this song's changes.
-import { useStore } from '../store'
 import { confirmDialog } from './confirmController'
 import { t } from './i18n'
 import { NES, confirmDiscardDirtyNoteEdits } from './noteEditorState'
 import { collectUnsaved, saveAll, resetTempoKey, type UnsavedRow } from './sessionSave'
 
-/** What the window would list: notes and tempo & key always; track and Mixer
- *  changes only while "Warn about unsaved changes" is on */
 function rowsToAsk(): UnsavedRow[] {
-  const warn = useStore.getState().unsavedWarningEnabled
-  return collectUnsaved().filter(r => r.kind !== 'import' && (warn || r.kind === 'notes' || r.kind === 'tempoKey'))
+  return collectUnsaved().filter(r => r.kind !== 'import')
 }
 
 /** Would confirmSongAway ask anything? */

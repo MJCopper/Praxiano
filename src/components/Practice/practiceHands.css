@@ -84,10 +84,9 @@
   transform: translateX(-50%);
   z-index: 8;
   padding: 5px 10px;
-  background: rgb(10 18 28 / 90%);
+  background: transparent;
   color: #fff;
-  border: 1px solid var(--border2);
-  border-radius: 8px;
+  font-weight: 700;
   white-space: nowrap;
   font-size: clamp(12px, 2vh, 16px);
   font-variant-numeric: tabular-nums;

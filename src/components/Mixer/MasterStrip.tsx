@@ -286,7 +286,6 @@ export default function MasterStrip() {
   const trackSignature = useStore(selectSignature)
   const tracks = useMemo(() => useStore.getState().tracks, [trackSignature])
   const updateTrack         = useStore(s => s.updateTrack)
-  const autoMuteNonKeyboard = useStore(s => s.autoMuteNonKeyboard)
   const setTrackMuteFilter  = useStore(s => s.setTrackMuteFilter)
   const vuDisplayMode       = useStore(s => s.vuDisplayMode)
   const setVuDisplayMode    = useStore(s => s.setVuDisplayMode)
@@ -593,7 +592,6 @@ export default function MasterStrip() {
             <PianoKeysIcon />
           </IBtn>
         </div>
-        {autoMuteNonKeyboard && (
           <Tooltip
             title={isCurrentlyFiltered ? t`Focus on the keys` : t`Playing all tracks`}
             description={isCurrentlyFiltered ? t`Hearing keys, bass & drums, seeing only the keys. Click to bring back all tracks as they were.` : t`Click to hear only keys, bass & drums and see only the keys — good for practising`}
@@ -624,7 +622,6 @@ export default function MasterStrip() {
             {isCurrentlyFiltered ? t`Focus ON` : t`Focus OFF`}
           </button>
           </Tooltip>
-        )}
       </div>
 
       {/* ── Spacer — cancels row 3's -15px so rows 5+ (FX/Tone/Compressor/

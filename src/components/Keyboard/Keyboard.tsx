@@ -1,3 +1,4 @@
+import { playbackKeys } from '../../store/playbackKeys'
 import { useRangeCue } from '../../practice/rangePlan'
 import { useFullscreen } from '../Workspace/fullscreen'
 import { usePianoMode } from '../../piano/usePianoTransport'
@@ -15,7 +16,7 @@ import { computerPianoLabel, useComputerPiano } from '../../hooks/useComputerPia
 import React, { useMemo, useCallback, useState, useEffect, useRef } from 'react'
 import { useStore, playbarOn } from '../../store'
 import { isBlackKey } from '../../utils/midiParser'
-import { getNoteLabel, getNoteName, noteLabelText, resolveSa } from '../../utils/noteNames'
+import { getNoteLabel, noteLabelText, resolveSa } from '../../utils/noteNames'
 import { detectChord, detectChordWithInversion, inversionForKnownChord, formatInversionDisplay, localizeChord, ordinalSuffix, buildCompactVoicing } from '../../utils/chordDetection'
 import { buildKeyLayoutView, keyLightBounds } from '../../utils/keyLayout'
 import { InfoStrip } from '../Workspace/MusicalInfo'
@@ -36,7 +37,6 @@ import { mergeKeyLights } from '../../utils/keyboardLights'
 import { lockChord } from '../../utils/lockChord'
 import { t } from '../../utils/i18n'
 import { useKeyFingers } from '../../practice/keyFingers'
-import { DEFAULT_HAND_LH, DEFAULT_HAND_RH } from '../../utils/handPalette'
 import { useWaitPulse } from '../../practice/practiceLights'
 
 const CHORD_MIN_NOTES = 3
@@ -106,7 +106,7 @@ type Lighting = { tints: Map<number, KeyTint>; lights: KeyLight[] }
 // synchronously. Present them together before paint, without running the
 // keyboard selectors during matching or adding a frame of input latency.
 function keyboardSnapshot() {
-  const { activeKeys, activeKeyColors } = useStore.getState()
+  const { activeKeys, activeKeyColors } = playbackKeys.getState()
   return { activeKeys, activeKeyColors, live: useLiveKeys.getState(), pulse: useWaitPulse.getState().keys, ...useKeyFingers.getState() }
 }
 const useKeyboardSnapshot = create<ReturnType<typeof keyboardSnapshot>>(keyboardSnapshot)
@@ -124,9 +124,7 @@ function scheduleSnapshot() {
 }
 const offSnapshot = [useLiveKeys.subscribe(scheduleSnapshot), useWaitPulse.subscribe(scheduleSnapshot),
   useKeyFingers.subscribe(scheduleSnapshot),
-  useStore.subscribe((state, prev) => {
-    if (state.activeKeys !== prev.activeKeys || state.activeKeyColors !== prev.activeKeyColors) scheduleSnapshot()
-  })]
+  playbackKeys.subscribe(scheduleSnapshot)]
 if (import.meta.hot) import.meta.hot.dispose(() => offSnapshot.forEach(off => off()))
 
 type LightingSelector = (state: ReturnType<typeof keyboardSnapshot>) => Lighting
@@ -235,10 +233,7 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
   const keyViewLo = useStore((s) => s.keyViewLo)
   const keyViewHi = useStore((s) => s.keyViewHi)
   useEffect(() => { startKeyView() }, [])
-  const defaultBlue = useStore(s => s.handColorRH.toUpperCase() === DEFAULT_HAND_RH)
-  const defaultOrange = useStore(s => s.handColorLH.toUpperCase() === DEFAULT_HAND_LH)
-  const light = useCallback((colour: string, black: boolean) =>
-    keyLight(colour, black, defaultOrange, defaultBlue), [defaultOrange, defaultBlue])
+  const light = keyLight
   const keyEffects = useStore(s => s.hitEffectsEnabled)
   const { info } = useLayoutChoice()
   const showInfo = useFullscreen(s => !s.active || s.options.info)
@@ -340,7 +335,7 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
     const transpose = s.detectedKey?.transpose ?? 0
     const cached = reflectCacheRef.current
     if (cached && cached.selected === visible.selected && cached.time === s.currentTime && cached.transpose === transpose && cached.handRevision === s.handCheckRev) return cached.result
-    const result = notesSoundingAt(visible.selected, s.currentTime, transpose)
+    const result = notesSoundingAt(visible.selected, s.currentTime, transpose, cached?.result ?? EMPTY_SOUNDING)
     reflectCacheRef.current = { selected: visible.selected, time: s.currentTime, transpose, handRevision: s.handCheckRev, result }
     return result
   })
@@ -624,15 +619,16 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
       return homogeneous
     }
   }, [midi, handRevision])
+  const trackColors = useMemo(() => trackStates && new Map(trackStates.map(t => [t.index, t.color])), [trackStates])
   const reflectColors = useMemo(() => {
     const m = new Map<number, string>()
-    if (!trackStates) return m
+    if (!trackColors) return m
     for (const n of reflectSounding) {
-      const base = trackStates.find(t => t.index === n.trackIndex)?.color ?? 'var(--text-amber)'
+      const base = trackColors.get(n.trackIndex) ?? 'var(--text-amber)'
       m.set(n.midi, liveHandColor(n, base, reflectedHand(n.trackIndex)))
     }
     return m
-  }, [reflectSounding, trackStates, reflectedHand, noteEditorActiveForColours])
+  }, [reflectSounding, trackColors, reflectedHand, noteEditorActiveForColours])
 
   const freePlay = mode.direction === 'rising'
   const foldMin = fold?.min, foldMax = fold?.max
@@ -735,13 +731,18 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
       lastChordKeys = chordKeys
       if (chordKeys.size >= CHORD_MIN_NOTES) {
         if (debounceRef.current) clearTimeout(debounceRef.current)
-        if (holdRef.current) { clearTimeout(holdRef.current); holdRef.current = null }
+        // A brief or unrecognised chord must not cancel the old label's expiry.
         debounceRef.current = setTimeout(() => {
+          debounceRef.current = null
           const raw = detectChord(chordKeys)
           const localized = localizeChord(raw, noteNaming, accidentals, chordNamingStyle)
           if (localized) {
+            if (holdRef.current) clearTimeout(holdRef.current)
             useStore.getState().setDisplayedChord(localized)
-            holdRef.current = setTimeout(() => useStore.getState().setDisplayedChord(null), CHORD_HOLD_MS)
+            holdRef.current = setTimeout(() => {
+              holdRef.current = null
+              useStore.getState().setDisplayedChord(null)
+            }, CHORD_HOLD_MS)
           }
         }, CHORD_DEBOUNCE_MS)
       } else {
@@ -793,7 +794,7 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
 
   // Proportional to key width — ratio 4.0 gives natural-looking keys on screen
   // (real piano is 1:6.4 but that's too tall for a UI element). 80–140 px for
-  // 61/73/88 keys; a portable keyboard's wider keys may grow taller, smoothly
+  // standard keyboards; a portable keyboard's wider keys may grow taller, smoothly
   // with the view as it glides (keyHeightFor, utils/keyView.ts).
   const keyViewRef = useRef(keyView)
   keyViewRef.current = keyView
@@ -819,7 +820,7 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
 
   const chordName = (
     <div
-      data-tour="chord-name"
+      data-ui="chord-name"
       data-empty={!explorerDisplay && !heldChordEvent && !displayedChord || undefined}
       onContextMenu={handleChordContextMenu}
       ref={showChordTooltip && !explorerDisplay ? chordTooltip.ref : undefined}
@@ -1004,7 +1005,7 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
         </> : <>
           {/* ── Hand letter badge — dark square + white letter, sized as a
               percentage of THIS key's own rendered width (not a fixed px),
-              so it scales correctly whether the keyboard shows 61, 73, or 88
+              so it scales correctly whether the keyboard shows 61 or 97
               keys — key width is inversely tied to key count, not the other
               way around, so a fixed size risks being oversized on wide keys
               or cramped on narrow ones. clamp() keeps it within sane bounds
@@ -1053,7 +1054,7 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
       right={black ? undefined : whiteKeys[index + 1]?.midi} />
   }
   return (
-    <div data-tour="keyboard" style={{ display: 'flex', flexDirection: 'column' }}>
+    <div style={{ display: 'flex', flexDirection: 'column' }}>
       {showInfo && <InfoStrip/>}
       {showChords && (chordSlot && !chordPrompterOpen ? createPortal(chordName, chordSlot) : <div data-keyboard-header style={{
         height: 36,
@@ -1073,7 +1074,6 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
             <div style={{ position: 'absolute', left: 10, display: 'flex', alignItems: 'center', gap: 5 }}>
               <Tooltip title={t`Chords Explorer`} description={t`Opens a dedicated view for browsing and detecting chords across the full keyboard.`}>
                 <span
-                  data-tour="explorer-chords"
                   onClick={() => setChordExplorerOpen(true)}
                   role="button"
                   tabIndex={0}
@@ -1105,7 +1105,6 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
             <div style={{ position: 'absolute', right: 10, display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
               <Tooltip title={t`Scales Explorer`} description={t`Opens a dedicated view for exploring scales and highlighting their notes on the keyboard.`}>
                 <span
-                  data-tour="explorer-scales"
                   onClick={() => setScaleExplorerOpen(true)}
                   role="button"
                   tabIndex={0}
@@ -1127,7 +1126,6 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
             <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
               <Tooltip title={t`Chords`} description={t`Opens a dedicated view for browsing and detecting chords across the full keyboard.`}>
                 <span
-                  data-tour="explorer-chords"
                   onClick={() => setChordExplorerOpen(true)}
                   role="button"
                   tabIndex={0}
@@ -1276,7 +1274,6 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexShrink: 0 }}>
               <Tooltip title={t`Scales`} description={t`Opens a dedicated view for exploring scales and highlighting their notes on the keyboard.`}>
                 <span
-                  data-tour="explorer-scales"
                   onClick={() => setScaleExplorerOpen(true)}
                   role="button"
                   tabIndex={0}

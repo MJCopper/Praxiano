@@ -105,7 +105,6 @@ const RESTART_MS = 60
 export function rebuildSongTempo() {
   const s = useStore.getState()
   if (!s.midi || !s.songKey || s.noteEditorActive || s.tapSession) return
-  if (!s.tapTempoPadEnabled) s.setTapTempoPadEnabled(true)
   if (s.playbackState === 'playing') {
     useStore.setState({ currentTime: 0, playbackState: 'paused' })
     setTimeout(armTapSession, RESTART_MS)
@@ -159,7 +158,6 @@ export function changeBarsFromHere() {
   const i = Math.min(nearestIndex(beats, s.currentTime), beats.length - 2)
   const start = beats[i]
   const sig = sigAt(((s.midi as any)._timeSigMap ?? []), start)
-  if (!s.tapTempoPadEnabled) s.setTapTempoPadEnabled(true)
   useStore.setState({ currentTime: start, ...(s.playbackState === 'playing' ? { playbackState: 'paused' as const } : {}) })
   const seg: TempoSegment = { start, anchor: start, period: beats[i + 1] - start, beatsPerBar: sig.num, den: sig.den }
   s.setTapSession({ phase: 'preview', start, taps: [], segment: seg, prevMetronome: s.metronomeEnabled, message: null, lastTapAt: 0, editIndex: null, insert: true })
@@ -176,7 +174,7 @@ export function copyBarsFrom(file: ArrayBuffer, name: string): boolean {
   const kept = s.tempoCorrections[fileKey(file)]
   const source = kept ? applyTempoCorrection(parsed, kept) : parsed
   const match = matchSongs(source, s.midi)
-  const seg = match && match.share >= SAME_SONG ? copiedSegment(source, s.midi, match) : null
+  const seg = match && match.share >= SAME_SONG ? copiedSegment(source, match) : null
   if (!seg) return false
   previewCopiedBars(seg, name)
   return true
@@ -185,7 +183,6 @@ export function copyBarsFrom(file: ArrayBuffer, name: string): boolean {
 function previewCopiedBars(seg: TempoSegment, from: string) {
   const s = useStore.getState()
   if (!s.midi || !s.songKey || s.noteEditorActive || s.tapSession) return
-  if (!s.tapTempoPadEnabled) s.setTapTempoPadEnabled(true)
   useStore.setState({ currentTime: 0, ...(s.playbackState === 'playing' ? { playbackState: 'paused' as const } : {}) })
   s.setTapSession({ phase: 'preview', start: 0, taps: [], segment: seg, prevMetronome: s.metronomeEnabled, message: null, lastTapAt: 0, editIndex: null, copiedFrom: from })
   preview(seg)

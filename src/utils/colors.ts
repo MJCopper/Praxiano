@@ -1,4 +1,4 @@
-import { DEFAULT_HAND_LH, DEFAULT_HAND_RH, handHex, colorDistance, handPaletteVersion } from './handPalette'
+import { DEFAULT_HAND_LH, DEFAULT_HAND_RH, HAND_COLOURS, colorDistance } from './handPalette'
 
 // ── Track color palette ───────────────────────────────────────────────────────
 // 10 muted/desaturated colors for comfortable legibility on the dark (#0f0f12)
@@ -63,31 +63,18 @@ const AUTO_TRACK_COLORS = [
   '#e8d77a', // Butter
   '#d6b8e8', // Lilac
 ] as const
-// The deck minus anything too close to the user's current hand pair
-const NEAR_HAND = 0.1
-let deckVersion = -1
-let cachedDeck: readonly string[] = AUTO_TRACK_COLORS
-function autoDeck(): readonly string[] {
-  const version = handPaletteVersion()
-  if (version !== deckVersion) {
-    const { lh, rh } = handHex()
-    const deck = AUTO_TRACK_COLORS.filter(c => colorDistance(c, lh) >= NEAR_HAND && colorDistance(c, rh) >= NEAR_HAND)
-    cachedDeck = deck.length >= 4 ? deck : AUTO_TRACK_COLORS
-    deckVersion = version
-  }
-  return cachedDeck
-}
+const deck = AUTO_TRACK_COLORS.filter(c =>
+  colorDistance(c, DEFAULT_HAND_LH) >= 0.1 && colorDistance(c, DEFAULT_HAND_RH) >= 0.1)
 
 // Maintain the assigned colours as a file's tracks are imported in order.
 export function createTrackColorPicker() {
-  const { lh, rh } = handHex()
-  const deck = autoDeck()
+  const { lh, rh } = HAND_COLOURS
   const choices = deck.map(color => ({
     color, key: color.toLowerCase(), uses: 0,
     nearest: Math.min(colorDistance(color, lh), colorDistance(color, rh)),
   }))
   const seen = new Set([lh.toLowerCase(), rh.toLowerCase()])
-  let last = lh
+  let last: string = lh
 
   return {
     add(color: string) {
@@ -125,14 +112,8 @@ export function distinctTrackColor(used: string[]): string {
   return picker.next()
 }
 
-// Slots 1-2 follow the user's hand colours (Settings › Appearance) — a split
-// piano still reads as two hands with a custom pair (the store also recolours
-// an open song's pianos when the pair changes). A 4th+ piano cycles through
-// the starting colours: not amber again, and never near the hands.
+// The first two piano tracks use the hand colours. Extra tracks cycle through distinct colours.
 export function pianoFamilyColor(pianoIndex: number): string {
-  if (pianoIndex === 0) return handHex().lh
-  if (pianoIndex === 1) return handHex().rh
   if (pianoIndex < PIANO_FAMILY_COLORS.length) return PIANO_FAMILY_COLORS[pianoIndex]
-  const deck = autoDeck()
   return deck[(pianoIndex - PIANO_FAMILY_COLORS.length) % deck.length]
 }

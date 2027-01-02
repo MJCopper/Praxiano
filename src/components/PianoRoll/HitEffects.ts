@@ -1,10 +1,8 @@
-import { hslToHex } from '../../piano/noteVisuals'
-import { Container, Graphics, BlurFilter, Sprite, Texture } from 'pixi.js'
+import { Container, Graphics, Sprite, Texture } from 'pixi.js'
 import { AdvancedBloomFilter } from 'pixi-filters'
 import { curves, EffectClock } from './effectClock'
 import type { HitEffectPattern } from '../../types'
 
-export type { HitEffectPattern }
 
 // ── Note-hit visual effects (Phase 2) — additive layer over the falling
 // notes. The shared queue supplies playback, live input, and accepted
@@ -39,9 +37,6 @@ export class HitEffectsRenderer {
   private readonly clock = new EffectClock()
   private destroyed = false
   private softTexture?: Texture
-  // Filtered shapes retain their private filter. Never share a blur
-  // between simultaneous plumes, which can have different strengths.
-  private readonly blurred: { shape: Graphics; filter: BlurFilter }[] = []
   private readonly shapes: Graphics[] = []
   private readonly lights: Sprite[] = []
   private bloom: AdvancedBloomFilter
@@ -83,32 +78,21 @@ export class HitEffectsRenderer {
 
   private add(x: number, y: number, start: number, duration: number,
               ease: (t: number) => number,
-              draw: (g: Graphics, t: number, ms: number) => void,
-              blur = 0): Graphics {
-    const filtered = blur > 0 && this.bloom.enabled
-    const cached = filtered ? this.blurred.pop() : undefined
-    const g = filtered ? cached?.shape ?? new Graphics() : this.shapes.pop() ?? new Graphics()
+              draw: (g: Graphics, t: number, ms: number) => void): Graphics {
+    const g = this.shapes.pop() ?? new Graphics()
     g.alpha = 1
     g.x = x
     g.y = y
-    const filter = filtered ? cached?.filter ?? new BlurFilter({ strength: blur }) : undefined
-    if (cached) cached.filter.strength = blur
-    else if (filter) g.filters = [filter]
-    else g.blendMode = 'add'
+    g.blendMode = 'add'
     this.container.addChild(g)
     this.clock.add({
       start, duration, ease,
       draw: (t, ms) => draw(g, t, ms),
       dispose: () => {
-        if (filter ? this.blurred.length >= 30 : this.shapes.length >= 96) {
-          g.destroy()
-          filter?.destroy()
-          return
-        }
+        if (this.shapes.length >= 96) return g.destroy()
         g.removeFromParent()
         g.clear()
-        if (filter) this.blurred.push(cached ?? { shape: g, filter })
-        else this.shapes.push(g)
+        this.shapes.push(g)
       },
     })
     return g
@@ -184,10 +168,10 @@ export class HitEffectsRenderer {
 
   spawn(pattern: HitEffectPattern, x: number, y: number, color: number, now = performance.now(), keyWidth = 24, sustained = false, _velocity?: number): void {
     if (sustained && this.clock.count >= Math.floor(this.limit * 2 / 3)) return // Reserve room for fresh attacks.
-    if (pattern === 'neonGlow' || pattern === 'mist' || pattern === 'neonMist') {
+    if (pattern !== 'particleBurst') {
       if (sustained && !this.destroyed) {
         const width = Math.max(10, Math.min(36, keyWidth))
-        if (pattern !== 'mist') this.light(color, now, 310, (sprite, t) => {
+        this.light(color, now, 310, (sprite, t) => {
           sprite.position.set(x, y - 2)
           sprite.width = width * (1.7 + t)
           sprite.height = 14 + 10 * t
@@ -201,112 +185,28 @@ export class HitEffectsRenderer {
         })
         return
       }
-      const count = pattern === 'neonMist' ? 5 : pattern === 'mist' ? 3 : 2
+      const count = pattern === 'neonMist' ? 5 : 2
       if (this.destroyed || this.clock.count + count > this.limit) return
       const width = Math.max(10, Math.min(36, keyWidth))
-      if (pattern !== 'mist') this.neon(x, y, color, now, width)
+      this.neon(x, y, color, now, width)
       if (pattern !== 'neonGlow') this.mist(x, y, color, now, width)
       return
     }
-    // Admit whole strikes only. Leave room for a ten-finger chord of eight
-    // particles per key. Individually blurred graphics cost extra GPU passes.
-    const limit = Math.min(this.limit, pattern === 'smokePlume' || pattern === 'colorAura' ? 30 : 96)
-    const count = sustained ? 1 : pattern === 'particleBurst' ? Math.ceil((4 + Math.floor(Math.random() * 5)) * this.limit / 96)
-      : pattern === 'smokePlume' || pattern === 'rippleRing' ? 3 : 1
-    if (this.destroyed || this.clock.count + count > limit) return
-
-    switch (pattern) {
-      case 'glowBloom':
-        this.add(x, y, now, 280, curves.cubicOut, (g, t) => {
-          const halo = 5 + 20 * t, core = 2 + 5 * t, alpha = 0.72 * (1 - t)
-          g.clear()
-          g.ellipse(0, 0, halo, halo * 0.52)
-          g.fill({ color, alpha: 0.32 * (1 - t) })
-          g.circle(0, 0, core)
-          g.fill({ color: 0xffffff, alpha: alpha * 0.28 })
-          g.circle(0, 0, core)
-          g.fill({ color, alpha })
-        })
-        break
-      case 'rippleRing':
-        for (let i = 0; i < count; i++) {
-          this.add(x, y, now + i * 80, 450, curves.quadraticOut, (g, t) => {
-            g.clear()
-            g.circle(0, 0, 4 + (26 + i * 12) * t)
-            g.stroke({ width: 3 - 2.5 * t, color, alpha: 0.85 * (1 - t) })
-          })
-        }
-        break
-      case 'particleBurst':
-        for (let i = 0; i < count; i++) {
-          const size = 2 + Math.random()
-          const angle = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 0.7
-          const speed = 50 + Math.random() * 70
-          const vx = Math.cos(angle) * speed, vy = Math.sin(angle) * speed
-          const particle = this.add(x, y, now, 400 + Math.random() * 100, curves.quadraticIn, (g, t, ms) => {
-            const seconds = ms / 1000
-            g.x = x + vx * seconds
-            g.y = y + vy * seconds + 0.5 * GRAVITY_PX_PER_S2 * seconds ** 2
-            g.alpha = 1 - t
-          })
-          particle.rect(-size / 2, -size / 2, size, size)
-          particle.fill({ color })
-        }
-        break
-      case 'smokePlume': {
-        const base = hexToHsl(color)
-        for (let i = 0; i < count; i++) {
-          const blur = 6 + Math.random() * 4
-          const left = x + (Math.random() - 0.5) * 10
-          const drift = (Math.random() - 0.5) * 24
-          const radius = 6 + Math.random() * 3, growth = 26 + Math.random() * 10 - radius
-          const shift = 30 + Math.random() * 30, rise = 30 + Math.random() * 15
-          this.add(left, y, now + i * 60, 750 + Math.random() * 250, curves.sineOut, (g, t) => {
-            g.clear()
-            g.circle(0, 0, radius + growth * t)
-            g.fill({ color: hslToHex(base.h + shift * t, base.s, Math.min(0.85, base.l + 0.15)), alpha: 0.5 * (1 - t) })
-            g.x = left + drift * t
-            g.y = y - rise * t
-          }, blur)
-        }
-        break
-      }
-      case 'colorAura': {
-        const base = hexToHsl(color)
-        this.add(x, y, now, 650, curves.sineInOut, (g, t) => {
-          g.clear()
-          g.circle(0, 0, 10 + 24 * t)
-          g.fill({ color: hslToHex(base.h + 140 * t, Math.min(1, base.s + 0.2), base.l), alpha: 0.7 * (1 - t) })
-        }, 10)
-        break
-      }
-      case 'starburstNova':
-        this.add(x, y, now, 320, curves.quarticOut, (g, t) => {
-          const length = 4 + 30 * t
-          g.clear()
-          for (let i = 0; i < 8; i++) {
-            const angle = i * Math.PI / 4
-            g.moveTo(0, 0).lineTo(Math.cos(angle) * length, Math.sin(angle) * length)
-            g.stroke({ width: 2, color, alpha: 0.9 * (1 - t) })
-          }
-          g.circle(0, 0, 10 - 8 * t)
-          g.fill({ color: 0xffffff, alpha: 1 - t })
-        })
-        break
-      case 'cometTrail':
-        this.add(x, y, now, 500, curves.quadraticIn, (g, t, ms) => {
-          g.clear()
-          // Sample six positions at 60 Hz regardless of display refresh rate.
-          for (let i = 0; i < 6; i++) {
-            const scale = 1 - i / 6
-            const past = Math.max(0, ms - i * 1000 / 60) / 500
-            g.circle(0, -70 * past ** 2, 4 * scale)
-            g.fill({ color, alpha: (1 - t) * scale })
-          }
-          g.circle(0, -70 * t, 3)
-          g.fill({ color: 0xffffff, alpha: 1 - t })
-        })
-        break
+    const count = sustained ? 1 : Math.ceil((4 + Math.floor(Math.random() * 5)) * this.limit / 96)
+    if (this.destroyed || this.clock.count + count > Math.min(this.limit, 96)) return
+    for (let i = 0; i < count; i++) {
+      const size = 2 + Math.random()
+      const angle = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 0.7
+      const speed = 50 + Math.random() * 70
+      const vx = Math.cos(angle) * speed, vy = Math.sin(angle) * speed
+      const particle = this.add(x, y, now, 400 + Math.random() * 100, curves.quadraticIn, (g, t, ms) => {
+        const seconds = ms / 1000
+        g.x = x + vx * seconds
+        g.y = y + vy * seconds + 0.5 * GRAVITY_PX_PER_S2 * seconds ** 2
+        g.alpha = 1 - t
+      })
+      particle.rect(-size / 2, -size / 2, size, size)
+      particle.fill({ color })
     }
   }
 
@@ -322,11 +222,6 @@ export class HitEffectsRenderer {
     this.destroyed = true
     this.container.destroy()
     this.bloom.destroy()
-    for (const { shape, filter } of this.blurred) {
-      shape.destroy()
-      filter.destroy()
-    }
-    this.blurred.length = 0
     for (const shape of this.shapes) shape.destroy()
     this.shapes.length = 0
     for (const sprite of this.lights) sprite.destroy()

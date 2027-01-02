@@ -29,7 +29,6 @@ import { KEYBOARD_GROUPS, HAND_ASSIGN_GROUPS } from '../../utils/keyboardGroups'
 import { NES } from '../../utils/noteEditorState'
 import { nextPraxianoBaseName, isPraxianoVersionBase } from '../../utils/praxianoVersioning'
 import { currentSongPractice, currentSongCheck, applyMeterFix, tryInPractice } from '../../practice/practiceMode'
-import type { Suggestion } from '../../practice/songCheck'
 import LessonArranger from '../LessonArranger/LessonArranger'
 import ListenBar, { ListenThroughBar } from '../LessonArranger/ListenBar'
 import HandLines from '../LessonArranger/HandLines'
@@ -857,7 +856,6 @@ export default function MidiEditor() {
   const arranger         = useStore((s) => s.lessonArranger)
   const setMidiEditorOpen = useStore((s) => s.setMidiEditorOpen)
   const saveTempoKeyChangesEnabled = useStore((s) => s.saveTempoKeyChangesEnabled)
-  const noteEditorEnabled = useStore((s) => s.noteEditorEnabled)
 
   // ── Editor state ─────────────────────────────────────────────────────────────
   const [state, setState] = useState<EditorState | null>(null)
@@ -1103,12 +1101,8 @@ export default function MidiEditor() {
     await handleClose()
     const s = useStore.getState()
     if (s.midiEditorOpen) return
-    if (!s.tapTempoPadEnabled) s.setTapTempoPadEnabled(true)
     armTapSession()
   }
-  // the rows before the check's changes (for Undo), and which suggestions went in
-  const [checkApplied, setCheckApplied] = useState<{ rows: EditorTrack[]; done: boolean[] } | null>(null)
-  useEffect(() => { setCheckApplied(null) }, [midiEditorOpen, (midi as any)?._raw])
 
   // ── Not open and never initialised → nothing to render ───────────────────────
   if (!midiEditorOpen || !state) return null
@@ -1149,7 +1143,6 @@ export default function MidiEditor() {
   }
   // Fix: the Note Editor on the place looped now; closing it comes back here
   const fixFromArranger = (track: number) => {
-    ensureNoteEditor()
     const set = pianoSet(useStore.getState().tracks, track)
     useStore.getState().soloTrackForEdit(track, { keepPlayhead: true, also: set })
     NES.reassignHandsMode = true
@@ -1205,45 +1198,8 @@ export default function MidiEditor() {
     })
   }
 
-  // ── Lesson check: the same edits as the Include and Merge columns ─────────────
-  const applyCheck = (list: Suggestion[]) => {
-    if (!lessonCheck) return
-    const before = checkApplied?.rows ?? state.rows
-    const done = [...(checkApplied?.done ?? lessonCheck.suggestions.map(() => false))]
-    for (const sug of list) {
-      const i = lessonCheck.suggestions.indexOf(sug)
-      if (i >= 0) done[i] = true
-      if (sug.kind === 'leave-out') update(sug.track, { included: false })
-      else if (sug.kind === 'instrument') {
-        const row = state.rows.find(r => r.index === sug.track)
-        update(sug.track, {
-          newProgram: sug.program, group: getGMGroup(sug.program, false),
-          ...(row && row.trackName === row.gmName ? { trackName: getGMName(sug.program), gmName: getGMName(sug.program) } : {}),
-        })
-      } else if (sug.kind === 'join') {
-        // each hand with the tracks that carry it on: one track, named for the hand
-        for (const [hand, into, more] of [['R', sug.right, sug.toRight], ['L', sug.left, sug.toLeft]] as const) {
-          const name = hand === 'R' ? 'Piano Right Hand' : 'Piano Left Hand'
-          if (!more.length) { update(into, { trackName: name }); continue }
-          const group = [into, ...more]
-          setState(st => st && ({ ...st, rows: st.rows.map(r => ({ ...r, mergeSelected: group.includes(r.index) && r.included && !r.isMerged && !r.splitHand })) }))
-          handleMerge()
-          setState(st => st && ({ ...st, rows: st.rows.map(r => r.isMerged && r.mergedFromIndices?.includes(into) ? { ...r, trackName: name } : r) }))
-        }
-      } else {
-        setState(st => st && ({ ...st, rows: st.rows.map(r => ({ ...r, mergeSelected: sug.tracks.includes(r.index) && r.included && !r.isMerged && !r.splitHand })) }))
-        handleMerge()
-      }
-    }
-    setCheckApplied({ rows: before, done })
-  }
-  const undoCheck = () => {
-    if (!checkApplied) return
-    setState(st => st && ({ ...st, rows: checkApplied.rows, outputPath: praxianoName(st.filePath) }))
-    setCheckApplied(null)
-  }
   const rowName = (index: number) => {
-    const r = state.rows.find(x => x.index === index) ?? checkApplied?.rows.find(x => x.index === index)
+    const r = state.rows.find(x => x.index === index)
     // the name the file gives the track (what the check read), unless renamed here
     const fileName = ((midi as any)?.tracks?.find((t: { index: number }) => t.index === index)?.name ?? '').trim()
     const shown = r && r.trackName !== r.gmName ? r.trackName : fileName || r?.trackName || r?.name
@@ -1438,7 +1394,7 @@ export default function MidiEditor() {
   stagedEditsRef.current = hasStagedEdits
 
   const handleClose = async () => {
-    if (useStore.getState().unsavedWarningEnabled && !saveResult?.ok && hasStagedEdits()) {
+    if (!saveResult?.ok && hasStagedEdits()) {
       const choice = await confirmDialog({
         title: t`Unsaved changes`,
         message: t`Your changes here aren't saved yet.`,
@@ -1504,7 +1460,6 @@ export default function MidiEditor() {
   // Preparing a song and checking its hands happen in the Note Editor: these
   // turn it on themselves rather than wait behind its Settings switch
   // (5. 12.: off by default, Prepare looked dead to a newcomer)
-  const ensureNoteEditor = () => { if (!useStore.getState().noteEditorEnabled) useStore.getState().setNoteEditorEnabled(true) }
 
   // ── Render ────────────────────────────────────────────────────────────────────
 

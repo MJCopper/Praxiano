@@ -4,8 +4,6 @@ import { useStore } from '../store'
 import {
   cmdSetNoteVelocity,
   cmdAddNote,
-  cmdMoveNote,
-  cmdRepitchNote,
   editableCopyToBuffer,
 } from './noteEditorCommands'
 import { createNoteEditorHistory } from './noteEditorHistory'

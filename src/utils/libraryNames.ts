@@ -27,13 +27,15 @@ export function libraryDisplayName(fileName: string, songFirst: boolean): string
   return artist ? `${song} — ${artist}${tail}` : `${song}${tail}`
 }
 
+const compare = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true }).compare
+
 /** A copy sorted by song, then artist: a song's versions stay side by side */
 export function sortBySong<T extends { name: string }>(files: T[]): T[] {
-  const opts = { sensitivity: 'base', numeric: true } as const
+  if (files.length < 2) return files.slice()
   return files
     .map(f => ({ f, p: parts(f.name) }))
-    .sort((a, b) => a.p.song.localeCompare(b.p.song, undefined, opts)
-      || (a.p.artist ?? '').localeCompare(b.p.artist ?? '', undefined, opts)
-      || a.p.tail.localeCompare(b.p.tail, undefined, opts))
+    .sort((a, b) => compare(a.p.song, b.p.song)
+      || compare(a.p.artist ?? '', b.p.artist ?? '')
+      || compare(a.p.tail, b.p.tail))
     .map(x => x.f)
 }

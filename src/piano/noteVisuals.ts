@@ -1,3 +1,4 @@
+import { DEFAULT_HAND_LH, DEFAULT_HAND_RH } from '../utils/handPalette'
 import { HAND_LH_CSS, HAND_RH_CSS } from '../utils/handColors'
 import { isBlackKey, whitesBelow, type KeyView } from '../utils/keyLayout'
 
@@ -46,9 +47,6 @@ function palette(hue: number) {
 }
 const violet = palette(BLACK_KEY_HUE)
 const redOrange = palette(ORANGE_BLACK_KEY_HUE)
-const blue = '#' + WHITE_KEY_BLUE.toString(16)
-const orange = '#' + ORANGE_NOTE.body.toString(16)
-
 // Cache by displayed pitch. Zoom or rotation replaces only the affected entries.
 const live: { hue: number; value: ReturnType<typeof palette> }[] = []
 export function livePalette(pitch: number, view: KeyView) {
@@ -66,8 +64,15 @@ export function notePalette(source: number, black: boolean) {
   return source === ORANGE_SOURCE ? ORANGE_NOTE : undefined
 }
 
-export function keyLight(source: string, black: boolean, defaultLeft: boolean, defaultRight: boolean) {
-  if (source === HAND_LH_CSS) return black ? (defaultLeft ? redOrange : violet).light : defaultLeft ? orange : source
-  if (source === HAND_RH_CSS) return black ? violet.light : defaultRight ? blue : source
+export function noteHalo(source: number, black: boolean) {
+  return notePalette(source, black)?.halo ?? waterfallColor(source)
+}
+
+const blue = '#' + WHITE_KEY_BLUE.toString(16)
+const orange = '#' + ORANGE_NOTE.body.toString(16)
+
+export function keyLight(source: string, black: boolean) {
+  if (source === HAND_LH_CSS || source === DEFAULT_HAND_LH) return black ? redOrange.light : orange
+  if (source === HAND_RH_CSS || source === DEFAULT_HAND_RH) return black ? violet.light : blue
   return source
 }

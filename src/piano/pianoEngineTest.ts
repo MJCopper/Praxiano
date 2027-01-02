@@ -1,6 +1,6 @@
 import { playerView, workspaceLayout } from './workspace'
 import { liveTimeline } from '../components/PianoRoll/liveTimeline'
-import { livePalette, notePalette, keyLight, ORANGE_SOURCE, WHITE_KEY_BLUE } from './noteVisuals'
+import { livePalette, noteHalo, notePalette, keyLight, ORANGE_SOURCE, WHITE_KEY_BLUE } from './noteVisuals'
 import { HAND_LH_CSS, HAND_RH_CSS, displayHand } from '../utils/handColors'
 import assert from 'node:assert/strict'
 import { usePractice } from '../practice/practiceMode'
@@ -10,7 +10,7 @@ import { useStore } from '../store'
 import { useLiveKeys } from '../store/liveKeys'
 import { drainHitEffects, onHitEffect, pushHitEffect } from '../utils/hitEffectQueue'
 import { PianoEngine } from './PianoEngine'
-import { controlPanel, practiceControls, guideAudio, matchPlayer, takeRunning, pianoMode, tempoRatio, transportAction } from './mode'
+import { practiceControls, guideAudio, matchPlayer, takeRunning, pianoMode, tempoRatio, transportAction } from './mode'
 
 export async function runPianoEngineTest() {
   const initial = useStore.getState()
@@ -26,9 +26,12 @@ export async function runPianoEngineTest() {
     assert.equal(livePalette(61, view), notePalette(WHITE_KEY_BLUE, true))
     for (const [hand, source] of [[HAND_LH_CSS, ORANGE_SOURCE], [HAND_RH_CSS, WHITE_KEY_BLUE]] as const) {
       const black = notePalette(source, true)!
-      assert.equal(keyLight(hand, true, true, true), '#' + black.halo.toString(16))
-      assert.equal(keyLight(hand, false, true, true), '#' + (notePalette(source, false)?.body ?? source).toString(16))
-      assert.equal(keyLight(hand, false, false, false), hand)
+      assert.equal(keyLight(hand, true), '#' + black.halo.toString(16))
+      assert.equal(keyLight(hand, false), '#' + (notePalette(source, false)?.body ?? source).toString(16))
+      assert.equal(noteHalo(source, true), black.halo)
+      const track = hand === HAND_LH_CSS ? '#F17A35' : '#579FE4'
+      assert.equal(keyLight(track, true), keyLight(hand, true))
+      assert.equal(keyLight(track, false), keyLight(hand, false))
     }
     assert.equal(displayHand({ hand: 'R' }, true, true, { practiceOnRoll: true }), undefined)
     assert.equal(displayHand({ hand: 'R' }, true, true, { practicePart: true, practiceHand: 'L' }), 'L')
@@ -110,9 +113,6 @@ export async function runPianoEngineTest() {
     assert.equal(pianoMode(false, practice).handGuide, false)
     assert.equal(pianoMode(true, { ...p, way: 'perform' }).clock, 'song')
     assert.equal(pianoMode(true, { ...p, way: 'wait', waitOn: false }).clock, 'player')
-    assert.deepEqual(controlPanel(pianoMode(false, practice), false, true).tabs, [])
-    assert.deepEqual(controlPanel(pianoMode(true, practice), true, false).tabs, ['play', 'practice', 'editor'])
-    assert.deepEqual(controlPanel(pianoMode(true, p), true, true), { tabs: ['play', 'practice'], initial: 'practice' })
     assert.deepEqual(practiceControls({ way: 'perform', level: 2 }), { limits: { min: 80, max: 100 }, metronome: false })
     assert.ok(matchPlayer(p))
     assert.ok(takeRunning(p, true, false, false))
@@ -124,7 +124,7 @@ export async function runPianoEngineTest() {
     assert.ok(!matchPlayer({ ...p, songReady: false }))
     assert.ok(!guideAudio(p))
     assert.ok(guideAudio({ ...p, waitOn: false }))
-    useStore.setState({ practiceModeEnabled: true, practiceWaitOnEntry: true, hitEffectsEnabled: true })
+    useStore.setState({ practiceWaitOnEntry: true, hitEffectsEnabled: true })
     assert.ok(PianoEngine.practice())
     assert.ok(PianoEngine.practice(), 'Repeated entry is idempotent')
     assert.equal(PianoEngine.current().name, 'practice')
@@ -142,6 +142,7 @@ export async function runPianoEngineTest() {
     useLiveKeys.setState({ midiHeldKeys: new Set([61]), midiHeldColors: new Map([[61, '#318aff']]) })
     pushHitEffect(61, '#318aff', true)
     PianoEngine.toggleWait()
+    assert.equal(useStore.getState().practiceWaitOnEntry, false)
     assert.equal(PianoEngine.current().clock, 'song')
     assert.equal(useLiveKeys.getState().midiHeldColors.size, 0)
     assert.ok(useLiveKeys.getState().midiHeldKeys.has(61))
@@ -149,6 +150,14 @@ export async function runPianoEngineTest() {
     PianoEngine.playMode()
     assert.equal(PianoEngine.current().name, 'free')
     assert.equal(useStore.getState().keyboardMode, initial.keyboardMode)
+    assert.ok(PianoEngine.practice())
+    assert.equal(PianoEngine.transport().wait, false, 'manual Wait off survives re-entry')
+    PianoEngine.toggleWait()
+    assert.equal(useStore.getState().practiceWaitOnEntry, true)
+    PianoEngine.playMode()
+    assert.ok(PianoEngine.practice())
+    assert.equal(PianoEngine.transport().wait, true, 'manual Wait on survives re-entry')
+    PianoEngine.playMode()
     useStore.getState().setPracticeTracks(true)
     const mix = useStore.getState().practiceMix
     assert.ok(mix)

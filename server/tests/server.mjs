@@ -101,6 +101,20 @@ test('two clients, retries, stale edits, pagination, restart and restore', async
   assert.ok(phone.synced && phone.cursor < stats.through)
   assert.equal(stats.bytes,bytes.length)
   assert.ok(stats.database>0)
+  // Exercise byte-limited pagination with a short final page and a fixed cursor.
+  const large = Array.from({length: 8}, (_, i) => {
+    const id = 'large-' + i
+    return { op: id, id, kind: 'attempt', base: 0, data: { id, at: i, exercise: 'x'.repeat(150000) } }
+  })
+  for (const batch of [large.slice(0,4), large.slice(4)])
+    assert.deepEqual(await push('pc', ...batch), Array(4).fill('accepted'))
+  for (const route of ['snapshot', 'changes']) {
+    const first = await api(route + '?after=' + stats.through)
+    assert.ok(first.next < first.through)
+    const rest = await api(route + '?after=' + first.next + '&through=' + first.through)
+    assert.equal(rest.next, first.through)
+    assert.deepEqual([...first.events, ...rest.events].map(e => e.id), large.map(e => e.id))
+  }
   const copy = join(dir, 'backup.sqlite'),
     restore = join(dir, 'restored.sqlite')
   const cli = (db, ...args) =>

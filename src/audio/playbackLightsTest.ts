@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { useStore } from '../store'
+import { createPlaybackLights, playbackKeys } from '../store/playbackKeys'
 import { useLiveKeys } from '../store/liveKeys'
-import { playerKey, onPlayedKey, createPlaybackLights, holdKey, releaseKeys, matchKeyLight, resetNoteFeedback } from '../piano/noteLifecycle'
+import { playerKey, onPlayedKey, holdKey, releaseKeys, matchKeyLight, resetNoteFeedback } from '../piano/noteLifecycle'
 
 export function runPlaybackLightsTest() {
   let now = 0, updates = 0
@@ -24,43 +25,55 @@ export function runPlaybackLightsTest() {
   }
   const input: boolean[] = []
   const offPlayer = onPlayedKey(event => input.push(event.on))
-  const off = useStore.subscribe(() => updates++)
+  const off = lights.keys.subscribe(() => updates++)
+  let storeUpdates = 0
+  const offStore = useStore.subscribe(() => storeUpdates++)
   try {
-    for (const pitch of [60, 64, 67]) lights.lightKey(pitch, 'blue', 200, false)
-    const chord = useStore.getState().activeKeys
+    for (const pitch of [60, 64, 67]) lights.stage(pitch, 'blue', 200)
+    lights.publish()
+    const chord = lights.keys.getState().activeKeys
     assert.equal(chord.size, 3)
     advance(100)
-    lights.lightKey(60, 'blue', 300, false)
-    assert.equal(updates, 3, 'unchanged retrigger only refreshes the deadline')
-    lights.lightKey(61, 'orange', 10, false)
+    lights.stage(60, 'blue', 300)
+    lights.publish()
+    assert.equal(updates, 1, 'unchanged retrigger only refreshes the deadline')
+    lights.stage(61, 'orange', 10)
+    lights.publish()
     advance(49)
-    assert.ok(useStore.getState().activeKeys.has(61))
+    assert.ok(lights.keys.getState().activeKeys.has(61))
     advance(1)
-    assert.ok(!useStore.getState().activeKeys.has(61))
+    assert.ok(!lights.keys.getState().activeKeys.has(61))
     advance(50)
-    assert.equal(updates, 6, 'two releases share one update')
-    assert.deepEqual([...useStore.getState().activeKeys], [60])
+    assert.equal(updates, 4, 'two releases share one update')
+    assert.deepEqual([...lights.keys.getState().activeKeys], [60])
     assert.equal(chord.size, 3, 'previous snapshots stay immutable')
-    lights.lightKey(60, 'orange', 300, false)
+    const beforeColor = lights.keys.getState().activeKeys
+    lights.stage(60, 'orange', 300)
+    lights.publish()
+    assert.equal(lights.keys.getState().activeKeys, beforeColor, 'a colour change reuses the pitch set')
     advance(200)
-    assert.equal(useStore.getState().activeKeyColors.get(60), 'orange')
+    assert.equal(lights.keys.getState().activeKeyColors.get(60), 'orange')
     lights.clearAllKeys()
     assert.equal(task, undefined)
-    assert.equal(useStore.getState().activeKeys.size, 0)
+    assert.equal(lights.keys.getState().activeKeys.size, 0)
     lights.clearAllKeys()
-    assert.equal(updates, 8, 'clearing an empty keyboard is a no-op')
+    assert.equal(updates, 6, 'clearing an empty keyboard is a no-op')
     holdKey(60)
     resetNoteFeedback()
     matchKeyLight(60, 'blue', 1, 85)
-    lights.lightKey(60, 'orange', 100, false)
+    lights.stage(60, 'orange', 100)
+    lights.publish()
     advance(100)
     assert.equal(useLiveKeys.getState().midiHeldColors.get(60), 'blue')
     resetNoteFeedback()
     assert.ok(useLiveKeys.getState().midiHeldKeys.has(60))
     assert.equal(useLiveKeys.getState().midiHeldColors.has(60), false)
-    lights.lightKey(60, 'orange', 100, false)
+    lights.stage(60, 'orange', 100)
+    lights.publish()
     releaseKeys(60)
-    assert.ok(useStore.getState().activeKeys.has(60))
+    assert.ok(lights.keys.getState().activeKeys.has(60))
+    assert.equal(storeUpdates, 0, 'lighting never wakes unrelated application selectors')
+    assert.equal(playbackKeys.getState().activeKeys.size, 0, 'independent clocks do not share keys')
     assert.deepEqual(input, [], 'playback, preview and matched lights never enter scoring')
     playerKey({ note: 60, vel: 90, at: 1, on: true, device: 'touch' })
     playerKey({ note: 60, vel: 90, at: 2, on: true, device: 'midi' })
@@ -72,6 +85,7 @@ export function runPlaybackLightsTest() {
   } finally {
     releaseKeys(60)
     resetNoteFeedback()
+    offStore()
     offPlayer()
     off()
     lights.clearAllKeys()

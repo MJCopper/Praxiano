@@ -1,8 +1,4 @@
-// Track groups eligible for keyboard rendering — excludes drums, bass,
-// guitar, strings, etc. Shared by handBoundaries.ts (live keyboard
-// indicator), midiParser.ts (track palette color), TrackPanel.tsx and
-// MidiEditor.tsx (split-eligibility UI) so the definition of "a piano-like
-// track" doesn't fork between them.
+// Used to identify keyboard tracks when assigning colours and splitting hands.
 export const KEYBOARD_GROUPS = new Set(['piano', 'chromatic', 'organ'])
 
 // Narrower set for two-hand-piano-technique purposes only: automatic hand

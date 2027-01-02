@@ -23,10 +23,11 @@ export function runKeyLightsTest(): number {
   check(parseRgb('var(--text-amber)') === null, 'unresolved colour')
 
   // Note messages: only what changed, on the chosen channel, quiet
-  const msgs = noteLightMessages([60, 64], [64, 67], 1)
+  const keys = (...notes: number[]) => new Map<number, Rgb>(notes.map(n => [n, [0, 0, 255]]))
+  const msgs = noteLightMessages(keys(60, 64), keys(64, 67), 1)
   check(msgs.length === 2 && hex(msgs[0]) === '80 3C 00' && hex(msgs[1]) === '90 43 01', `note changes ${msgs.map(hex)}`)
-  check(hex(noteLightMessages([], [60], 16)[0]) === '9F 3C 01', 'channel 16')
-  check(noteLightMessages([60], [60], 1).length === 0, 'nothing changed, nothing sent')
+  check(hex(noteLightMessages(keys(), keys(60), 16)[0]) === '9F 3C 01', 'channel 16')
+  check(noteLightMessages(keys(60), keys(60), 1).length === 0, 'nothing changed, nothing sent')
 
   // PartyKeys, against the examples in its protocol document
   check(hex(partyKeysEnter()) === 'F0 05 30 7F 7F 20 00 0F 01 F7', 'enter lighting mode')
@@ -41,6 +42,8 @@ export function runKeyLightsTest(): number {
 
   const before = new Map<number, Rgb>([[60, red], [62, red]])
   const now = new Map<number, Rgb>([[62, blue], [64, red]])
+  check(colourChanges(before, new Map([[60, [255, 0, 0]], [62, red]])).size === 0, 'same RGB values stay lit')
+  check(noteLightMessages(before, now, 1).length === 2, 'colour changes do not retrigger note lights')
   const ch = colourChanges(before, now)
   check(ch.get(60) === null && ch.get(62)?.join() === '0,0,255' && ch.get(64)?.join() === '255,0,0' && ch.size === 3, 'colour changes')
   check(colourChanges(now, new Map(now)).size === 0, 'same colours, no change')
@@ -59,9 +62,9 @@ export function runKeyLightsTest(): number {
   check(fRefinger.map(hex).join() === '80 3C 00,97 3C 01', 'a key changing finger goes dark, then lights on the new finger')
   check(fingerLightMessages(new Map<number, LightHand>([[60, 'R']]), new Map<number, LightHand>([[60, 'R']]), new Map([[60, 3]]), new Map([[60, 3]])).length === 0, 'same finger: nothing sent')
   check(oneSmartEnter().map(hex).join() === 'F0 00 20 2B 69 00 00 55 79 F7,F0 00 20 2B 69 16 02 00 F7', 'ONE switch-on')
-  const one = oneSmartMessages([65], [74, 10])
+  const one = oneSmartMessages(keys(65), keys(74, 10))
   check(one.map(hex).join() === 'A2 2C 00,A2 35 01', `ONE key from A0, keys below A0 left out ${one.map(hex)}`)
-  const vg = vangoaMessages([65], [74])
+  const vg = vangoaMessages(keys(65), keys(74))
   check(vg.map(hex).join() === 'F0 4D 4C 4E 45 41 00 F7,F0 4D 4C 4E 45 4A 01 F7', `Vangoa ${vg.map(hex)}`)
   check(isKeyLightSetup({ mode: 'vangoa', channel: 1 }) && isKeyLightSetup({ mode: 'fingers', channel: 1 }), 'new choices saved')
   const cas = setupForChoice('casio', { mode: 'off', channel: 5 })

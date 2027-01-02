@@ -235,12 +235,10 @@ export function runTapTempoSessionTest(): number {
   check(keptNow().length === 2, `two kept tempos to start from, got ${keptNow().length}`)
 
   // from anywhere in the song it starts at the top, with the TAP pad on
-  S().setTapTempoPadEnabled(false)
   useStore.setState({ currentTime: 13, playbackState: 'stopped' } as any)
   rebuildSongTempo()
   check(S().tapSession?.phase === 'armed' && S().tapSession.start === 0, 'rebuild arms from the start of the song')
   check(S().playbackState === 'playing' && S().currentTime === 0, `rebuild plays from the top, got ${S().currentTime}`)
-  check(S().tapTempoPadEnabled === true, 'rebuild turns the TAP pad on')
 
   // cancel loses nothing
   cancelTap()

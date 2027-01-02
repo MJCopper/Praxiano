@@ -6,7 +6,7 @@
   width: 100%;
   font-size: 13px;
 }
-.player-playback-row, .player-playback label, .player-playback [data-tour="practice-chords"] {
+.player-playback-row, .player-playback label, .player-playback [data-ui="practice-chords"] {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -28,5 +28,5 @@
 .player-playback-row > button:disabled { opacity: .45; cursor: default; }
 .player-playback summary { cursor: pointer; padding: 8px 0; }
 .player-playback details { min-width: 0; flex: 1; }
-.player-playback [data-tour="practice-chords"] { max-width: 100%; justify-content: center; }
-.player-playback [data-tour="practice-chords"] > * { min-width: 0; }
+.player-playback [data-ui="practice-chords"] { max-width: 100%; justify-content: center; }
+.player-playback [data-ui="practice-chords"] > * { min-width: 0; }

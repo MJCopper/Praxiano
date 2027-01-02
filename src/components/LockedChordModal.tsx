@@ -34,7 +34,6 @@ function prevInversion(notes: Set<number>): Set<number> {
 // ── Floating draggable modal shown when any keys are Shift+Click locked ───────
 export default function LockedChordModal() {
   const lockedKeys              = useStore((s) => s.lockedKeys)
-  const lockedColors            = useStore((s) => s.lockedColors)
   const setLockedKeys           = useStore((s) => s.setLockedKeys)
   const clearLockedKeys         = useStore((s) => s.clearLockedKeys)
   const originalLockedChordName = useStore((s) => s.originalLockedChordName)

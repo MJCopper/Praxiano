@@ -101,11 +101,6 @@ export function kindsOf(takes: TakeRecord[]): { kind: Kind; takes: TakeRecord[] 
 
 // ── Bars: a stretch that used to trip you up and doesn't now, and one that
 // still does ──────────────────────────────────────────────────────────────────
-function troubleRate(days: Day[], bar: number): { notes: number; rate: number } {
-  let notes = 0, trouble = 0
-  for (const d of days) { const v = d.bars.get(bar); if (v) { notes += v.notes; trouble += v.trouble } }
-  return { notes, rate: notes ? trouble / notes : 0 }
-}
 function stretch(bars: number[], score: (b: number) => number, min: number): { from: number; to: number } | null {
   let best: { from: number; to: number; s: number } | null = null
   for (const a of bars) {
@@ -166,12 +161,16 @@ export function recentSessions(sessions: SessionRecord[], n = 4): SessionLine[] 
 export interface Section { from: number; to: number }
 /** Up to `n` stretches of four bars at most, the strongest first, none overlapping */
 function sections(bars: number[], score: (b: number) => number, n: number): Section[] {
-  const left = new Set(bars.filter(b => score(b) > 0)), out: Section[] = []
+  const left = new Map<number, number>(), out: Section[] = []
+  for (const bar of bars) {
+    const value = score(bar)
+    if (value > 0) left.set(bar, value)
+  }
   while (left.size && out.length < n) {
     let best: Section & { s: number } | null = null
-    for (const a of left) {
+    for (const a of left.keys()) {
       let s = 0, last = a
-      for (let b = a; b < a + 4 && left.has(b); b++) { s += score(b); last = b }
+      for (let b = a; b < a + 4 && left.has(b); b++) { s += left.get(b)!; last = b }
       if (!best || s > best.s + 1e-9) best = { from: a, to: last, s }
     }
     if (!best) break
@@ -186,9 +185,11 @@ function sections(bars: number[], score: (b: number) => number, n: number): Sect
 export function practisedMost(takes: TakeRecord[], n = 3): Section[] {
   const times = new Map<number, number>()
   for (const k of takes) for (const [b] of k.bars) times.set(b, (times.get(b) ?? 0) + 1)
-  const all = [...times.values()].sort((a, b) => a - b)
-  if (!all.length) return []
-  const least = all[0], most = all[all.length - 1]
+  let least = Infinity, most = 0
+  for (const count of times.values()) {
+    least = Math.min(least, count)
+    most = Math.max(most, count)
+  }
   if (most < 3 || most < least * 1.5) return []
   const over = Math.max(3, most * 0.6)
   return sections([...times.keys()].sort((a, b) => a - b), b => (times.get(b)! >= over ? times.get(b)! : 0), n)
@@ -196,22 +197,30 @@ export function practisedMost(takes: TakeRecord[], n = 3): Section[] {
 
 /** Bars that gave trouble on the last days you played them */
 export function needAttention(takes: TakeRecord[], n = 3): Section[] {
-  const byBar = new Map<number, Map<string, { notes: number; trouble: number }>>()
+  // Newest first, so after the second distinct day for each bar all
+  // older days can be ignored. Include every take on both retained days.
+  const byBar = new Map<number, { first: string; second?: string; notes: number; trouble: number; priorTrouble: number }>()
   for (const k of [...takes].sort((a, b) => b.at - a.at)) {
     const date = dayOf(k.at)
     for (const [b, h, m, x, w, seconds] of k.bars) {
-      const days = byBar.get(b) ?? new Map()
-      if (!days.has(date) && days.size >= 2) continue
-      const v = days.get(date) ?? { notes: 0, trouble: 0 }
+      let v = byBar.get(b)
+      if (!v) {
+        v = { first: date, notes: 0, trouble: 0, priorTrouble: 0 }
+        byBar.set(b, v)
+      } else if (date !== v.first) {
+        v.second ??= date
+        if (date !== v.second) continue
+      }
       v.notes += h + m + x
-      v.trouble += m + x + (k.delayedCues === undefined ? w : Math.max(0, seconds - w * CUE_GRACE_SEC))
-      days.set(date, v)
-      byBar.set(b, days)
+      const trouble = m + x + (k.delayedCues === undefined ? w : Math.max(0, seconds - w * CUE_GRACE_SEC))
+      // Preserve per-day summation order near the 20% threshold.
+      if (date === v.first) v.trouble += trouble
+      else v.priorTrouble += trouble
     }
   }
   const rate = (b: number) => {
-    const v = [...byBar.get(b)!.values()].reduce((a, x) => ({ notes: a.notes + x.notes, trouble: a.trouble + x.trouble }), { notes: 0, trouble: 0 })
-    const r = v.notes >= 2 ? v.trouble / v.notes : 0
+    const v = byBar.get(b)!
+    const r = v.notes >= 2 ? (v.trouble + v.priorTrouble) / v.notes : 0
     return r >= 0.2 ? r : 0
   }
   return sections([...byBar.keys()].sort((a, b) => a - b), rate, n)
@@ -237,19 +246,34 @@ export function progressWords(days: Day[], short = false): string[] {
 
   if (short) return lines.length ? lines : [t`It's holding steady: keep going, it settles with time.`]
 
-  // bars: compare the earlier days with the latest
-  const earlier = days.slice(0, -1)
-  const allBars = [...new Set(days.flatMap(d => [...d.bars.keys()]))].sort((a, b) => a - b)
-  const better = stretch(allBars, b => {
-    const e = troubleRate(earlier, b), n = troubleRate([last], b)
-    return e.notes >= 2 && n.notes >= 2 && e.rate >= 0.2 && n.rate <= e.rate / 2 ? e.rate - n.rate : 0
-  }, 0.25)
+  // Only compare bars with enough notes on the latest practice day.
+  const earlier = new Map<number, { notes: number; trouble: number }>()
+  for (const [bar, value] of last.bars) {
+    if (value.notes >= 2) earlier.set(bar, { notes: 0, trouble: 0 })
+  }
+  for (let i = 0; i < days.length - 1; i++) {
+    for (const [bar, value] of days[i].bars) {
+      const sum = earlier.get(bar)
+      if (!sum) continue
+      sum.notes += value.notes
+      sum.trouble += value.trouble
+    }
+  }
+  const cleaner = new Map<number, number>(), difficult = new Map<number, number>()
+  for (const [bar, sum] of earlier) {
+    if (sum.notes < 2) continue
+    const before = sum.trouble / sum.notes
+    if (before < 0.2) continue
+    const now = last.bars.get(bar)!
+    const rate = now.trouble / now.notes
+    if (rate <= before / 2) cleaner.set(bar, before - rate)
+    if (rate >= 0.2) difficult.set(bar, rate)
+  }
+  const allBars = [...earlier.keys()].sort((a, b) => a - b)
+  const better = stretch(allBars, b => cleaner.get(b) ?? 0, 0.25)
   if (better) { lines.push(better.from === better.to ? t`Bar ${better.from} is much cleaner than it was.` : t`Bars ${better.from}–${better.to} are much cleaner than they were.`); good++ }
   if (!good) lines.push(t`It's holding steady: keep going, it settles with time.`)
-  const still = stretch(allBars, b => {
-    const e = troubleRate(earlier, b), n = troubleRate([last], b)
-    return e.notes >= 2 && n.notes >= 2 && e.rate >= 0.2 && n.rate >= 0.2 ? n.rate : 0
-  }, 0.25)
+  const still = stretch(allBars, b => difficult.get(b) ?? 0, 0.25)
   if (still && !(better && still.from <= better.to && still.to >= better.from)) {
     lines.push(still.from === still.to ? t`Bar ${still.from} still trips you up now and then: worth a loop.` : t`Bars ${still.from}–${still.to} still trip you up now and then: worth a loop.`)
   }

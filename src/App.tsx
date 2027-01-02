@@ -3,14 +3,15 @@ import { PianoWorkspace } from './components/Workspace/PianoWorkspace'
 import { installSync, flushSyncBeforeClose } from './sync/SyncPanel'
 import { ShortcutHelp } from './components/Workspace/ShortcutHelp'
 import { useIdleControls } from './components/Workspace/useIdleControls'
-import {PianoBar, PianoControlPanel} from './components/Workspace/PianoControls'
+import {PianoBar} from './components/Workspace/PianoControls'
 import {useRestoreLayout} from './components/Workspace/pianoLayout'
 import {PlayerNavigation} from './components/Workspace/Shell'
-import {visit,shortcut} from './components/Workspace/navigation'
+import {visit,shortcut,navigate,libraryBack} from './components/Workspace/navigation'
 import {RoutineTimer} from './components/Training/RoutineTimer'
 import { useTraining } from './practice/training'
 import { libraryLoaded } from './utils/frameDiagnostics'
 import { useLoadTrills } from './practice/trills'
+import { useLyricsScan } from './hooks/useLyricsScan'
 import { useIndexLesson } from './components/Practice/LessonFilter'
 import { installLessonCheckpoints } from './practice/checkpoints'
 import { installPointerKeyboard } from './components/Keyboard/pointerKeyboard'
@@ -25,7 +26,6 @@ import PracticePickSong from './components/Practice/PracticePickSong'
 import PracticeTrialCard from './components/Practice/PracticeTrialCard'
 import FirstLessonNotice from './components/Practice/FirstLessonNotice'
 import './practice/listen'      // Praxiano listens in practice mode
-import { useMovedSongs } from './hooks/useMovedSongs'
 import './practice/practiceMovesSync'   // Hands apart and Octave in move the notes while practising
 import './practice/waiting'     // the song waits for your notes
 import './practice/session'     // every take kept, and how it went in words
@@ -37,7 +37,7 @@ import { PianoEngine } from './piano/PianoEngine'
 import { usePracticing } from './piano/usePianoTransport'
 import TrackPanel from './components/TrackPanel/TrackPanel'
 import SettingsPanel from './components/SettingsPanel/SettingsPanel'
-import { PlayerControlsContext } from './components/Settings/PlayerControls'
+import { MobileSettingsContext, type MobileSettings } from './components/Settings/MobileSettings'
 import SettingsWindow from './components/Settings/SettingsWindow'
 import { useUpdateService } from './hooks/useUpdateCheck'
 import { useSoundfontService } from './hooks/useSoundfonts'
@@ -47,7 +47,6 @@ import ChordExplorer from './components/ChordExplorer'
 import ScaleExplorer from './components/ScaleExplorer'
 import LockedChordModal from './components/LockedChordModal'
 import QueueEndCard from './components/QueueEndCard'
-import Tour from './components/Onboarding/Tour'
 import { registerQueueOpener, queueStep, type SongOpenResult } from './utils/queueControl'
 import MidiEditor from './components/MidiEditor/MidiEditor'
 import MixerConsole from './components/Mixer/MixerConsole'
@@ -84,7 +83,7 @@ import { clientPref, setClientPref } from './utils/clientPrefs'
 import { confirmSongAway, willWarnAboutChanges } from './utils/unsavedPrompt'
 
 export interface MobileUi {
-  Controls: ComponentType
+  settings: MobileSettings
   Transport: ComponentType
   Library: ComponentType
   Tracks: ComponentType
@@ -110,13 +109,13 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
   }, [])
   useStoreReviewService()
   useIndexLesson()
+  useLyricsScan()
   useLoadTrills()
   // ── Update status + sound-set progress: one listener each for the app's
   // whole life (their off* calls remove every listener on the channel), so
   // they live here, not in the drawer — it unmounts in fullscreen. ──
   useUpdateService()
   useSoundfontService()
-  useMovedSongs()   // tags, queue and stars follow songs moved outside Praxiano
   const keyboardMode = useStore(s => mobile ? 'docked' : s.keyboardMode)
   // React preserves the portal subtree while its host moves between outlets.
   const [keyboardHost] = useState(() => {
@@ -124,7 +123,6 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
     host.style.display = 'contents'
     return host
   })
-  const appTheme = useStore((s) => s.appTheme)
   const fullscreen = useFullscreenWindow()
   const practicing = usePracticing()
   const trainingOpen=useTraining(s=>s.open)
@@ -132,13 +130,14 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
   const captionInset = useTitlebarOverlayInset()
   const noteEditorActive = useStore((s) => s.noteEditorActive)
   useRestoreLayout()
-  const tour = useStore(s=>!!s.tourActive)
   const [shortcutHelp, setShortcutHelp] = useState(false)
-  const drawers = useStore(s => s.settingsPanelOpen || s.trackPanelOpen)
-  const panelOpen = useStore(s => s.settingsWindowOpen || s.mixerOpen) || drawers
+  const libraryOpen = useStore(s => s.settingsPanelOpen)
+  const tracksOpen = useStore(s => s.trackPanelOpen)
+  const panelOpen = useStore(s => s.settingsWindowOpen || s.mixerOpen) || libraryOpen || tracksOpen
   const overlay = useFullscreen(s => s.options.autoHide)
-  const immersive = fullscreen && !trainingOpen && !noteEditorActive && !tour
-  const idle = useIdleControls(!trainingOpen && !tour && !noteEditorActive &&
+  const immersive = fullscreen && !trainingOpen && !noteEditorActive
+  const toolbarOverPlayer = immersive && overlay && !tracksOpen
+  const idle = useIdleControls(!trainingOpen && !noteEditorActive &&
     !panelOpen, immersive)
   usePlaybackClock()
   const { stop } = usePlayback()
@@ -180,7 +179,7 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
 
   // ── App zoom hint — "Zoom 125%", shown briefly whenever the level changes,
   // from either the Ctrl +/-/0 shortcuts (main process, before-input-event)
-  // or the Settings → Appearance control. Both funnel through the same
+  // or the Settings → Visuals control. Both funnel through the same
   // main-process zoom:changed push, so this is the one place that reacts to
   // either source. Same transient-toast shape as the drop-error message
   // above, just a shorter 1s window since this is informational, not
@@ -188,7 +187,8 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
   const [zoomHint, setZoomHint] = useState<string | null>(null)
   const zoomHintTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => {
-    const onZoomChanged = ({ percent, capped }: { percent: number; capped: boolean }) => {
+    const onZoomChanged = ({ percent, capped, automatic }: { percent: number; capped: boolean; automatic: boolean }) => {
+      if (automatic) return
       if (zoomHintTimer.current) clearTimeout(zoomHintTimer.current)
       setZoomHint(capped ? t`Zoom ${percent}% (max)` : t`Zoom ${percent}%`)
       zoomHintTimer.current = setTimeout(() => setZoomHint(null), 1000)
@@ -393,13 +393,9 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
   }, [])
 
   // ── Unsolo edit track when Note Editor exits ─────────────────────────────
-  useEffect(() => {
-    let prev = useStore.getState().noteEditorActive
-    return useStore.subscribe((s) => {
-      if (!s.noteEditorActive && prev) useStore.getState().unsoloTrackForEdit()
-      prev = s.noteEditorActive
-    })
-  }, [])
+  useEffect(() => useStore.subscribe((state, previous) => {
+    if (previous.noteEditorActive && !state.noteEditorActive) state.unsoloTrackForEdit()
+  }), [])
 
   // ── Enter fullscreen with NES dirty-check guard ───────────────────
   // If Note Editor has unsaved changes, prompts Save/Discard/Cancel before
@@ -441,21 +437,21 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
       if (useStore.getState().settingsWindowOpen && e.key !== 'Escape' && !(e.ctrlKey && e.key === ',')) return
       if(e.defaultPrevented || document.querySelector('dialog[open]'))return
       if (!isAndroidApp && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey &&
-          /^F[1-8]$/.test(e.key) && !useStore.getState().noteEditorActive && !isExporting() && !useStore.getState().tourActive) {
+          /^F[1-8]$/.test(e.key) && !useStore.getState().noteEditorActive && !isExporting()) {
         e.preventDefault()
         if (e.repeat) return
         if (e.key === 'F1') setShortcutHelp(true)
         else if (e.key === 'F8') useStore.getState().openSettingsWindow()
         else {
           const page = shortcut(e.key.slice(1))
-          if (page) visit(page)
+          if (page) navigate(page)
         }
         return
       }
       const destination=e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&shortcut(e.key)
       if(destination&&!useStore.getState().noteEditorActive&&!isExporting()){
         e.preventDefault()
-        visit(destination)
+        if (!e.repeat) navigate(destination)
         return
       }
       if (e.key === 'F11') {
@@ -463,6 +459,12 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
         if (fullscreenLocked() || e.repeat) return
         if (useFullscreen.getState().active) setFullscreen(false)
         else void enterFullscreen()
+        return
+      }
+      if (e.key === 'Escape' && useStore.getState().settingsPanelOpen && !useStore.getState().settingsWindowOpen) {
+        if (document.querySelector('[aria-modal="true"], [role="menu"]')) return
+        e.preventDefault()
+        if (!e.repeat) libraryBack()
         return
       }
       if (e.key === 'Escape' && useFullscreen.getState().active) {
@@ -601,7 +603,7 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
   }, [])
 
   return (
-    <div data-fullscreen-player={immersive ? (overlay && !drawers ? 'overlay' : 'pinned') : undefined} data-idle-player={idle || undefined} className={(appTheme === 'warm' ? 'theme-warm ' : '') + (isAndroidApp ? 'android-app' : '')} style={{ width: '100vw', height: '100vh', background: appTheme === 'warm' ? 'var(--bg-warm)' : 'var(--bg-modal-header)', overflow: 'hidden', display: 'flex', flexDirection: 'column', fontFamily: 'var(--font-ui)' }}>
+    <div data-fullscreen-player={immersive ? (toolbarOverPlayer ? 'overlay' : 'pinned') : undefined} data-idle-player={idle || undefined} className={isAndroidApp ? 'android-app' : ''} style={{ width: '100vw', height: '100vh', background: 'var(--bg-modal-header)', overflow: 'hidden', display: 'flex', flexDirection: 'column', fontFamily: 'var(--font-ui)' }}>
 
       <AppHints />
       {shortcutHelp && <ShortcutHelp close={() => setShortcutHelp(false)} />}
@@ -624,9 +626,9 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
       >
-        {(!immersive || drawers) && (mobile ? <mobile.Library /> : <SettingsPanel />)}
-        <PianoWorkspace mobile={mobile} keyboardMode={keyboardMode} keyboardHost={keyboardHost} />
-        {(!immersive || drawers) && (mobile ? <mobile.Tracks /> : <TrackPanel />)}
+        {libraryOpen && <SettingsPanel toolbarOverPlayer={toolbarOverPlayer} mobileFiles={mobile ? <mobile.Library /> : undefined} />}
+        <PianoWorkspace mobile={mobile} showPosition={immersive && idle} keyboardMode={keyboardMode} keyboardHost={keyboardHost} />
+        {(!immersive || tracksOpen) && (mobile ? <mobile.Tracks /> : <TrackPanel />)}
 
         {/* ── Drag-over highlight overlay — pointer-events none so it doesn't ─
             block any child interaction; visible only while dragging ── */}
@@ -643,14 +645,13 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
       </div>
 
       {keyboardMode === 'floating' && <FloatingKeyboard keyboardHost={keyboardHost} />}
-      <PlayerControlsContext.Provider value={mobile?.Controls ?? PianoControlPanel}>
+      <MobileSettingsContext.Provider value={mobile?.settings}>
         <SettingsWindow />
-      </PlayerControlsContext.Provider>
+      </MobileSettingsContext.Provider>
       <ChordExplorer />
       <ScaleExplorer />
       <LockedChordModal />
       <QueueEndCard replay={replaySong} />
-      {!isAndroidApp && <Tour />}
 
       {/* ── Drop error toast — briefly shown for invalid file types. Click-to-
           dismiss alongside the 2.5s auto-clear timeout — if the user's eyes
@@ -678,7 +679,7 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
       )}
 
       {/* ── Zoom level hint — briefly shown on Ctrl +/-/0 or the Settings →
-          Appearance control, no click-to-dismiss (it clears itself quickly
+          Visuals control, no click-to-dismiss (it clears itself quickly
           and carries nothing worth pausing to read/dismiss). ─────────────── */}
       {zoomHint && (
         <div

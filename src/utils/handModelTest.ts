@@ -68,7 +68,7 @@ export function runHandModelTest(): number {
 
     // certain answers never go through the model
     let asked = 0
-    setSecondHandReader((ns, eng) => { asked++; return eng })
+    setSecondHandReader((_ns, eng) => { asked++; return eng })
     const line = Array.from({ length: 20 }, (_, i) => ({ midi: 72 + (i % 5), time: i * 0.5, duration: 0.4 }))
     assignHands(line)
     check(asked === 0, 'a single tune is one hand, the model not asked')

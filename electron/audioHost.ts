@@ -7,13 +7,16 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+import { join } from 'node:path'
+import { windowsDriver } from '../src/audio/windowsDriver'
 import { HostRenders } from './hostRenders'
 import { ConnectionHolder } from './hostConnection'
 
-type HostInit = { t: 'init'; addon: string; fluidDir: string }
+type HostInit = { t: 'init'; addon: string; fluidDir: string; devices: string }
 
 let addonPath = ''
 let fluidDir = ''
+let devices = ''
 let NativeEngine: any = null
 let engine: any = null
 // the one live connection to a renderer page, and the only one that may clean up
@@ -29,10 +32,12 @@ function stopEngine() {
   engine = null
 }
 
-function startEngine(opts: { soundfonts: string[]; exclusive: boolean }) {
+function startEngine(opts: { soundfonts: string[]; exclusive: boolean; driver?: string }) {
   stopEngine()
   if (!NativeEngine) NativeEngine = require(addonPath).NativeEngine
-  engine = new NativeEngine({ fluidDir, soundfonts: opts.soundfonts, exclusive: opts.exclusive })
+  const driver = windowsDriver(opts.driver)
+  const deviceConfig = driver === 'standard' ? undefined : join(devices, driver + '.xml')
+  engine = new NativeEngine({ fluidDir, soundfonts: opts.soundfonts, exclusive: opts.exclusive, deviceConfig })
   post({ t: 'started', status: engine.status() })
   statusTimer = setInterval(() => { if (engine) post({ t: 'status', status: engine.status() }) }, 33)
 }
@@ -80,6 +85,7 @@ process.parentPort.on('message', (e) => {
   if (m?.t !== 'init') return
   addonPath = m.addon
   fluidDir = m.fluidDir
+  devices = m.devices
   // A new renderer connection replaces the old one (reload, new window). What the
   // old page had running goes at that moment, decided here: the old port's
   // 'close' event can arrive after the new port is wired, and cleaning up on that

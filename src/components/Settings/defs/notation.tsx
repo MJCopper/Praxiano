@@ -5,7 +5,7 @@ import type { NoteNaming } from '../../../types'
 import { getSargamName, resolveSa } from '../../../utils/noteNames'
 import { useState } from 'react'
 import Tooltip from '../../Tooltip'
-import { OptionBtn, SettingsDropdown, EyeClosed, PreviewBox, GlanceLine, SubLabel, ButtonRow, useSurface } from '../controls'
+import { OptionBtn, SettingsDropdown, EyeClosed, PreviewBox, GlanceLine, SubLabel, ButtonRow } from '../controls'
 import type { SettingDef } from '../types'
 import { followNeedsPick } from '../followPick'
 
@@ -112,8 +112,7 @@ function AccidentalsControl() {
 }
 function AccidentalsGlance() {
   const accidentals = useStore(s => s.accidentals)
-  const surface = useSurface()
-  return <GlanceLine center={surface === 'setup'}>{accidentals === 'flat' ? 'Bb  Eb  Ab  Db  Gb' : 'A#  D#  G#  C#  F#'}</GlanceLine>
+  return <GlanceLine>{accidentals === 'flat' ? 'Bb  Eb  Ab  Db  Gb' : 'A#  D#  G#  C#  F#'}</GlanceLine>
 }
 
 function ChordTrackingControl() {
@@ -135,12 +134,10 @@ function ChordTrackingControl() {
 }
 function ChordTrackingGlance() {
   const mode = useStore(s => s.chordTrackingMode)
-  // the second sentence starts a new line in the Settings window only; Setup keeps one paragraph
-  const surface = useSurface()
   const text = mode === 'auto' ? t`Follows the chord instruments (piano, keys, guitar, strings), ignoring melody and ornament lines.\nBest for most songs.`
     : mode === 'harmony' ? t`Every non-drum track pooled together, including melody.\nFor dense textures where no one instrument holds the chords.`
       : t`Scoped to one instrument or group you choose.`
-  return <GlanceLine>{surface === 'setup' ? text.replace(/\n/g, ' ') : text}</GlanceLine>
+  return <GlanceLine>{text}</GlanceLine>
 }
 function ChordTrackingExtra() {
   const mode = useStore(s => s.chordTrackingMode)
@@ -151,16 +148,12 @@ function ChordTrackingExtra() {
   const trackIndex = useStore(s => s.chordFollowTrackIndex)
   const setTrackIndex = useStore(s => s.setChordFollowTrackIndex)
   const tracks = useStore(s => s.tracks)
-  const surface = useSurface()
   if (mode !== 'follow') return null
-  // Settings window: By Group / By Track and the menu share one row; Setup stacks them
   return (
     <>
       <SubLabel>{t`Follow`}</SubLabel>
-      <div className="settings-stack-small" style={surface === 'window'
-        ? { display: 'grid', gridTemplateColumns: 'auto minmax(0, 260px)', columnGap: 'var(--space-2)', alignItems: 'center' }
-        : undefined}>
-      <div style={{ marginBottom: surface === 'window' ? 0 : 6 }}>
+      <div className="settings-stack-small" style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 260px)', columnGap: 'var(--space-2)', alignItems: 'center' }}>
+      <div>
         <ButtonRow>
           <OptionBtn active={subMode === 'group'} onClick={() => setSubMode('group')}>{t`By Group`}</OptionBtn>
           <OptionBtn active={subMode === 'track'} onClick={() => setSubMode('track')}>{t`By Track`}</OptionBtn>

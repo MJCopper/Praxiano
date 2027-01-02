@@ -65,6 +65,19 @@ export function runProgressTest(): number {
   const hard = [take(0, { bars: [bar(1, 3), bar(2), bar(7, 2)] }), take(1, { bars: [bar(1), bar(2), bar(7, 2)] }), take(2, { bars: [bar(1), bar(2), bar(7, 3)] })]
   check(JSON.stringify(needAttention(hard)) === '[{"from":7,"to":7}]', 'what still gives trouble lately, not what is settled')
 
+  const sparse = [
+    take(3, { bars: [bar(2), bar(9)] }),
+    take(1, { bars: [bar(2, 4), bar(9, 4)] }),
+    take(2, { bars: [bar(2)] }),
+    take(3, { bars: [bar(2, 3)] }),
+  ]
+  check(JSON.stringify(needAttention(sparse)) === '[{"from":9,"to":9},{"from":2,"to":2}]',
+    'use the latest two days per bar, counting repeated takes and skipped days')
+  check(JSON.stringify(needAttention(sparse, 1)) === '[{"from":9,"to":9}]', 'limit to the strongest section')
+  const ties = [take(1, { bars: [9, 5, 4, 3, 2, 1].map(b => bar(b, 2)) })]
+  check(JSON.stringify(needAttention(ties)) === '[{"from":1,"to":4},{"from":5,"to":5},{"from":9,"to":9}]',
+    'four-bar maximum, no overlap and earlier bars win ties')
+
   console.log(`${pass} passed, ${fail} failed`)
   console.groupEnd()
   return fail

@@ -2,7 +2,7 @@ import { create } from 'zustand'
 
 // Source state only. Input and rendering can read the mode without loading
 // the lesson arranger, library or playback commands.
-export type GateReason = 'off' | 'no-song' | 'editing' | 'no-piano' | 'too-many' | 'messy' | 'prepare' | 'check'
+export type GateReason = 'no-song' | 'editing' | 'no-piano' | 'too-many' | 'messy' | 'prepare' | 'check'
 export type PracticeWay = 'practise' | 'wait' | 'perform'
 export type PracticeHand = 'L' | 'B' | 'R'
 export type PracticeView = 'roll' | 'split' | 'score' | 'letters' | 'keyboard' | 'video'

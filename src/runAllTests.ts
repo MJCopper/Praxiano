@@ -21,15 +21,14 @@ const ROOTS = ['src', 'electron']
 const SELF = 'runAllTests.ts'
 const PER_FILE_TIMEOUT_MS = 120_000
 
-// Files that cannot run headless, with the reason the next reader needs.
-// Keys are repo-relative, forward slashes.
-const SKIP: Record<string, string> = {
-  // The native add-on is built by `npm run native:build`, which needs the Windows
-  // toolchain (native/build/ is not in the repository). The rules that test checks
-  // — packing events, channel mix, tail length — are covered headless elsewhere.
-  'src/audio/exportNativeTest.ts': 'needs the built native add-on (npm run native:build, Windows only)',
-  // the audio host process itself (utilityProcess + MessagePort + the add-on) only
-  // runs on Windows; every rule it uses lives in hostRenders.ts, which is tested.
+// A cross-build may leave another platform's add-on in native/build.
+// An explicitly staged test build must work or fail, never silently skip it.
+const nativeDir = process.env.PRAXIANO_TEST_NATIVE_DIR
+const fluidLibrary = process.platform === 'win32' ? 'libfluidsynth-3.dll'
+  : process.platform === 'darwin' ? 'libfluidsynth.3.dylib' : 'libfluidsynth.so.3'
+const SKIP: Record<string, string> = {}
+if (!nativeDir && !existsSync(join('native/build/fluidsynth', fluidLibrary))) {
+  SKIP['src/audio/exportNativeTest.ts'] = `needs a native build for ${process.platform} (npm run native:build)`
 }
 
 const rel = (path: string) => path.split(sep).join('/')

@@ -308,7 +308,6 @@ function PianoPartStep(p: ArrangerProps & Chopped & { why: 'pianos' | 'no-piano'
   const midi = useStore(s => s.midi)
   const tracks = useStore(s => s.tracks)
   const names = usePanelNames()
-  const kinds = useVersions()
   // the sounds that are wrong, fixed by default; Praxiano's other suggestions chosen
   const wrong = useMemo(() => {
     const ws = wrongSounds(check)

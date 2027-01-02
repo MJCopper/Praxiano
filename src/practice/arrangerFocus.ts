@@ -30,7 +30,7 @@ function turnOn(): void {
   timer = null
   const s = useStore.getState()
   // the Note Editor shows just the piano by itself; Focus follows when it closes
-  if (!arranging(s) || refused || !s.midi || !s.autoMuteNonKeyboard || s.practiceMix || s.noteEditorActive) return
+  if (!arranging(s) || refused || !s.midi || s.practiceMix || s.noteEditorActive) return
   if (!s.tracks.some(tr => focusRole(tr) === 'keys')) return
   if (s.focusActive && ours) return
   if (!s.focusActive) ours = true

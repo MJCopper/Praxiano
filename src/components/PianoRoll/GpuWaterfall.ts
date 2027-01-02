@@ -244,7 +244,7 @@ export class GpuWaterfall {
           lights.push({ left: -1, right: 1, x: .5, width: .15, black: true, rgb: 0x6340ff })
         }
         this.keyBatch(width, height, 44, 20, 0, 64, lights)
-        this.spawn(reverse ? 'neonMist' : 'glowBloom', 32, 44, 0x318aff, now, 12)
+        this.spawn(reverse ? 'neonMist' : 'neonGlow', 32, 44, 0x318aff, now, 12)
         this.update(now + 80)
         this.end()
         this.renderer.render({ container: scene, clear: !reverse })
@@ -418,26 +418,17 @@ export class GpuWaterfall {
       this.nextExpiry = Math.min(this.nextExpiry, now + duration)
       this.changed = true
     }
+    if (pattern === 'particleBurst') {
+      for (let i = 0; i < (sustained ? 1 : Math.ceil(this.limit / 16)); i++)
+        add(2, 5, 5, 480, Math.random()*54-27, -55-Math.random()*40, 1)
+      return
+    }
     const size = key * 2 + (this.bloom ? this.spread * 3 : 0)
-    switch (pattern) {
-      case 'particleBurst':
-        for (let i = 0; i < (sustained ? 1 : Math.ceil(this.limit / 16)); i++)
-          add(2, 5, 5, 480, Math.random()*54-27, -55-Math.random()*40, 1)
-        break
-      case 'rippleRing': add(1, 72, 72, 500, 0, -4, 1); break
-      case 'starburstNova': add(4, 76, 76, 410, 0, -6, 1); break
-      case 'cometTrail': add(5, 24, 64, 520, 0, -72, 1); break
-      case 'colorAura': add(0, 100, 90, 700, 0, -12, .65); break
-      case 'glowBloom': add(0, size, 48, 300, 0, -3, 1); break
-      default:
-        if (pattern === 'neonGlow' || pattern === 'neonMist') {
-          add(0, size, 34, 360, 0, -2, 1)
-          add(5, key, 62, 320, 0, -10, .45)
-        }
-        if (pattern !== 'neonGlow') {
-          for (let i = -1; i <= 1; i++)
-            add(3, key*1.8, 52, 740+i*80, i*key*.55, -35-i*7, pattern === 'smokePlume' ? .5 : .26)
-        }
+    add(0, size, 34, 360, 0, -2, 1)
+    add(5, key, 62, 320, 0, -10, .45)
+    if (pattern === 'neonMist') {
+      for (let i = -1; i <= 1; i++)
+        add(3, key*1.8, 52, 740+i*80, i*key*.55, -35-i*7, .26)
     }
   }
 

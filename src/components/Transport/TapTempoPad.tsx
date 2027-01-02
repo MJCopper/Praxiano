@@ -35,7 +35,6 @@ const keepFocus = (e: React.MouseEvent) => e.preventDefault()
 // and offers a full reset. ───────────────────────────────────────────────
 export function TapTempoPad() {
   useTapTempo()
-  const enabled = useStore((s) => s.tapTempoPadEnabled)
   const mode = useStore((s) => s.tapTempoMode)
   const midi = useStore((s) => s.midi)
   const noteEditorActive = useStore((s) => s.noteEditorActive)
@@ -70,12 +69,11 @@ export function TapTempoPad() {
   useMenuDismiss(!!menu, menuRef, closeMenu)
   const { off, dragProps } = useDragAnywhere('tap-tempo')
 
-  // A session must never outlive its pad (Settings toggle off, Note Editor
+  // A session must never outlive its pad (song closed, Note Editor
   // opened) — Space/MIDI keys would stay captured with no panel on screen
-  const padUsable = enabled && !!midi && !noteEditorActive
+  const padUsable = !!midi && !noteEditorActive
   useEffect(() => { if (!padUsable && sessionOpen) cancelTap() }, [padUsable, sessionOpen])
 
-  if (!enabled) return null
   const disabled = !midi || noteEditorActive
   const capturing = !!ses && ses.phase !== 'preview'
 
@@ -146,7 +144,7 @@ export function TapTempoPad() {
 
   return (
     <div ref={padWrapRef} style={{ position: 'relative', flexShrink: 0 }}>
-      <TempoWarning anchor="pad" />
+      <TempoWarning />
       {/* No tooltip while a session is open — it would cover the panel */}
       {ses ? pad : (
         <Tooltip

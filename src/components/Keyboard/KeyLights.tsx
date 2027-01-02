@@ -1,3 +1,4 @@
+import { DEFAULT_HAND_LH, DEFAULT_HAND_RH } from '../../utils/handPalette'
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { useLayoutEffect, useRef } from 'react'
 import { useSurface } from '../PianoRoll/sharedSurface'
@@ -12,9 +13,8 @@ export type KeyLight = LightBounds & { x: number; width: number; black: boolean;
 const tint = new Color()
 const resolvedLights = new Map<string, number>()
 export function lightRGB(color: string) {
-  const { handColorLH, handColorRH } = useStore.getState()
-  const css = color === 'var(--hand-lh)' ? handColorLH :
-    color === 'var(--hand-rh)' ? handColorRH :
+  const css = color === 'var(--hand-lh)' ? DEFAULT_HAND_LH :
+    color === 'var(--hand-rh)' ? DEFAULT_HAND_RH :
     color === 'var(--text-amber)' ? amberHex() : color
   const cached = resolvedLights.get(css)
   if (cached !== undefined) return cached

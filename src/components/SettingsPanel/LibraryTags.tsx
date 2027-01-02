@@ -1,14 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { ChevronDown, X, Check, Minus, Plus } from 'lucide-react'
+import { ChevronDown, X, Check } from 'lucide-react'
 import { useStore } from '../../store'
 import { t } from '../../utils/i18n'
-import { tagCoverage, MAX_TAG_LENGTH } from '../../utils/libraryTags'
-import { ContextMenu, ContextMenuDivider, ContextMenuLabel } from '../ContextMenu'
+import { MAX_TAG_LENGTH } from '../../utils/libraryTags'
+import { ContextMenu } from '../ContextMenu'
 import Tooltip from '../Tooltip'
 
-// ── Library tags: one pill style everywhere (a dimmed amber outline, rounded ends;
-// switched on, a brighter outline and an amber fill), the tags row under All / ★, and the tick list used both to tag
-// songs (right-click › Tags…) and to choose which tags the row shows (▾). ───────
+// The Files tag row controls filtering and which tags are pinned.
 
 const pillStyle = (on: boolean): CSSProperties => ({
   flexShrink: 0, padding: '1px 8px', borderRadius: 999, fontSize: 10, lineHeight: '15px', whiteSpace: 'nowrap',
@@ -119,32 +117,18 @@ export function TagsRow({ active, onToggle, onClear, onOpenPicker }: {
         </button>
       </Tooltip>
     </div>
-    <div style={{ marginTop: 8, fontSize: 9, color: 'var(--text-muted)', fontFamily: 'var(--font-ui)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-      {t`Right-click any song to tag it, click a tag to filter`}
-    </div>
     </div>
   )
 }
 
-// ── The tick list. mode 'song': ticks show which of the chosen songs carry each
-// tag (a dash when only some do), and a click puts it on or takes it off all of
-// them. mode 'pin': ticks choose which tags sit in the tags row; that alone never
-// filters, clicking a pill in the row does. Both can make a new tag at the bottom; in
-// 'song' mode the new tag goes straight onto the songs. ───────────────────────────────────────
-export function TagPicker({ x, y, mode, paths, onClose, onManage }: {
+// Pinned tags are display preferences. Editing belongs in Manage library.
+export function TagPicker({ x, y, onClose }: {
   x: number; y: number
-  mode: 'song' | 'pin'
-  paths?: string[]
   onClose: () => void
-  onManage: () => void
 }) {
   const tags = useStore(s => s.libraryTags)
-  const songTags = useStore(s => s.songTags)
   const pinned = useStore(s => s.pinnedTags)
   const ref = useRef<HTMLDivElement>(null)
-  const [draft, setDraft] = useState('')
-  const [taken, setTaken] = useState(false)
-
   useEffect(() => {
     const onDown = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) onClose() }
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
@@ -155,72 +139,101 @@ export function TagPicker({ x, y, mode, paths, onClose, onManage }: {
     return () => { clearTimeout(id); window.removeEventListener('pointerdown', onDown, true); window.removeEventListener('keydown', onKey, true) }
   }, [onClose])
 
-  const songs = paths ?? []
-  const state = (tag: string): 'none' | 'some' | 'all' =>
-    mode === 'pin' ? (pinned.includes(tag) ? 'all' : 'none') : tagCoverage(songTags, songs, tag)
   const toggle = (tag: string) => {
-    const S = useStore.getState()
-    if (mode === 'pin') {
-      const on = !pinned.includes(tag)
-      S.setPinnedTags(on ? tags.filter(x => x === tag || pinned.includes(x)) : pinned.filter(p => p !== tag))
-    } else S.setSongsTag(songs, tag, state(tag) !== 'all')
+    const on = !pinned.includes(tag)
+    useStore.getState().setPinnedTags(on ? tags.filter(x => x === tag || pinned.includes(x)) : pinned.filter(p => p !== tag))
   }
-  const create = () => {
-    const S = useStore.getState()
-    const name = draft
-    if (!S.addLibraryTag(name)) { setTaken(!!name.trim()); return }
-    const made = useStore.getState().libraryTags.at(-1)!
-    if (mode === 'song') S.setSongsTag(songs, made, true)
-    setDraft(''); setTaken(false)
-  }
-
   return (
-    <ContextMenu ref={ref} x={x} y={y} minWidth={190} ariaLabel={mode === 'pin' ? t`Tags to show` : t`Tags`}>
-      {mode === 'pin' ? (
+    <ContextMenu ref={ref} x={x} y={y} minWidth={190} ariaLabel={t`Tags to show`}>
         <div style={{ padding: '6px 14px 2px', fontSize: 9, color: 'var(--text-active)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
           {t`Click a tag to show it`}
         </div>
-      ) : (
-        <ContextMenuLabel>{songs.length > 1 ? t`Tags for ${songs.length} songs` : t`Tags`}</ContextMenuLabel>
-      )}
       <div style={{ maxHeight: 260, overflowY: 'auto' }}>
         {tags.length === 0 && <div style={{ padding: '6px 14px', fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{t`No tags yet`}</div>}
         {tags.map(tag => {
-          const st = state(tag)
+          const on = pinned.includes(tag)
           return (
-            <button key={tag} role="menuitemcheckbox" aria-checked={st === 'all' ? true : st === 'some' ? 'mixed' : false}
+            <button key={tag} role="menuitemcheckbox" aria-checked={on}
               onClick={() => toggle(tag)}
               style={{ width: '100%', display: 'grid', gridTemplateColumns: '14px minmax(0, 1fr)', alignItems: 'center', gap: 8,
                 padding: '5px 14px', border: 'none', background: 'none', cursor: 'pointer', textAlign: 'left' }}
               onMouseEnter={e => { e.currentTarget.style.background = 'var(--bg-tile)' }}
               onMouseLeave={e => { e.currentTarget.style.background = 'none' }}>
               <span style={{ display: 'flex', color: 'var(--text-amber)' }}>
-                {st === 'all' ? <Check size={12} /> : st === 'some' ? <Minus size={12} /> : null}
+                {on && <Check size={12} />}
               </span>
-              <span style={{ minWidth: 0, display: 'flex' }}><TagPill label={tag} on={st === 'all'} /></span>
+              <span style={{ minWidth: 0, display: 'flex' }}><TagPill label={tag} on={on} /></span>
             </button>
           )
         })}
       </div>
-      <ContextMenuDivider />
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', alignItems: 'center', gap: 4, padding: '4px 10px 4px 14px' }}>
-        <input value={draft} maxLength={MAX_TAG_LENGTH} placeholder={t`New tag…`}
-          onChange={e => { setDraft(e.target.value); setTaken(false) }}
-          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); create() } }}
-          style={{ minWidth: 0, background: 'var(--bg-modal)', border: `1px solid ${taken ? 'var(--status-protected)' : 'var(--border2)'}`, borderRadius: 4,
-            padding: '3px 6px', color: 'var(--text-default)', fontSize: 'var(--text-xs)', fontFamily: 'var(--font-ui)', outline: 'none' }} />
-        <button aria-label={t`Add tag`} onClick={create} disabled={!draft.trim()} style={{ ...iconBtn, opacity: draft.trim() ? 1 : 0.4 }}>
-          <Plus size={12} />
+    </ContextMenu>
+  )
+}
+
+// ── Tags: rename by clicking a tag, delete with ✕ (asked first when songs carry it), add at the end ──
+export function TagsManager() {
+  const tags = useStore(s => s.libraryTags)
+  const songTags = useStore(s => s.songTags)
+  const [editing, setEditing] = useState<string | null>(null)
+  const [draft, setDraft] = useState('')
+  const [adding, setAdding] = useState('')
+  const [problem, setProblem] = useState<string | null>(null)
+  const uses = (tag: string) => Object.values(songTags).filter(list => list.includes(tag)).length
+  const commitRename = () => {
+    if (editing && draft.trim() && draft.trim() !== editing && !useStore.getState().renameLibraryTag(editing, draft)) {
+      setProblem(t`That tag already exists`); return
+    }
+    setEditing(null); setProblem(null)
+  }
+  const remove = async (tag: string) => {
+    const n = uses(tag)
+    const message = n === 1 ? t`Delete the tag "${tag}"? It comes off 1 song.` : t`Delete the tag "${tag}"? It comes off ${n} songs.`
+    if (!window.confirm(message)) return
+    useStore.getState().deleteLibraryTag(tag)
+  }
+  const add = () => {
+    if (!adding.trim()) return
+    if (!useStore.getState().addLibraryTag(adding)) { setProblem(t`That tag already exists`); return }
+    setAdding(''); setProblem(null)
+  }
+  const field: CSSProperties = { minWidth: 0, background: 'var(--bg-modal)', border: '1px solid var(--border2)', borderRadius: 4, padding: '3px 6px',
+    color: 'var(--text-default)', fontSize: 'var(--text-xs)', fontFamily: 'var(--font-ui)', outline: 'none' }
+  return (
+    <div style={{ display: 'grid', gap: 8 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        {tags.length === 0 && <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{t`No tags yet`}</span>}
+        {tags.map(tag => editing === tag ? (
+          <input key={tag} autoFocus value={draft} maxLength={MAX_TAG_LENGTH} aria-label={t`Rename tag`}
+            onChange={e => { setDraft(e.target.value); setProblem(null) }}
+            onBlur={commitRename}
+            onKeyDown={e => { if (e.key === 'Enter') commitRename(); if (e.key === 'Escape') { e.stopPropagation(); setEditing(null); setProblem(null) } }}
+            style={{ ...field, width: 120 }} />
+        ) : (
+          <span key={tag} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+            <Tooltip title={t`Click to rename`} oneLine>
+              <span onClick={() => { setEditing(tag); setDraft(tag); setProblem(null) }} style={{ display: 'inline-flex' }}><TagPill label={tag} /></span>
+            </Tooltip>
+            <button aria-label={t`Delete tag ${tag}`} onClick={() => { void remove(tag) }}
+              style={{ display: 'flex', padding: 1, border: 'none', background: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
+              onMouseEnter={e => { e.currentTarget.style.color = 'var(--status-protected)' }}
+              onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-muted)' }}>
+              <X size={10} />
+            </button>
+          </span>
+        ))}
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 220px) auto', gap: 6, alignItems: 'center', justifyContent: 'start' }}>
+        <input value={adding} maxLength={MAX_TAG_LENGTH} placeholder={t`New tag…`} aria-label={t`New tag`}
+          onChange={e => { setAdding(e.target.value); setProblem(null) }}
+          onKeyDown={e => { if (e.key === 'Enter') add() }} style={field} />
+        <button onClick={add} disabled={!adding.trim()}
+          style={{ padding: '2px 10px', borderRadius: 4, border: '1px solid var(--accent-amber-strong)', background: 'transparent', fontSize: 10, lineHeight: 1.4,
+            color: 'var(--text-inactive)', cursor: adding.trim() ? 'pointer' : 'default', opacity: adding.trim() ? 1 : 0.5, fontFamily: 'var(--font-ui)' }}>
+          {t`Add`}
         </button>
       </div>
-      {taken && <div style={{ padding: '0 14px 4px', fontSize: 9, color: 'var(--status-protected)' }}>{t`That tag already exists`}</div>}
-      <button onClick={() => { onClose(); onManage() }}
-        style={{ width: '100%', padding: '6px 14px', border: 'none', background: 'none', cursor: 'pointer', textAlign: 'left',
-          fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--font-ui)' }}
-        onMouseEnter={e => { e.currentTarget.style.color = 'var(--text-amber)' }}
-        onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-muted)' }}>
-        {t`Rename or delete tags in Settings`}
-      </button>
-    </ContextMenu>
+      {problem && <span style={{ fontSize: 10, color: 'var(--status-protected)' }}>{problem}</span>}
+    </div>
   )
 }

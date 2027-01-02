@@ -59,16 +59,6 @@ export function getNoteLabel(midi: number, naming: NoteNaming, accidentals: Acci
   return getNoteName(midi, naming, accidentals) + octave
 }
 
-// Enharmonic equivalents: flat → sharp mapping for chord/key name conversion
-const FLAT_TO_SHARP: Record<string, string> = {
-  'Db': 'C#', 'Eb': 'D#', 'Gb': 'F#', 'Ab': 'G#', 'Bb': 'A#',
-  // Central European
-  'B': 'A#',
-}
-const SHARP_TO_FLAT: Record<string, string> = {
-  'C#': 'Db', 'D#': 'Eb', 'F#': 'Gb', 'G#': 'Ab', 'A#': 'Bb',
-}
-
 /**
  * Converts accidentals in a chord or key name string.
  * e.g. "Bb" → "A#" when switching to sharp; "C#m" → "Dbm" when switching to flat.
@@ -96,15 +86,4 @@ export function convertAccidentals(name: string, accidentals: Accidentals): stri
       .replace(/C#/g, 'Db')
       .replace(/F#/g, 'Gb')
   }
-}
-
-/** Formats a chord name using the chosen note naming system */
-export function localizeChordName(chord: string, naming: NoteNaming): string {
-  if (naming === 'english' || naming === 'hidden' || naming === 'solfege') return chord
-
-  // Replace B (natural) with H in chord names for Central European display
-  return chord
-    .replace(/B#/g, 'H#')
-    .replace(/Bb/g, 'B')   // B-flat stays as B in Central European
-    .replace(/(?<![A-Z])B(?!b|#)/g, 'H')  // B natural → H
 }

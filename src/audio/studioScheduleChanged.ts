@@ -1,7 +1,7 @@
 import { keyDisplayChanged } from '../utils/trackShown'
 import type { TrackState } from '../types'
 
-type ScheduledFields = Pick<TrackState, 'index' | 'muted' | 'solo' | 'visible' | 'showOnKeyboard' | 'program' | 'practicePart'>
+type ScheduledFields = Pick<TrackState, 'index' | 'muted' | 'solo' | 'visible' | 'showOnKeyboard' | 'program' | 'practicePart' | 'practiceGuide'>
 
 /** Turning a mixer fader updates the synth in place. Only routing and
  *  instrument changes require the pending Studio events to be rebuilt. */
@@ -11,7 +11,7 @@ export function studioScheduleChanged(previous: readonly ScheduledFields[], next
   return next.some((track, i) => {
     const old = previous[i]
     return old.index !== track.index || old.muted !== track.muted || old.solo !== track.solo
-      || old.program !== track.program || old.practicePart !== track.practicePart
+      || old.practiceGuide !== track.practiceGuide || old.program !== track.program || old.practicePart !== track.practicePart
   })
 }
 

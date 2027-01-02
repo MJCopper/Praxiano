@@ -1,8 +1,10 @@
-import { SelectField, Toggle } from '../Workspace/Fields'
-import { visit } from '../Workspace/navigation'
-import { useCourse } from '../../store/curriculum'
-import { grades, matchesLesson, type LessonFilters } from '../../practice/curriculum'
-import { useEffect, useMemo } from 'react'
+import { createPortal } from 'react-dom'
+import { useShallow } from 'zustand/react/shallow'
+import type { LibraryFile } from '../../types'
+import { SearchField, SelectField, Toggle } from '../Workspace/Fields'
+import { libraryFilterDefaults, useCourse } from '../../store/curriculum'
+import { grades, matchesLesson, stateOf, isFavourite } from '../../practice/curriculum'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { indexLesson, useLessonIndex } from '../../store/lessonIndex'
 import { useStore } from '../../store'
 import { useControllerRange } from '../../hooks/useControllerRange'
@@ -15,13 +17,12 @@ export function useIndexLesson() {
   }, [midi])
 }
 
-function filterDrawer(patch: Partial<LessonFilters>) {
-  useCourse.setState({ ...patch, offset: 0 })
-}
+const change = useCourse.setState
 
-export function LessonFilterFields({ change = filterDrawer }: { change?: typeof filterDrawer }) {
+function LessonFilterFields() {
   const level = useCourse((s) => s.level)
   const hands = useCourse((s) => s.hands)
+  const lyricsOnly = useCourse(s => s.lyricsOnly)
   const fit = useCourse((s) => s.fit)
   const { low, high } = useControllerRange()
   return (
@@ -52,66 +53,115 @@ export function LessonFilterFields({ change = filterDrawer }: { change?: typeof 
         checked={fit}
         onValue={(fit) => change({ fit, ...(hands === 'unknown' && { hands: '' }) })}
       />
+      <Toggle label={t`Has lyrics`} checked={lyricsOnly} onValue={lyricsOnly => change({ lyricsOnly })} />
     </>
   )
 }
 
-const matchAll = () => true
+function FilterDialog({ close, reset }: { close: () => void; reset: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const s = useCourse()
+  const tags = useStore(s => s.libraryTags)
+  const path = useStore(s => s.midi?._filePath)
+  const indexed = useLessonIndex(s => path ? s.songs[path] : undefined)
+  const current = path ? s.items.find(i => i.path === path)?.analysis ?? indexed : undefined
+  const {low, high} = useControllerRange()
+  const categories = useMemo(() => [...new Set(s.items.map(i => i.category))].sort(), [s.items])
+  useEffect(() => { dialog.current?.showModal() }, [])
+  return createPortal(
+    <dialog ref={dialog} className="file-filters" aria-label={t`Library filters`} onCancel={close}
+      onKeyDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
+      <strong>{t`Library filters`}</strong>
+      <div className="library-lesson-filters">
+        <SelectField label={t`Sort by`} value={s.orderBy} onValue={orderBy => change({orderBy})}>
+          <option value="">{t`Default order`}</option>
+          <option value="category">{t`Category`}</option>
+          <option value="title">{t`Title`}</option>
+          <option value="difficulty">{t`Difficulty`}</option>
+          <option value="recent">{t`Last practised`}</option>
+          <option value="progress">{t`Best passing accuracy`}</option>
+        </SelectField>
+        <SelectField label={t`All progress`} value={s.status} onValue={status => change({status})}>
+          <option value="">{t`All progress`}</option>
+          <option value="new">{t`New`}</option>
+          <option value="learning">{t`Learning`}</option>
+          <option value="mastered">{t`Mastered`}</option>
+          <option value="review">{t`Ready for review`}</option>
+        </SelectField>
+        <Toggle label={t`Recently practised`} checked={s.practisedOnly}
+          onValue={on => change({practisedOnly:on, orderBy:on ? 'recent' : s.orderBy === 'recent' ? '' : s.orderBy})} />
+        <Toggle label={t`Favourites`} checked={s.stars} onValue={stars => change({stars})} />
+        <SelectField label={t`All categories`} value={s.category} onValue={category => change({category})}>
+          <option value="">{t`All categories`}</option>
+          {categories.map(c => <option key={c}>{c}</option>)}
+        </SelectField>
+        <SearchField label={t`Folder`} value={s.folder} onValue={folder => change({folder})} />
+        <LessonFilterFields />
+        {tags.length > 0 && <SelectField label={t`Tags`} value={s.tag} onValue={tag => change({tag})}>
+          <option value="">{t`All tags`}</option>
+          {tags.map(tag => <option key={tag}>{tag}</option>)}
+        </SelectField>}
+      </div>
+      {current && <small>{current.low >= low && current.high <= high ? t`Fits keyboard` : t`Outside keyboard`} · {current.low}–{current.high}</small>}
+      {s.busy && <div>{t`Checking library`} {s.checked}/{s.items.length}{' '}
+        <button onClick={() => change({paused: !s.paused})}>{s.paused ? t`Resume` : t`Pause scan`}</button>
+      </div>}
+      {!s.busy && <button onClick={() => change({ retryScan: s.retryScan + 1 })}>{t`Refresh and retry`}</button>}
+      <footer>
+        <button onClick={reset}>{t`Clear filters`}</button>
+        <button onClick={close}>{t`Done`}</button>
+      </footer>
+    </dialog>, document.body)
+}
 
-export function useLessonFilter(enabled = true) {
-  const level = useCourse(s => enabled ? s.level : '')
-  const hands = useCourse(s => enabled ? s.hands : '')
-  const fit = useCourse(s => enabled && s.fit)
-  const active = !!(level || hands || fit)
-  const path = useStore(s => enabled ? s.midi?._filePath : undefined)
-  // Library indexing publishes batches. An unfiltered list only needs the
-  // current song's reach, so don't rebuild a path map for each batch.
-  const songs = useLessonIndex(s => active ? s.songs : null)
+export function useLessonFilter(search: string, clearTags?: () => void) {
+  const [open, show] = useState(false)
+  const {level, hands, fit, lyricsOnly, stars, category, status, practisedOnly, orderBy, folder, tag} =
+    useCourse(useShallow(({level, hands, fit, lyricsOnly, stars, category, status, practisedOnly, orderBy, folder, tag}) =>
+      ({level, hands, fit, lyricsOnly, stars, category, status, practisedOnly, orderBy, folder, tag})))
+  const count = [level, hands, fit, lyricsOnly, stars, category, status, practisedOnly, orderBy, folder, tag].filter(Boolean).length
+  const active = !!(count || search)
+  const rules = useCourse(s => s.rules)
+  const tags = useStore(s => tag ? s.songTags : null)
+  const favourites = useStore(s => stars ? s.libraryFavourites : null)
+  const lyrics = useStore(s => lyricsOnly ? s.lyricSongs : null)
+  const songs = useLessonIndex(s => hands || fit ? s.songs : null)
   const catalogue = useCourse(s => active ? s.items : null)
   const entries = useMemo(() => catalogue && new Map(catalogue.map(i => [i.path, i])), [catalogue])
-  const currentSong = useLessonIndex(s => path ? s.songs[path] : undefined)
-  const reachForPath = useMemo(() => {
-    let source: typeof catalogue = null
-    let found: NonNullable<typeof catalogue>[number] | undefined
-    return (s: ReturnType<typeof useCourse.getState>) => {
-      if (!path || active) return undefined
-      if (s.items !== source) {
-        source = s.items
-        found = source.find(i => i.path === path)
-      }
-      return found?.analysis
-    }
-  }, [active, path])
-  const courseReach = useCourse(reachForPath)
   const { low, high } = useControllerRange()
-  const current = path ? entries?.get(path)?.analysis ?? courseReach ?? currentSong : undefined
   const matches = useMemo(() => {
-    if (!active) return matchAll
     const filters = { level, hands, fit }
     const range = { low, high }
-    return (file: { path: string }) => {
-      const entry = entries?.get(file.path)
-      return matchesLesson(file.path, entry?.level, entry?.analysis ?? songs?.[file.path], filters, range)
+    const prefix = folder.trim().toLowerCase().replaceAll('\\', '/').replace(/\/+$/, '')
+    const now = Date.now()
+    return ({path}: LibraryFile) => {
+      if (lyrics && !lyrics.has(path)) return false
+      if (tags && !tags[path]?.includes(tag)) return false
+      if (prefix && !path.toLowerCase().replaceAll('\\', '/').includes(prefix + '/')) return false
+      const i = entries?.get(path)
+      if (favourites && !(i ? isFavourite(i, favourites) : favourites.has(path))) return false
+      if (category && i?.category !== category) return false
+      if (practisedOnly && (!i?.progress.last || i.edit?.exclude)) return false
+      if (status && (!i || stateOf(i.progress, rules, now) !== status)) return false
+      return matchesLesson(path, i?.level, i?.analysis ?? songs?.[path], filters, range)
     }
-  }, [active, songs, level, hands, fit, low, high, entries])
-  const controls = (
-    <div className="library-lesson-filters">
-      <LessonFilterFields />
-      <button
-        className="library-catalogue-link"
-        onClick={() => {
-          useCourse.setState({ offset: 0 })
-          useStore.getState().setSettingsPanelOpen(false)
-          visit('learn', '', true)
-        }}
-      >{t`Browse arrangements`}</button>
-      {current && (
-        <small>
-          {current.low >= low && current.high <= high ? t`Fits keyboard` : t`Outside keyboard`} ·{' '}
-          {current.low}–{current.high}
-        </small>
-      )}
-    </div>
-  )
-  return { controls, matches, active }
+  }, [lyrics, tags, tag, folder, entries, favourites, category, practisedOnly, status, rules, songs, level, hands, fit, low, high])
+  const sort = useMemo(() => (files: LibraryFile[]) => {
+    if (!orderBy) return files
+    return files.sort((left, right) => {
+      const a = entries?.get(left.path), b = entries?.get(right.path)
+      if (!a || !b) return Number(!!b) - Number(!!a) || left.name.localeCompare(right.name)
+      const rank = orderBy === 'difficulty' ? a.level - b.level
+        : orderBy === 'recent' ? b.progress.last - a.progress.last
+        : orderBy === 'progress' ? (b.progress.best ?? -1) - (a.progress.best ?? -1)
+        : orderBy === 'category' ? a.category.localeCompare(b.category) || a.order - b.order : 0
+      return rank || a.title.localeCompare(b.title)
+    })
+  }, [orderBy, entries])
+  const reset = () => { change(libraryFilterDefaults); clearTags?.() }
+  const controls = <>
+    <button type="button" aria-haspopup="dialog" onClick={() => show(true)}>{t`Filters`}{count ? ' (' + count + ')' : ''}</button>
+    {open && <FilterDialog close={() => show(false)} reset={reset}/>}
+  </>
+  return { controls, matches, active, entries, sort }
 }

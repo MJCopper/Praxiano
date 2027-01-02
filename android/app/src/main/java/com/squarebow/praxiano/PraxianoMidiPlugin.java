@@ -50,7 +50,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * MIDI for the Android app. Android's web view has no Web MIDI, so this plugin
  * talks to android.media.midi: USB keyboards and Bluetooth LE MIDI keyboards
  * (such as the Kawai ES120) are listened to, and every MIDI destination can be
- * played into. src/platform/ipad/webMidi.ts presents it to the web app as the
+ * played into. src/platform/android/webMidi.ts presents it to the web app as the
  * standard Web MIDI API — the same JavaScript side as the iPad's CoreMIDI plugin.
  *
  * Bluetooth keyboards are found with a short scan for the Bluetooth MIDI
@@ -78,8 +78,11 @@ public class PraxianoMidiPlugin extends Plugin {
     private final Map<String, MidiInputPort> destinations = new ConcurrentHashMap<>();
     private final Map<String, String> names = new ConcurrentHashMap<>();
     private final Map<String, String> makers = new ConcurrentHashMap<>();
-    /** Bluetooth devices opened from the pairing list — kept so the link stays up */
-    private final List<MidiDevice> bluetooth = Collections.synchronizedList(new ArrayList<>());
+    // Pairing can return a separate handle that keeps the BLE link alive.
+    private final Map<Integer, MidiDevice> bluetooth = new ConcurrentHashMap<>();
+    // A removed device can finish opening after its id has been reused.
+    private final Map<Integer, Object> opening = new ConcurrentHashMap<>();
+    private volatile boolean destroyed;
 
     private final MidiManager.DeviceCallback deviceCallback = new MidiManager.DeviceCallback() {
         @Override public void onDeviceAdded(MidiDeviceInfo info) { openDevice(info); }
@@ -98,29 +101,44 @@ public class PraxianoMidiPlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        destroyed = true;
+        opening.clear();
         if (midi != null) midi.unregisterDeviceCallback(deviceCallback);
         for (Integer id : new ArrayList<>(devices.keySet())) closeDevice(id);
-        synchronized (bluetooth) {
-            for (MidiDevice d : bluetooth) { try { d.close(); } catch (IOException ignored) {} }
-            bluetooth.clear();
-        }
+    }
+
+    private static void release(MidiDevice device) {
+        if (device != null) try { device.close(); } catch (IOException ignored) {}
     }
 
     private void changed() { notifyListeners("devicesChanged", new JSObject()); }
 
     // ── Devices ─────────────────────────────────────────────────────────────
     private void openDevice(MidiDeviceInfo info) {
-        if (midi == null || devices.containsKey(info.getId())) return;
-        midi.openDevice(info, device -> {
-            if (device != null) addDevice(device);
-        }, main);
+        int id = info.getId();
+        if (destroyed || midi == null || devices.containsKey(id)) return;
+        Object request = new Object();
+        if (opening.putIfAbsent(id, request) != null) return;
+        try {
+            midi.openDevice(info, device -> {
+                if (!opening.remove(id, request)) release(device);
+                else if (device != null) addDevice(device);
+            }, main);
+        } catch (RuntimeException error) {
+            opening.remove(id, request);
+            throw error;
+        }
     }
 
     private void addDevice(MidiDevice device) {
         MidiDeviceInfo info = device.getInfo();
         int id = info.getId();
-        if (devices.containsKey(id)) return;
-        devices.put(id, device);
+        if (destroyed) { release(device); return; }
+        MidiDevice previous = devices.putIfAbsent(id, device);
+        if (previous != null) {
+            if (previous != device) release(device);
+            return;
+        }
         Bundle props = info.getProperties();
         String name = props.getString(MidiDeviceInfo.PROPERTY_NAME);
         if (name == null || name.isEmpty()) name = props.getString(MidiDeviceInfo.PROPERTY_PRODUCT, "MIDI");
@@ -151,15 +169,28 @@ public class PraxianoMidiPlugin extends Plugin {
     }
 
     private void closeDevice(int id) {
+        opening.remove(id);
         String prefix = "d" + id;
         for (String key : new ArrayList<>(sources.keySet())) {
-            if (key.startsWith(prefix + "o")) { try { sources.remove(key).close(); } catch (IOException ignored) {} }
+            if (key.startsWith(prefix + "o")) {
+                var port = sources.remove(key);
+                if (port != null) try { port.close(); } catch (IOException ignored) {}
+                names.remove(key);
+                makers.remove(key);
+            }
         }
         for (String key : new ArrayList<>(destinations.keySet())) {
-            if (key.startsWith(prefix + "i")) { try { destinations.remove(key).close(); } catch (IOException ignored) {} }
+            if (key.startsWith(prefix + "i")) {
+                var port = destinations.remove(key);
+                if (port != null) try { port.close(); } catch (IOException ignored) {}
+                names.remove(key);
+                makers.remove(key);
+            }
         }
-        MidiDevice d = devices.remove(id);
-        if (d != null) { try { d.close(); } catch (IOException ignored) {} }
+        MidiDevice device = devices.remove(id);
+        MidiDevice link = bluetooth.remove(id);
+        release(device);
+        if (link != device) release(link);
     }
 
     @PluginMethod
@@ -198,47 +229,18 @@ public class PraxianoMidiPlugin extends Plugin {
     // ── Incoming bytes → single MIDI messages (running status, SysEx skipped) ──
     private class Framer extends MidiReceiver {
         private final String id;
-        private int status = 0, needed = 0, have = 0;
-        private final int[] buf = new int[3];
-        private boolean sysex = false;
+        private final MidiChannelFramer framer = new MidiChannelFramer(this::emit);
 
         Framer(String id) { this.id = id; }
 
         @Override
         public void onSend(byte[] msg, int offset, int count, long timestamp) {
-            for (int i = offset; i < offset + count; i++) {
-                int b = msg[i] & 0xFF;
-                if (b >= 0xF8) { emit(new int[] { b }, 1, timestamp); continue; }   // real-time
-                if (b == 0xF0) { sysex = true; continue; }
-                if (b == 0xF7) { sysex = false; continue; }
-                if (sysex) { if (b < 0x80) continue; sysex = false; }
-                if (b >= 0x80) {
-                    status = b; have = 0;
-                    buf[0] = b;
-                    needed = dataBytes(b);
-                    if (needed == 0) { emit(buf, 1, timestamp); status = 0; }
-                } else if (status != 0) {
-                    if (have == needed) have = 0;             // running status
-                    buf[1 + have] = b; have++;
-                    if (have == needed) { buf[0] = status; emit(buf, 1 + needed, timestamp); if (status >= 0xF0) status = 0; }
-                }
-            }
+            framer.receive(msg, offset, count, timestamp);
         }
 
-        private int dataBytes(int s) {
-            switch (s & 0xF0) {
-                case 0xC0: case 0xD0: return 1;
-                case 0xF0:
-                    if (s == 0xF1 || s == 0xF3) return 1;
-                    if (s == 0xF2) return 2;
-                    return 0;
-                default: return 2;
-            }
-        }
-
-        private void emit(int[] b, int n, long timestamp) {
-            JSONArray arr = new JSONArray();
-            for (int i = 0; i < n; i++) arr.put(b[i]);
+        private void emit(int status, int first, int second, long timestamp) {
+            JSONArray arr = new JSONArray().put(status).put(first);
+            if (second >= 0) arr.put(second);
             JSObject data = new JSObject();
             data.put("id", id);
             data.put("data", arr);
@@ -325,8 +327,12 @@ public class PraxianoMidiPlugin extends Plugin {
     private void connect(BluetoothDevice device) {
         midi.openBluetoothDevice(device, opened -> {
             if (opened == null) return;
-            bluetooth.add(opened);
-            addDevice(opened);
+            if (destroyed) { release(opened); return; }
+            int id = opened.getInfo().getId();
+            if (devices.containsKey(id)) {
+                MidiDevice link = bluetooth.putIfAbsent(id, opened);
+                if (link != null && link != opened && devices.get(id) != opened) release(opened);
+            } else addDevice(opened);
         }, main);
     }
 

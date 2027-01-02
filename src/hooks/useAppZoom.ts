@@ -2,10 +2,16 @@ import { useEffect, useState } from 'react'
 
 export function useAppZoom() {
   const [z, setZ] = useState<{ percent: number; steps: number[]; max: number }>({ percent: 100, steps: [100], max: 200 })
-  useEffect(() => { window.electronAPI.getZoom().then(setZ).catch(() => {}) }, [])
   useEffect(() => {
-    const handler = ({ percent }: { percent: number; capped: boolean }) => setZ((p) => ({ ...p, percent }))
+    let changed = false
+    const handler = ({ percent, max }: { percent: number; max: number }) => {
+      changed = true
+      setZ(p => ({ ...p, percent, max }))
+    }
     window.electronAPI.onZoomChanged(handler)
+    void window.electronAPI.getZoom().then(initial => {
+      setZ(p => changed ? { ...p, steps: initial.steps } : initial)
+    }).catch(() => {})
     return () => window.electronAPI.offZoomChanged(handler)
   }, [])
   const step = (direction: 1 | -1) => {

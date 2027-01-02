@@ -12,7 +12,7 @@ import { t } from '../utils/i18n'
 export interface NativeStatus {
   position: number
   playing: boolean
-  mode: 'exclusive' | 'shared' | 'none'
+  mode: 'exclusive' | 'shared' | 'asio' | 'none'
   rate: number
   periodFrames: number
   bufferFrames: number
@@ -44,7 +44,7 @@ export const useNativeAudio = create<{ phase: Phase; status: NativeStatus | null
 
 let port: MessagePort | null = null
 let portWaiter: ((p: MessagePort) => void) | null = null
-let startOpts: { soundfonts: string[]; exclusive: boolean } | null = null
+let startOpts: { soundfonts: string[]; exclusive: boolean; driver?: string } | null = null
 let startedWaiters: Array<(ok: boolean) => void> = []
 let stoppedWaiters: Array<() => void> = []
 const restartListeners = new Set<() => void>()
@@ -85,7 +85,7 @@ async function connect(): Promise<boolean> {
 }
 
 /** Starts (or restarts) the engine. Resolves false if it couldn't start. */
-export async function startNative(opts: { soundfonts: string[]; exclusive: boolean }): Promise<boolean> {
+export async function startNative(opts: { soundfonts: string[]; exclusive: boolean; driver?: string }): Promise<boolean> {
   startOpts = opts
   useNativeAudio.setState({ phase: 'connecting', error: null })
   if (!port && !(await connect())) return false

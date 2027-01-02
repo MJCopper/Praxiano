@@ -2,17 +2,27 @@
 
 ## Find a comfortable starting point
 
-Open **Library → Import file** for one song or **Folders and files** for a collection. Choose **Library → Filters → Recently practised** to see the arrangements you’ve worked on, newest first. If you have several versions of a song, start with **Simple** for the melody or **Easy** for a fuller arrangement.
+Select **Library** in the navigation bar or menu. On larger screens it floats on the left, keeping the piano and waterfall in place. Drag its right edge to resize it. Select **×** to close it. On phones it fills the screen and closes when you open a song.
+
+- **Files** opens first with a compact list of folders and files. Select a folder to browse it or import a collection. Open **Manage library** for bulk changes, backups and the Recycle Bin.
+- Search **Files** by title, artist, folder or tag. Choose **Filters** to narrow results or sort them by title, category, difficulty, last practice or best passing accuracy. Choose **Clear filters** to return to folders. Choose the information icon for practice goals, progress and guided learning.
+- **Queue** shows the songs you plan to practise. Right-click a file on desktop or tap the queue icon on Android to add it.
+
+Choose **Files → Filters → Recently practised** to see the arrangements you’ve worked on, newest first. If you have several versions of a song, start with **Simple** for the melody or **Easy** for a fuller arrangement.
 
 Praxiano saves a copy of each song. You can disconnect the original drive after importing. If you edit the original, import it again to add the new version.
 
-On desktop, choose **Import folder** to add a collection. Choose **Export library…** to save a copy of your songs. Keep a separate backup of your practice history.
+Open **Library → Manage library**. Choose **Import file** (**Import files** on Android) or **Import folder**. **Export library…** saves your songs in a folder on desktop or a ZIP file on Android. Keep a separate backup of your practice history.
+
+On desktop, right-click one MIDI song in **Manage library**, choose **Export chord chart (PDF)…**, and select where to save it. The chart uses the original bar numbers even when **Skip empty bars** is on. The PDF stays on your device.
+
+A microphone beside a song means it contains lyrics. Choose **Library → Files → Filters → Has lyrics** to show only these songs.
 
 For a smaller keyboard, use **Filters → Fits my keyboard**. Results appear as Praxiano checks your songs. **Settings → Practice → Notes beyond your keyboard** can bring distant notes within reach during practice without changing the file.
 
 ## Update your lessons
 
-Close the current song. Choose **Library → Import folder** and select the same folder you imported before. For the lesson collection, select **Lessons** and leave **Lessons.json** inside it. This file helps Praxiano recognise renamed lessons.
+Close the current song. Choose **Library → Manage library → Import folder** and select the same folder you imported before. For the lesson collection, select **Lessons** and leave **Lessons.json** inside it. This file helps Praxiano recognise renamed lessons.
 
 Review the counts before you import. Choose **Update existing** to replace changed songs and keep your history, favourites and tags. Choose **Keep both** for a separate copy or **Skip existing** to add only new songs. Identical songs already in the same location stay in place.
 
@@ -24,9 +34,10 @@ If you [sync devices](PERSONAL_SYNC.md), import on one device and sync it first.
 
 Open **Library → Manage library**. Choose a folder or search for a song. Tap the checkboxes or hold a song to select it. On desktop, use Shift to select a range or Ctrl+A to select every match. The **selected** menu contains the actions for your selection. Review the names and confirm before making changes.
 
-On desktop, right-click a song or folder for its actions. Right-click a selected song to act on the whole selection. In **Manage library**, right-click the folder selector to manage the current folder. Scroll the menu to see more actions.
+In **Files**, right-click a song for practice shortcuts. On desktop, you can select several files before opening **Manage library**. In the manager, right-click a selected song to act on the selection or right-click the folder selector for folder actions.
 
 - **Folder actions** creates, moves, renames or deletes folders. Choose **Move contents up** to remove a folder while keeping its contents.
+- **Maintenance → Manage tags** lets you create, rename and delete tags. Use **Add tags** or **Remove tags** on selected files.
 - **Edit metadata** updates song details. **Generate filenames** uses those details to rename the files. A conflicting name stops the move or rename.
 - **Identical files** groups exact copies. **Select spare copies** leaves the suggested keeper and skips copies with personal details or history. Check your selection before deleting anything.
 - **Remove download** keeps the server copy. **Delete everywhere** puts the song in the Recycle Bin on connected devices after sync. Close a song before moving or deleting it.

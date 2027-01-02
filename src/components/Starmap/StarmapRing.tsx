@@ -16,7 +16,6 @@ import { getNoteName } from '../../utils/noteNames'
 import { PITCH_CLASS_COLORS } from '../../utils/colors'
 import { pcPoint, ringOrder, starShape, shapePoints, ringPosition, type RingLayout } from '../../utils/starmap'
 import { useStarmapMorph } from '../../hooks/useStarmapMorph'
-import { t } from '../../utils/i18n'
 import type { NoteNaming, Accidentals } from '../../types'
 import StarmapTitleMark from './StarmapTitleMark'
 
@@ -37,19 +36,17 @@ function sectorPath(cx: number, cy: number, pos: number): string {
 }
 
 export default function StarmapRing({
-  cx, cy, layout, tonicPc, scalePcs, scaleName, blueNotePc, litChord, naming, accidentals, keyQuality, morphMs, onPickNote,
+  cx, cy, layout, tonicPc, scalePcs, blueNotePc, litChord, naming, accidentals, morphMs, onPickNote,
 }: {
   cx: number
   cy: number
   layout: RingLayout
   tonicPc: number | null
   scalePcs: number[]
-  scaleName: string
   blueNotePc: number | null
   litChord: LitChord | null
   naming: NoteNaming
   accidentals: Accidentals
-  keyQuality: 'major' | 'minor'
   morphMs: number
   onPickNote: (pc: number) => void
 }) {
@@ -89,7 +86,6 @@ export default function StarmapRing({
 
       {/* Note sectors — hover lights one amber, click picks it as the key */}
       {Array.from({ length: 12 }, (_, pc) => {
-        const name = getNoteName(60 + pc, naming, accidentals)
         return (
           <path key={pc} d={sectorPath(cx, cy, pos(pc))}
             fill={hoverPc === pc ? 'var(--accent-amber-medium)' : 'transparent'}

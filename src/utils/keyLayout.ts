@@ -9,32 +9,39 @@ export interface KeyLayout { x: number; width: number }
 
 // ── RANGES ────────────────────────────────────────────────────────────────────
 // Single source of truth — Keyboard.tsx imports from here so they can't drift.
-// 25, 37 and 49 are the portable sizes (Settings › Keyboard › Portable
-// keyboards), modelled on the standard studio controllers at their factory
-// octave: 25 = C3–C5 (Akai MPK Mini, Launchkey Mini, MiniLab), 37 = C3–C6
-// (Launchkey 37, KeyStep 37), 49 = C2–C6 (Keystation 49, Launchkey 49, KeyLab
-// Essential 49). Every size sits inside the next, like real keyboards do.
+// Inclusive ranges. KeyStep mk2 starts on F. A measured controller takes precedence.
 export const PIANO_RANGES: Record<number, { min: number; max: number }> = {
   25: { min: 48, max: 72 },
+  32: { min: 41, max: 72 },
   37: { min: 48, max: 84 },
   49: { min: 36, max: 84 },
   61: { min: 36, max: 96 },
-  73: { min: 28, max: 103 },
+  73: { min: 28, max: 100 },
+  76: { min: 28, max: 103 },
   88: { min: 21, max: 108 },
+  97: { min: 12, max: 108 },
 }
 
-export const STANDARD_SIZES = [61, 73, 88] as const
-export const PORTABLE_SIZES = [25, 37, 49] as const
-export const isPortableSize = (n: number) => n === 25 || n === 37 || n === 49
+export const STANDARD_SIZES = [61, 73, 76, 88, 97] as const
+export const PORTABLE_SIZES = [25, 32, 37, 49] as const
+export const KEYBOARD_SIZES = [...PORTABLE_SIZES, ...STANDARD_SIZES] as const
+export const isPortableSize = (n: number) => PORTABLE_SIZES.some(size => size === n)
 
 // ── Portable octave buttons ───────────────────────────────────────────────────
 // A portable keyboard's range shifts a whole octave at a time, like the octave
 // buttons on the MPK Mini and KeyStep 37. Other sizes stay on the piano.
 const PIANO_LOW = 21, PIANO_HIGH = 108
 
+// MPK Mini and KeyStep mk2 controllers have a two-button octave reset.
+export function controllerOctaves(size: number) {
+  if (size === 25) return 4
+  if (size === 32 || size === 37) return 3
+  return null
+}
+
 export function octaveLimits(size: number): { down: number; up: number } {
-  if (size === 25) return { down: -4, up: 4 }
-  if (size === 37) return { down: -3, up: 3 }
+  const limit = controllerOctaves(size)
+  if (limit) return { down: -limit, up: limit }
   const r = PIANO_RANGES[size]
   if (!r || !isPortableSize(size)) return { down: 0, up: 0 }
   return {
@@ -148,8 +155,8 @@ export function buildKeyLayoutViewPx(W: number, view: KeyView, lo: number, hi: n
 }
 
 // ── Portable sizes: always floating, keys of a normal size ───────────────────
-// A 25, 37 or 49-key keyboard always floats (the docked or floating choice is
-// kept for 61 / 73 / 88 and comes back with them). Its keys are as wide as a
+// A 25, 32, 37 or 49-key keyboard always floats (the docked or floating choice is
+// kept for larger keyboards and comes back with them). Its keys are as wide as a
 // 61-key keyboard's in the floating window dragged to its widest, so the window
 // is just shorter; the note editor keeps at least 61 keys worth of lanes, so
 // the falling notes are as narrow as on a 61-key keyboard (user, 2. 12. 2026).

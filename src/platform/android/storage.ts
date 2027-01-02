@@ -25,6 +25,5 @@ export const androidStorage = androidPracticeDatabase(() => {
   }
 }, () => {
   const client = readLegacyClientPrefs(localStorage)
-  const storedLanguage = read<string | null>('language', null)
-  return { ...startupPrefsFrom(read('prefs', {})), ...(storedLanguage ? { language: storedLanguage } : {}), ...client }
+  return { ...startupPrefsFrom(read('prefs', {})), ...client }
 })

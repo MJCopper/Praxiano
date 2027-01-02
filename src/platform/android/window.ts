@@ -5,7 +5,6 @@ import { create } from 'zustand'
 import { setClientPref } from '../../utils/clientPrefs'
 const windowControls = registerPlugin<{
   setLandscape(options: { enabled: boolean }): Promise<void>
-  setKeepScreenOn(options: { enabled: boolean }): Promise<void>
 }>('PraxianoWindow')
 
 type Orientation = 'system' | 'landscape'
@@ -23,10 +22,6 @@ export function setAndroidOrientation(orientation: Orientation) {
 
 export function applyAndroidOrientation(landscape: boolean) {
   return windowControls.setLandscape({ enabled: landscape })
-}
-
-export function setAndroidKeepScreenOn(enabled: boolean) {
-  return windowControls.setKeepScreenOn({ enabled })
 }
 
 let dialogs = 0

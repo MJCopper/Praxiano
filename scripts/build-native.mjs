@@ -83,10 +83,11 @@ if (existsSync(stamp) && readFileSync(stamp, 'utf8').trim() === FLUID.version) {
 const vstDir = join(native, 'praxiano-vst')
 const vstBuild = join(vstDir, 'target')
 if (process.env.PRAXIANO_SKIP_VST === '1') {
+  rmSync(join(out, 'praxiano-output.dll'), { force:true })
   rmSync(join(out, 'praxiano-vst.exe'), { force:true })
 } else {
   const cmake = (...args) => execFileSync('cmake', args, { stdio:'inherit', env })
   cmake('-S', vstDir, '-B', vstBuild, '-A', 'x64')
-  cmake('--build', vstBuild, '--config', 'Release', '--target', 'praxiano-vst', '--parallel', '2')
+  cmake('--build', vstBuild, '--config', 'Release', '--target', 'praxiano-vst', 'praxiano-output', '--parallel', '2')
   cmake('--install', vstBuild, '--config', 'Release', '--prefix', out)
 }

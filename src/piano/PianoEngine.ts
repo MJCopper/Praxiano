@@ -8,6 +8,8 @@ import { useStore } from '../store'
 import { cancelCountIn } from '../utils/countInRunner'
 import { t } from '../utils/i18n'
 import { confirmSongAway } from '../utils/unsavedPrompt'
+import { queueAutoStartWait } from '../practice/waiting'
+import { openSongByPath } from '../utils/queueControl'
 import { waitSelected } from './mode'
 
 import { currentMode as current } from './configuration'
@@ -81,7 +83,10 @@ function toggleGuided() {
 function toggleWait() {
   const p = usePractice.getState()
   if (!p.active) return
-  usePractice.setState({ way: 'practise', waitOn: !waitSelected(p), lesson: null, guidedHand: null })
+  const waitOn = !waitSelected(p)
+  // Only an explicit toggle changes the default. Guided steps temporarily override Wait.
+  useStore.setState({ practiceWaitOnEntry: waitOn })
+  usePractice.setState({ way: 'practise', waitOn, lesson: null, guidedHand: null })
 }
 
 // A course may allow trying an unprepared song. Resuming saved work requires
@@ -102,10 +107,28 @@ function setSpeed(pct: number) {
   else state.setBpm(state.originalBpm * pct / 100)
 }
 
+// Selecting Practice again on a paused song emits neither a mode change
+// nor a song change. Explicitly arm it without toggling an existing cue.
+function libraryPractice() {
+  const result = lessonEntry(true)
+  if (result !== 'unavailable') queueAutoStartWait()
+  return result
+}
+
+async function trySongInPractice(path: string) {
+  const normalize = (value: string) => value.replace(/\\/g, '/').toLowerCase()
+  const selected = () => normalize(useStore.getState().midi?._filePath ?? '') === normalize(path)
+  if (!selected() && (await openSongByPath(path) !== 'opened' || !selected())) return
+  if (tryInPractice()) queueAutoStartWait()
+}
+
 function practice() {
   const state = useStore.getState()
-  if (usePractice.getState().active) return true
-  if (!state.practiceModeEnabled || state.noteEditorActive) return false
+  if (usePractice.getState().active) {
+    queueAutoStartWait()
+    return true
+  }
+  if (state.noteEditorActive) return false
   return state.midi ? tryInPractice() : enterPractice(true)
 }
 
@@ -126,14 +149,14 @@ function snapshot() {
   const s = useStore.getState()
   if (!p.active || !p.songReady || !s.midi) return
   const { lesson, way, hand, guidedHand, view, waitOn, level, hearMine, ramp, autoAdvance } = p
-  const { currentTime, loopRegionEnabled, loopRegionActive, loopStart, loopEnd } = s
+  const { currentTime, loopRegionActive, loopStart, loopEnd } = s
   return {
     path: s.midi._filePath,
     key: s.songKey,
     speed: speedPercent(),
     trial: p.trial,
     practice: { lesson, way, hand, guidedHand, view, waitOn, level, hearMine, ramp, autoAdvance },
-    player: { currentTime, loopRegionEnabled, loopRegionActive, loopStart, loopEnd },
+    player: { currentTime, loopRegionActive, loopStart, loopEnd },
   }
 }
 function restore(saved: NonNullable<ReturnType<typeof suspend>>) {
@@ -165,6 +188,6 @@ async function freePlay() {
 
 export const PianoEngine = {
   current, transport: readTransport, practice, playMode: leavePractice, freePlay,
-  suspend, restore, lessonEntry, setSpeed, toggleGuided, toggleWait,
+  suspend, restore, lessonEntry, libraryPractice, trySongInPractice, setSpeed, toggleGuided, toggleWait,
   startPlayback, pausePlayback, togglePlayback, stopPlayback, retryPassage,
 }

@@ -1,4 +1,4 @@
-import { resetSettings, resetLibrary, libraryParts, SONG_KEYS, FRESH_TOURS } from './resetPrefs'
+import { resetSettings, resetLibrary, libraryParts, SONG_KEYS } from './resetPrefs'
 
 export function runResetPrefsTest(): number {
   console.group('[resetPrefs] self-check')
@@ -14,16 +14,16 @@ export function runResetPrefsTest(): number {
     midiSettings: { latencyOffset: 12, keyRanges: { kb: { lo: 21, hi: 108 } }, seenDevices: ['kb'], lastDevice: 'kb', rangeAsked: ['kb'], keyLights: {} },
   }
 
-  // Reset settings: your work stays, every option goes, tours show again
+  // Reset settings: your work stays, every option goes
   const s = resetSettings(prefs, { keyboards: false })
   check(SONG_KEYS.every(k => eq((s as any)[k], (prefs as any)[k])), 'library, tags, favourites, hidden songs, tempos and playlist stay')
   check(!('appZoom' in s) && !('language' in s) && !('practiceChoices' in s) && !('audioEngine' in s) && !('queueViews' in s), 'options go back to how they start')
-  check(eq(s.tours, FRESH_TOURS), 'the first-start tours show again')
+  check(!('tours' in s), 'reset drops legacy tour preferences')
   check(eq(s.midiSettings, { seenDevices: ['kb'], lastDevice: 'kb', keyRanges: { kb: { lo: 21, hi: 108 } }, rangeAsked: ['kb'], keyLights: {} }),
     'measured keyboards stay, the keyboard options go')
   const k = resetSettings(prefs, { keyboards: true })
   check(!('midiSettings' in k), 'with keyboards ticked: Praxiano meets every keyboard anew')
-  check(eq(resetSettings({}, { keyboards: false }), { tours: FRESH_TOURS }), 'nothing saved: a new install')
+  check(eq(resetSettings({}, { keyboards: false }), {}), 'nothing saved: a new install')
 
   // Reset Library: only the parts chosen
   const f = resetLibrary(prefs, ['folder'])

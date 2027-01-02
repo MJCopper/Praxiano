@@ -66,17 +66,6 @@ export function transportAction(counting: boolean, practice: boolean, holding: b
   return playing ? 'pause' : 'play'
 }
 
-type ControlTab = 'play' | 'practice' | 'editor'
-const desktopTabs: readonly ControlTab[] = ['play', 'practice', 'editor']
-const touchTabs: readonly ControlTab[] = ['play', 'practice']
-const noTabs: readonly ControlTab[] = []
-
-export function controlPanel(mode: ReturnType<typeof pianoMode>, loaded: boolean, mobile: boolean) {
-  const practice = mode.name === 'practice'
-  const tabs = !loaded ? noTabs : mobile ? touchTabs : desktopTabs
-  return { tabs, initial: practice && loaded ? 'practice' as const : 'play' as const }
-}
-
 export function practiceControls(p: Pick<Practice, 'way' | 'level'>) {
   const fixed = p.way === 'wait' || (p.way === 'perform' && p.level === 3)
   const limited = p.way === 'perform' && p.level === 2

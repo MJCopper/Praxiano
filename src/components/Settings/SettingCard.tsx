@@ -3,7 +3,7 @@ import { CompactSettings } from './SettingsSection'
 import { memo, useContext, useId, type ReactNode } from 'react'
 import { SETTING_BY_ID, type SettingId } from './catalog'
 import { DEFS } from './defs'
-import { BetaBadge, SurfaceContext } from './controls'
+import { BetaBadge } from './controls'
 
 const always = () => true
 
@@ -18,7 +18,7 @@ export function richText(text: string): ReactNode {
 
 // ── One setting in the Settings window: icon + name (switch on the right),
 // full description, then its controls, glance lines and follow-up options.
-const desktopSettings = new Set<SettingId>(['openWith', 'chordTranscription', 'showLyrics', 'tags', 'soundFonts', 'exportAudio', 'noteEditor', 'saveTrackChanges', 'unsavedWarning', 'appZoom', 'fitToWindow', 'tours', 'translationUpdates', 'resetSettings'])
+const desktopSettings = new Set<SettingId>(['soundFonts', 'saveTrackChanges', 'appZoom', 'resetSettings'])
 
 export const settingAvailable = (id: SettingId) =>
   id === 'vstInstrument' ? !isAndroidApp && navigator.userAgent.includes('Windows') && !!window.electronAPI?.vst
@@ -38,7 +38,8 @@ export const SettingCard = memo(function SettingCard({ id }: { id: SettingId }) 
   const descStyle = { fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5, fontFamily: 'var(--font-ui)',
     whiteSpace: 'pre-line', hyphens: 'manual', overflowWrap: 'anywhere' } as const
   const brief = compact && info.summary && (def.kind === 'switch' || id === 'graphicsQuality' || id === 'midiKeyboards')
-  const descText = Description ? <Description /> : richText(brief ? info.summary : info.description)
+  const description = brief ? info.summary : info.description
+  const descText = Description ? <Description /> : description ? richText(description) : null
   // Name and switch on the first line. With a switch (or a small control) on the
   // name line, the description sits in the left column under the name, so its
   // lines end 10 px before the switch and never run underneath it.
@@ -55,11 +56,10 @@ export const SettingCard = memo(function SettingCard({ id }: { id: SettingId }) 
         {def.badge === 'beta' && <BetaBadge />}
       </div>
       {onNameLine ? <Control /> : NameRight ? <NameRight /> : <span />}
-      {!controlFirst && <div style={{ ...descStyle, gridColumn: onNameLine ? '1' : '1 / -1' }}>{descText}</div>}
+      {!controlFirst && descText && <div style={{ ...descStyle, gridColumn: onNameLine ? '1' : '1 / -1' }}>{descText}</div>}
     </div>
   )
   return (
-    <SurfaceContext.Provider value="window">
     <div data-setting-card={id} tabIndex={-1} role="group" aria-labelledby={labelId} style={{
       background: 'var(--bg-tile)', border: `1px solid ${def.notice ? 'var(--accent-amber-strong)' : 'var(--border2)'}`, borderRadius: 'var(--radius-lg)',
       padding: '12px 14px', minWidth: 0, display: 'flex', flexDirection: 'column', height: '100%', boxSizing: 'border-box',
@@ -69,7 +69,7 @@ export const SettingCard = memo(function SettingCard({ id }: { id: SettingId }) 
         <>
           {!onNameLine && <div style={{ marginTop: 4 }}><Control /></div>}
           {Glance && <Glance />}
-          <div style={{ ...descStyle, marginTop: 10 }}>{descText}</div>
+          {descText && <div style={{ ...descStyle, marginTop: 10 }}>{descText}</div>}
         </>
       ) : (
         <>
@@ -79,6 +79,5 @@ export const SettingCard = memo(function SettingCard({ id }: { id: SettingId }) 
       )}
       {Extra && <Extra />}
     </div>
-    </SurfaceContext.Provider>
   )
 })

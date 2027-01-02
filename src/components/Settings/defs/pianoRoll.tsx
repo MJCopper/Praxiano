@@ -1,15 +1,13 @@
-import { SettingsSection } from '../SettingsSection'
+import type { CSSProperties } from 'react'
 import { graphicsModes } from '../../../utils/graphicsQuality'
 import { MAX_PLAYBAR_DISTANCE } from '../../../utils/rollGeometry'
-import { PlayerControls } from '../PlayerControls'
 import { changeLayout, useLayoutChoice } from '../../Workspace/pianoLayout'
 import { LiveStaff } from '../../Workspace/MusicalInfo'
 import { SlidersHorizontal, Music2 } from 'lucide-react'
-import type { CSSProperties } from 'react'
 import { ZoomIn, Grid3x3, Minus, Sparkles } from 'lucide-react'
 import { useStore } from '../../../store'
-import { VisualPresets, EffectPicker, HIT_EFFECT_DESCRIPTIONS } from '../../PianoRoll/EffectPicker'
-import { Switch, OptionBtn, RollZoomStepper, GlanceLine, HitEffectColorSwatch } from '../controls'
+import { VisualPresets } from '../../PianoRoll/EffectPicker'
+import { Switch, OptionBtn, RollZoomStepper, GlanceLine } from '../controls'
 import type { SettingDef } from '../types'
 import { t } from '../../../utils/i18n'
 import { NES } from '../../../utils/noteEditorState'
@@ -39,47 +37,6 @@ function Slider({ label, value, min, max, step, onChange, digits, unit = '' }: {
       />
     </div>
   )
-}
-
-function VisualEffectsExtra() {
-  const on = useStore(s => s.hitEffectsEnabled)
-  const scope = useStore(s => s.hitEffectScope)
-  const setScope = useStore(s => s.setHitEffectScope)
-  const pattern = useStore(s => s.hitEffectPattern)
-  return (
-    <div className="visual-effects">
-      <div className="visual-options">
-        <VisualPresets />
-        <label className="visual-field">{t`Pattern`}<EffectPicker /></label>
-        {on && <label className="visual-field">{t`Apply to`}
-          <select value={scope} onChange={e => setScope(e.target.value === 'all' ? 'all' : 'keyboard')}>
-            <option value="keyboard">{t`Piano only`}</option>
-            <option value="all">{t`All tracks`}</option>
-          </select>
-        </label>}
-      </div>
-      {on && <div className="visual-hint">{HIT_EFFECT_DESCRIPTIONS[pattern]}</div>}
-      {on && <SettingsSection title={t`Glow and colour`}>
-        <HitEffectColorSwatch />
-        <GlowSliders />
-      </SettingsSection>}
-    </div>
-  )
-}
-
-function GlowSliders() {
-  const intensity = useStore(s => s.hitEffectBloomIntensity)
-  const spread = useStore(s => s.hitEffectBloomSpread)
-  const threshold = useStore(s => s.hitEffectBloomThreshold)
-  const st = useStore.getState()
-  return <>
-    <div className="visual-options">
-      <Slider label={t`Intensity`} value={intensity} min={0} max={4} step={0.1} digits={1} onChange={st.setHitEffectBloomIntensity} />
-      <Slider label={t`Spread`} value={spread} min={0} max={12} step={0.5} digits={1} onChange={st.setHitEffectBloomSpread} />
-      <Slider label={t`Threshold`} value={threshold} min={0} max={1} step={0.05} digits={2} onChange={st.setHitEffectBloomThreshold} />
-    </div>
-    <div className="visual-hint">{t`Lower the threshold for more glow. Raise it to highlight only the brightest areas.`}</div>
-  </>
 }
 
 function InfoOptions() {
@@ -174,7 +131,6 @@ export function ChoppedNotesPanel() {
 }
 
 export const PIANO_ROLL_DEFS: SettingDef[] = [
-  { id: 'playerControls', icon: SlidersHorizontal, kind: 'choice', Control: PlayerControls },
   { id: 'musicalInfo', icon: Music2, kind: 'choice', Control: InfoOptions },
   { id: 'rollZoom', icon: ZoomIn, kind: 'choice', Control: RollZoomStepper, Glance: RollZoomGlance, NameSuffix: RollZoomSuffix },
   {
@@ -183,39 +139,46 @@ export const PIANO_ROLL_DEFS: SettingDef[] = [
   },
   {
     id: 'playbar', icon: Minus, kind: 'switch',
-    Control: () => { const v = useStore(s => s.playbarVisible); return <Switch value={v} onChange={useStore.getState().setPlaybarVisible} label={t`Show Playbar`} /> },
-  },
-  {
-    id: 'playbarDistance', icon: SlidersHorizontal, kind: 'choice',
     Control: () => {
-      const distance = useStore(s => s.playbarDistance)
-      return <Slider label={t`Distance above keys`} value={distance} min={0} max={MAX_PLAYBAR_DISTANCE}
-        step={1} digits={0} unit="%" onChange={useStore.getState().setPlaybarDistance} />
+      const visible = useStore(s => s.playbarVisible)
+      return <Switch value={visible} onChange={useStore.getState().setPlaybarVisible} label={t`Show playbar`} />
     },
-  },
-  {
-    id: 'dimBelowPlaybar', icon: Minus, kind: 'switch',
-    Control: () => { const v = useStore(s => s.dimBelowPlaybar); return <Switch value={v} onChange={useStore.getState().setDimBelowPlaybar} label={t`Dim below playbar`} /> },
+    Extra: () => {
+      const distance = useStore(s => s.playbarDistance)
+      const practice = useStore(s => s.practicePlaybar)
+      const dim = useStore(s => s.dimBelowPlaybar)
+      return <div className="visual-info">
+        <label className="visual-toggle">{t`Show during practice`}
+          <Switch value={practice} onChange={useStore.getState().setPracticePlaybar} label={t`Show during practice`} />
+        </label>
+        <Slider label={t`Distance above keys`} value={distance} min={0} max={MAX_PLAYBAR_DISTANCE}
+          step={1} digits={0} unit="%" onChange={useStore.getState().setPlaybarDistance} />
+        <label className="visual-toggle">{t`Dim below playbar`}
+          <Switch value={dim} onChange={useStore.getState().setDimBelowPlaybar} label={t`Dim below playbar`} />
+        </label>
+      </div>
+    },
   },
   {
     id: 'graphicsQuality', icon: SlidersHorizontal, kind: 'choice',
     Control: () => {
       const quality = useStore(s => s.graphicsQuality)
-      const visible = useStore(s => s.showFrameStats)
-      return <>
+      return (
         <div className="visual-quality">
           {graphicsModes.map(mode => <OptionBtn key={mode} active={quality === mode}
             onClick={() => useStore.setState({ graphicsQuality: mode })}>{mode}</OptionBtn>)}
         </div>
-        <label className="visual-toggle">
-          {t`Performance meter`}
-          <Switch value={visible} onChange={showFrameStats => useStore.setState({ showFrameStats })} label={t`Performance meter`} />
-        </label>
-      </>
+      )
     },
   },
   {
-    id: 'visualEffects', icon: Sparkles, kind: 'switch', Extra: VisualEffectsExtra,
-    Control: () => { const v = useStore(s => s.hitEffectsEnabled); return <Switch value={v} onChange={useStore.getState().setHitEffectsEnabled} label={t`Visual Effects`} /> },
+    id: 'performanceMeter', icon: SlidersHorizontal, kind: 'switch',
+    Control: () => {
+      const visible = useStore(s => s.showFrameStats)
+      return <Switch value={visible} onChange={showFrameStats => useStore.setState({ showFrameStats })} label={t`Performance meter`} />
+    },
+  },
+  {
+    id: 'visualEffects', icon: Sparkles, kind: 'choice', Control: VisualPresets,
   },
 ]

@@ -1,4 +1,4 @@
-import type { Summary, Hand, Tally } from './matcher'
+import type { Summary, Tally } from './matcher'
 import type { PracticeWay, PracticeHand } from './practiceMode'
 
 // ── What a take keeps (practice stage 4) ─────────────────────────────────────

@@ -27,13 +27,6 @@ export const GM_GROUPS: Record<string, { label: string; programs: number[] }> = 
   drums:        { label: n('Drums'),           programs: [-1] }, // channel 9
 }
 
-// Keyboard instruments — these light up the piano keys
-export const KEYBOARD_PROGRAMS = new Set([
-  ...GM_GROUPS.piano.programs,
-  ...GM_GROUPS.chromatic.programs,
-  ...GM_GROUPS.organ.programs,
-])
-
 export const GM_NAMES: string[] = [
   // Piano (0-7)
   n('Acoustic Grand Piano'),n('Bright Acoustic Piano'),n('Electric Grand Piano'),n('Honky-tonk Piano'),
@@ -97,8 +90,4 @@ export function getGMGroup(program: number, isDrum: boolean): string {
     if (group.programs.includes(program)) return key
   }
   return 'sfx'
-}
-
-export function isKeyboardInstrument(program: number): boolean {
-  return KEYBOARD_PROGRAMS.has(program)
 }

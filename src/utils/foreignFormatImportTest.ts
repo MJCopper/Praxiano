@@ -10,7 +10,7 @@ function gmProgramXml(program: number): string {
   return `<midi-program>${program + 1}</midi-program>`
 }
 
-function part(id: string, name: string, channel: number, program: number, staffCount: number, octaves: number[]): string {
+function part(id: string, staffCount: number, octaves: number[]): string {
   const clefs = Array.from({ length: staffCount }, (_, i) =>
     `<clef number="${i + 1}"><sign>${i === 0 ? 'G' : 'F'}</sign><line>${i === 0 ? 2 : 4}</line></clef>`).join('')
   const notes: string[] = []
@@ -52,7 +52,7 @@ function scoreXml(parts: { id: string; name: string; channel: number; program: n
 
 function multiStaffFixture(staffCount: number, program: number, octaves: number[]): Uint8Array {
   const p = { id: 'P1', name: 'Keys', channel: 1, program }
-  return scoreXml([p], [part(p.id, p.name, p.channel, p.program, staffCount, octaves)])
+  return scoreXml([p], [part(p.id, staffCount, octaves)])
 }
 
 // Two separate grand-staff pianos, each on its own MIDI channel, as a duet
@@ -61,8 +61,8 @@ function twoPianosFixture(): Uint8Array {
   const p1 = { id: 'P1', name: 'Piano 1', channel: 1, program: 0 }
   const p2 = { id: 'P2', name: 'Piano 2', channel: 2, program: 0 }
   return scoreXml([p1, p2], [
-    part(p1.id, p1.name, p1.channel, p1.program, 2, [5, 3]),
-    part(p2.id, p2.name, p2.channel, p2.program, 2, [6, 2]),
+    part(p1.id, 2, [5, 3]),
+    part(p2.id, 2, [6, 2]),
   ])
 }
 
@@ -184,7 +184,7 @@ export async function runForeignFormatImportTest(): Promise<number> {
     {
       const mel = { id: 'P1', name: 'Piano Melody', channel: 1, program: 0 }
       const bass = { id: 'P2', name: 'Piano Bass', channel: 2, program: 0 }
-      const xml = scoreXml([mel, bass], [part(mel.id, mel.name, 1, 0, 1, [5]), part(bass.id, bass.name, 2, 0, 1, [3])])
+      const xml = scoreXml([mel, bass], [part(mel.id, 1, [5]), part(bass.id, 1, [3])])
       const gp = new Midi(await convertForeignFileToMidiBuffer(xml, 'guitarpro')).tracks.filter(t => t.notes.length > 0)
       check(gp.length === 2 && gp[0].channel === gp[1].channel, 'Guitar Pro: melody and bass tracks share one channel')
       const a = assignHandsByTrack(toHandTracks(new Midi(await convertForeignFileToMidiBuffer(xml, 'guitarpro'))))
@@ -196,7 +196,7 @@ export async function runForeignFormatImportTest(): Promise<number> {
     // ── Case H: every instrument its own channel, drums apart, never past 15 ──
     {
       const parts = Array.from({ length: 8 }, (_, i) => ({ id: `P${i + 1}`, name: `Part ${i + 1}`, channel: 1, program: 40 + i }))
-      const midi = new Midi(await convertForeignFileToMidiBuffer(scoreXml(parts, parts.map(p => part(p.id, p.name, 1, p.program, 1, [5]))), 'musicxml'))
+      const midi = new Midi(await convertForeignFileToMidiBuffer(scoreXml(parts, parts.map(p => part(p.id, 1, [5]))), 'musicxml'))
       const real = midi.tracks.filter(t => t.notes.length > 0)
       check(real.length === 8 && new Set(real.map(t => t.channel)).size === 8 && real.every(t => t.channel >= 0 && t.channel <= 15 && t.channel !== 9),
         `8 instruments on 8 channels of their own, got ${JSON.stringify(real.map(t => t.channel))}`)

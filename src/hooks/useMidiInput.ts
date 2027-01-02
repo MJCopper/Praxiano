@@ -6,8 +6,6 @@ import { inputForFrame, releaseForFrame } from '../utils/frameDiagnostics'
 import { useComputerPiano } from '../store/computerPiano'
 import { useTraining } from '../practice/training'
 import { isPraxianoMidiOut } from '../utils/praxianoMidiOut'
-import { isAndroidApp } from '../platform/android/runtime'
-import { isPortableSize } from '../utils/keyLayout'
 // ── Live input from the player's own MIDI keyboard(s) ─────────────────────────
 // Uses the Web MIDI API (navigator.requestMIDIAccess), native in Electron's
 // Chromium renderer. Each physical keyboard is one device (all its ports
@@ -46,8 +44,7 @@ import { MidiInputNotes } from '../utils/midiInputNotes'
 // ── Module state — one MIDI connection for the app's lifetime ────────────────
 let _access: MIDIAccess | null = null
 let _accessP: Promise<void> | null = null
-const _listeners = new Map<string, { port: MIDIInput; handler: (e: Event) => void }>()
-const _portDevice = new Map<string, string>()          // input port id -> device key
+const _listeners = new Map<string, { port: MIDIInput; key: string; handler: (e: Event) => void }>()
 const _known = new Map<string, MidiDeviceInfo>()        // every keyboard seen this session
 const _notes = new MidiInputNotes()
 // Keyboards that were unplugged while "Reconnect automatically" was off —
@@ -106,7 +103,13 @@ let _activityTimer: ReturnType<typeof setTimeout> | null = null
 let activityReaders = 0
 export function observeMidiActivity() {
   activityReaders++
-  return () => { activityReaders-- }
+  return () => {
+    if (--activityReaders === 0 && _activityTimer !== null) {
+      clearTimeout(_activityTimer)
+      _activityTimer = null
+      _pendingActivity.clear()
+    }
+  }
 }
 function markActivity(key: string, t: number) {
   if (!activityReaders) return
@@ -304,14 +307,13 @@ function isExternalFeedback(key: string): boolean {
 }
 
 // ── One incoming MIDI message ────────────────────────────────────────────────
-function handleMessage(e: MIDIMessageEvent, portId: string) {
-  const t0 = performance.now()
+function handleMessage(e: MIDIMessageEvent, key: string) {
   const data = e.data
   if (!data || data.length < 1) return
   const status = data[0]
   if (status >= 0xF0) return  // clock / active sensing / sysex: not playing
-  const key = _portDevice.get(portId)
-  if (!key || isExternalFeedback(key)) return
+  if (isExternalFeedback(key)) return
+  const t0 = performance.now()
   const type = status & 0xF0
   const d1 = data[1] ?? 0, d2 = data[2] ?? 0
   if (type === 0x90 && d2 > 0 && isLightEcho(key, d1, d2, t0)) {
@@ -334,11 +336,16 @@ function handleMessage(e: MIDIMessageEvent, portId: string) {
 }
 
 // ── Devices ──────────────────────────────────────────────────────────────────
-function attach(input: MIDIInput) {
-  if (_listeners.has(input.id)) return
-  const handler = (e: Event) => handleMessage(e as MIDIMessageEvent, input.id)
+function attach(input: MIDIInput, key: string, continuous: Set<string>) {
+  const prior = _listeners.get(input.id)
+  if (prior?.port === input && prior.key === key) {
+    continuous.add(key)
+    return
+  }
+  prior?.port.removeEventListener('midimessage', prior.handler)
+  const handler = (e: Event) => handleMessage(e as MIDIMessageEvent, key)
   input.addEventListener('midimessage', handler)
-  _listeners.set(input.id, { port: input, handler })
+  _listeners.set(input.id, { port: input, key, handler })
 }
 function detachAll() {
   for (const { port, handler } of _listeners.values()) port.removeEventListener('midimessage', handler)
@@ -366,32 +373,41 @@ function syncDevices() {
   const access = _access
   if (!access) return
   const present = new Map<string, MidiDeviceInfo>()
-  _portDevice.clear()
-  access.inputs.forEach((input) => {
+  const inputs = access.inputs
+  // A reconnect may replace every port without an intermediate disconnect.
+  // Preserve held notes if another input on the same device is still live.
+  const continuous = new Set<string>()
+  inputs.forEach((input) => {
     const key = cleanPortName(input.name ?? '')
-    if (isPraxianoMidiOut(input.name ?? '')) return
+    if (!key || isPraxianoMidiOut(input.name ?? '')) return
     const connected = input.state === 'connected'
     // Virtual ports (loopMIDI and the like) have no keys: shown in dev mode only
     const virtual = looksVirtual(key)
     if (virtual && !simAvailable) return
     if (connected) _forgotten.delete(key)
     else if (_forgotten.has(key)) return
-    _portDevice.set(input.id, key)
     const d = present.get(key) ?? { key, name: displayName(key, input.manufacturer), connected: false, portIds: [], virtual }
     d.connected ||= connected
     d.portIds.push(input.id)
     present.set(key, d)
-    if (connected) { attach(input); if (input.connection !== 'open') input.open().catch(() => {}) }
+    if (connected) { attach(input, key, continuous); if (input.connection !== 'open') input.open().catch(() => {}) }
   })
+
+  for (const [id, { port, handler, key }] of _listeners) {
+    if (inputs.get(id) === port && port.state === 'connected' && present.has(key)) continue
+    port.removeEventListener('midimessage', handler)
+    _listeners.delete(id)
+  }
 
   const autoReconnect = useMidiSettings.getState().autoReconnect
   for (const [key, before] of _known) {
     const now = present.get(key)
-    if (before.connected && !now?.connected) {
+    if (before.connected && !continuous.has(key)) {
       // Unplugged: nothing it was holding may keep sounding, and a pedal it
       // left down comes up (unless another keyboard is still playing)
       releaseHeld(key)
       pedal.remove(key)
+      if (now?.connected) continue
       if (![...present.values()].some(d => d.connected && isListening(d.key))) settleControls()
       countEvent('disconnects')
       if (!autoReconnect) _waitingForRescan.add(key)
@@ -444,9 +460,13 @@ export const deviceOf = (key: string) => useMidiSettings.getState().devices.find
 // The keyboard's own MIDI output (same model name as its input), for its lights
 export function outputFor(key: string): MIDIOutput | null {
   if (!_access) return null
-  const all: MIDIOutput[] = []
-  _access.outputs.forEach(o => { if (o.state === 'connected' && cleanPortName(o.name ?? '') === key) all.push(o) })
-  return all.find(o => !/^MIDIOUT\d/i.test(o.name ?? '')) ?? all[0] ?? null
+  let fallback: MIDIOutput | null = null
+  for (const port of _access.outputs.values()) {
+    if (port.state !== 'connected' || cleanPortName(port.name ?? '') !== key) continue
+    if (!/^MIDIOUT\d/i.test(port.name ?? '')) return port
+    fallback ??= port
+  }
+  return fallback
 }
 
 export function rangeOf(key: string): KeyRange | undefined {
@@ -459,7 +479,6 @@ function askRangeIfNeeded(): boolean {
   const m = useMidiSettings.getState()
   if (!m.prefsLoaded) return false
   if (m.rangePrompt) return true
-  if (useStore.getState().tourActive) return true  // after the tour (see below)
   const d = m.devices.find(d => d.connected && !d.virtual && (isSimDevice(d)
     ? !m.simRangeAsked.includes(d.key) && !m.simRanges[d.key]
     : !m.rangeAsked.includes(d.key) && !m.keyRanges[d.key]))
@@ -468,8 +487,7 @@ function askRangeIfNeeded(): boolean {
   return true
 }
 
-// A tour on screen goes first; the pop-up (or Settings) follows when it ends
-const _unsubTour = useStore.subscribe((s, prev) => { if (s.audioEngine !== prev.audioEngine) pedal.reset(); if (prev.tourActive && !s.tourActive) firstConnectionPopup() })
+const _unsubPedalEngine = useStore.subscribe((s, prev) => { if (s.audioEngine !== prev.audioEngine) pedal.reset(); })
 
 // Settings › MIDI Keyboard: ask this keyboard again
 export function measureKeyboardRange(key: string): void {
@@ -525,8 +543,7 @@ function adaptKeyboardSize(key: string) {
 function setSizeFor(key: string, r: KeyRange) {
   _sizedFor = key + ":" + r.low + "-" + r.high
   const st = useStore.getState()
-  const { size, octave } = fitKeyboard(r, st.portableKeyboards || isAndroidApp)
-  if (isAndroidApp && isPortableSize(size) && !st.portableKeyboards) st.setPortableKeyboards(true)
+  const { size, octave } = fitKeyboard(r)
   if (st.keyboardSize !== size) st.setKeyboardSize(size)
   if (useStore.getState().keyboardOctave !== octave) useStore.getState().setKeyboardOctave(octave)
 }
@@ -557,8 +574,7 @@ async function connect(): Promise<void> {
 // last unplug are listened to again
 export async function rescanMidiDevices(): Promise<void> {
   _waitingForRescan.clear()
-  detachAll()
-  _portDevice.clear()
+  // Keep listening while access is pending. syncDevices reconciles ports on success.
   await connect()
 }
 
@@ -635,4 +651,4 @@ export function useMidiInput() {
   }, [])
 }
 
-if (import.meta.hot) import.meta.hot.dispose(() => { pedal.reset(); detachAll(); if (_access) _access.onstatechange = null; _unsubListen(); _unsubTour() })
+if (import.meta.hot) import.meta.hot.dispose(() => { pedal.reset(); detachAll(); if (_access) _access.onstatechange = null; _unsubListen(); _unsubPedalEngine() })

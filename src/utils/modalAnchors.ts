@@ -41,13 +41,6 @@ export function getPlaybarY(): number {
   return roll.top + roll.height * ratio
 }
 
-// Vertical center of the piano roll area (falls back to window center).
-export function getPianoRollCenterY(): number {
-  const roll = getPianoRollAreaRect()
-  if (!roll) return window.innerHeight / 2
-  return roll.top + roll.height / 2
-}
-
 // Horizontal center of the piano roll area (falls back to window center) —
 // used by modals that center themselves within the roll rather than the
 // whole window.

@@ -1,5 +1,4 @@
-.lesson-resume,
-.lesson-versions {
+.lesson-resume {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
@@ -8,7 +7,7 @@
   margin-block: 5px;
   font: 13px/1.35 var(--font-ui);
 }
-:is(.lesson-resume, .lesson-versions) :is(button, input) {
+.lesson-resume button {
   min-width: 0;
   min-height: 36px;
   max-width: 100%;
@@ -23,23 +22,22 @@
   overflow-wrap: anywhere;
   white-space: normal;
 }
-:is(.lesson-resume, .lesson-versions) button {
+.lesson-resume button {
   cursor: pointer;
 }
-:is(.lesson-resume, .lesson-versions) button:disabled {
+.lesson-resume button:disabled {
   opacity: 0.5;
   cursor: default;
 }
-:is(.lesson-resume, .lesson-versions) button:enabled:hover {
+.lesson-resume button:enabled:hover {
   background: var(--accent-amber-subtle);
   border-color: var(--accent-amber-strong);
 }
-:is(.lesson-resume, .lesson-versions) :focus-visible {
+.lesson-resume :focus-visible {
   outline: 2px solid var(--text-amber);
   outline-offset: 1px;
 }
-.lesson-resume button:first-child,
-.lesson-versions .pair-results button {
+.lesson-resume button:first-child {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 3px;
@@ -49,64 +47,18 @@
 .lesson-resume button:first-child {
   flex: 1 1 200px;
 }
-.lesson-resume button:first-child strong,
-.lesson-versions > button {
+.lesson-resume button:first-child strong {
   display: block;
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
   max-width: 100%;
 }
-.lesson-resume button:first-child span,
-.lesson-versions > button:not([aria-haspopup]) {
+.lesson-resume button:first-child span {
   color: var(--text-amber);
-}
-.lesson-versions .lesson-pairing {
-  width: min(480px, 100vw - 24px);
-  max-height: calc(100dvh - 24px);
-  border: 1px solid var(--accent-amber-strong);
-  border-radius: var(--radius-md);
-  box-sizing: border-box;
-  background: var(--bg-tooltip);
-  color: var(--text-active);
-  padding: 12px;
-  overflow-wrap: anywhere;
-}
-.lesson-pairing[open] {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
-  gap: 8px;
-}
-.lesson-pairing::backdrop {
-  background: #0008;
-}
-.lesson-pairing header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  color: var(--text-amber);
-  font-size: 15px;
-}
-.lesson-pairing .pair-current {
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-}
-.lesson-pairing .pair-results {
-  overflow: auto;
-  overscroll-behavior: contain;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 5px;
-  padding: 3px;
-}
-.lesson-pairing small {
-  font-size: 12px;
-  color: var(--text-default);
 }
 @media (pointer: coarse) {
-  :is(.lesson-resume, .lesson-versions) :is(button, input) {
+  .lesson-resume button {
     min-height: 48px;
   }
 }

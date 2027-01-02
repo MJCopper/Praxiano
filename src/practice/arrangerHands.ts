@@ -7,7 +7,7 @@ import { create } from 'zustand'
 import { useStore } from '../store'
 import { loopPlace, passagesOf, endHandCheck } from '../utils/handCheck'
 import { isLowConfidence } from '../utils/handPreview'
-import { pianoSet, rescorePiano } from './pianoSet'
+import { rescorePiano } from './pianoSet'
 import { approveHands } from './handsSave'
 import { forgetListening } from './listenThrough'
 import { mergePlaces, nextPlace, placesFor, setPlaces, useHandPlaces, type HandPlace, type PlaceList } from './handPlaces'
@@ -87,9 +87,6 @@ export function checkHandsAgain(): void {
   useStore.setState(s => ({ currentTime: 0, ...(s.playbackState === 'playing' ? { playbackState: 'paused' as const } : {}) }))
   useStore.getState().setLessonArranger({ listening: true, folded: false })
 }
-
-/** The piano tracks being checked together */
-export const checkedSet = (track: number): number[] => pianoSet(useStore.getState().tracks, track)
 
 /** Open the Lesson arranger (the Playback Editor's other body) on the open song */
 export function openLessonArranger(from: 'practice' | 'editor' | 'library', o: { keepFlow?: boolean; folded?: boolean } = {}): void {

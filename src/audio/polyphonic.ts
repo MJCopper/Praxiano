@@ -1,5 +1,5 @@
 // Offline 8 kHz analysis. Reuse the FFT buffers across overlapping windows.
-export function detectChords(samples: Float32Array, report = (fraction: number) => {}) {
+export function detectChords(samples: Float32Array, report = (_fraction: number) => {}) {
   const n = 2048,
     hop = 256,
     rate = 8000

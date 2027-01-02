@@ -13,9 +13,18 @@ Open **Settings → Audio → Sound engine**. The choices depend on your device.
 
 On desktop, choose **SoundFont** and pick a sound set. If you have your own sound set, choose **Import**.
 
-On Windows, start with **Audio driver → Standard**. If you hear a delay after pressing a key, try **Low Latency (Shared)**. Choose **Low Latency (Exclusive)** if you need a shorter delay and can let Praxiano use the speakers on its own.
+## Choose a Windows audio driver
 
-To keep hearing other apps when you connect a keyboard, turn off **Auto-switch to Exclusive** under **MIDI Keyboard → Sound & Latency**.
+SoundFont and VST3 share the **Audio driver** selection. Choose a sound set or a plug-in separately.
+
+- **Standard** uses system audio.
+- **WASAPI Shared** lets other apps use the same speakers.
+- **WASAPI Exclusive** gives Praxiano sole use of the output.
+- **ASIO** uses an installed ASIO driver for your audio interface.
+
+For ASIO or WASAPI, open **Device, sample rate and buffer**. Choose your interface and start with 128 or 256 samples if available. Increase the buffer if you hear clicks. Some ASIO drivers set this in their own control panel.
+
+Praxiano remembers a device configuration for each driver type. If the interface is unavailable, reconnect it and retry, or choose **Standard**.
 
 ## Use a VST3 instrument
 

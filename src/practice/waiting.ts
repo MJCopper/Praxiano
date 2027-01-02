@@ -8,7 +8,8 @@ import { cancelCountIn } from '../utils/countInRunner'
 import { useStore } from '../store'
 import { CHORD_GRACE_SEC } from '../utils/midiParser'
 import { automaticLeftAvailable, automaticLeftOn, usePractice } from './practiceMode'
-import { currentMatcher, finishPracticeSteps, freshTake, movePracticePlayhead, onSongJump, onWaitHit, useListen, useWaiting } from './listen'
+import { practiceGuide } from './guidePlayer'
+import { heardSongTime, currentMatcher, finishPracticeSteps, freshTake, movePracticePlayhead, onSongJump, onWaitHit, useListen, useWaiting } from './listen'
 import { StepWaiter, type Matcher } from './matcher'
 import { reviewing, useReview } from './reviewState'
 import { LeftAccompaniment, leftAccompanimentEvents } from './leftAccompaniment'
@@ -191,17 +192,17 @@ onSongJump((_time, keepWaiting) => {
   if (wasHolding && keepWaiting) startWaiting()
 })
 // Entry, song selection and accepting a trial need to finish configuring Practice first.
-function queueAutoStartWait(song = useStore.getState().midi) {
+export function queueAutoStartWait(song = useStore.getState().midi) {
   if (!song || !useStore.getState().practiceAutoStartWait) return
   queueMicrotask(() => {
     const current = useStore.getState()
-    if (current.midi === song && current.practiceAutoStartWait &&
+    if ((current.midi === song || sameSongSwap(current.midi, song)) && current.practiceAutoStartWait &&
         usePractice.getState().songReady && !useWaiting.getState().holding) startWaiting()
   })
 }
 
 usePractice.subscribe((p, prev) => {
-  if (p.active && (!prev.active || (p.trial && p.songReady && !prev.songReady))) queueAutoStartWait()
+  if (p.active && p.songReady && (!prev.active || !prev.songReady)) queueAutoStartWait()
   if (p.way !== prev.way || p.waitOn !== prev.waitOn || p.active !== prev.active) {
     if (!waitingOn()) endHold(false)
     else {
@@ -223,13 +224,15 @@ useStore.subscribe((state, previous) => {
 // Wait stays paused until the player explicitly resumes after losing output.
 useMidiSettings.subscribe((state, previous) => {
   if (!acoustic() && useStore.getState().audioEngine === 'external' &&
-      ((previous.externalConnected && !state.externalConnected) || state.externalOutput !== previous.externalOutput || state.externalChannel !== previous.externalChannel)) endHold(false)
+      ((previous.externalConnected && !state.externalConnected) || state.externalOutput !== previous.externalOutput || state.externalChannel !== previous.externalChannel)) {
+    practiceGuide.stop()
+    endHold(false)
+  }
 })
 
 useReview.subscribe((state, previous) => { if (state.open && !previous.open) endHold(false) })
 
-// In continuous practice the song clock drives the excluded part. When the
-// player has enabled "hear my part", the existing song audio already covers it.
+// Out-of-range accompaniment stays independent of optional player hints.
 let continuous: LeftAccompaniment | null = null
 function stopContinuous() {
   continuous?.stop()
@@ -243,15 +246,13 @@ function followContinuous() {
     if (continuous) stopContinuous()
     return
   }
-  const expected = currentMatcher()?.expected ?? []
+  const matcher = currentMatcher()
+  if (!matcher) { stopContinuous(); return }
+  const expected = matcher.expected
   if (cue.mode === 'auto') {
     const end = state.loopRegionActive ? state.loopEnd ?? Infinity : Infinity
     const octave = continuousOctave(expected, state.currentTime, end, 0.2 * accompanimentSpeed(state))
     if (octave !== cue.octave) useRangeCue.setState({ cue: { ...cue, octave, previous: octave } })
-  }
-  if (guideAudio(usePractice.getState())) {
-    if (continuous) stopContinuous()
-    return
   }
   if (!continuous) {
     const transpose = state.detectedKey?.transpose ?? 0
@@ -265,10 +266,19 @@ function followContinuous() {
 useRangeCue.subscribe(({cue}, {cue: old}) => {
   if (cue?.mode !== old?.mode || cue?.base !== old?.base || cue?.lanes !== old?.lanes) stopContinuous()
 })
-useReview.subscribe(stopContinuous)
+useReview.subscribe(() => { stopContinuous(); practiceGuide.stop() })
+onSongJump(() => practiceGuide.stop())
 onSongJump(stopContinuous)
-usePractice.subscribe((p, prev) => { if (p.hearMine !== prev.hearMine) stopContinuous() })
+usePractice.subscribe((p, prev) => { if (guideAudio(p) !== guideAudio(prev)) practiceGuide.stop() })
 useStore.subscribe((s, prev) => {
-  if (s.audioEngine !== prev.audioEngine) stopContinuous()
+  if (s.audioEngine !== prev.audioEngine) { stopContinuous(); practiceGuide.stop() }
+  if (s.playbackState !== 'playing') {
+    if (s.playbackState !== prev.playbackState) practiceGuide.stop()
+  } else if (s.currentTime !== prev.currentTime || s.playbackState !== prev.playbackState) {
+    const matcher = currentMatcher()
+    if (matcher && !reviewing() && guideAudio(usePractice.getState())) {
+      practiceGuide.follow(matcher, heardSongTime(), accompanimentSpeed(s), playPracticeAccompaniment)
+    }
+  }
   if (s.currentTime !== prev.currentTime || s.playbackState !== prev.playbackState) followContinuous()
 })

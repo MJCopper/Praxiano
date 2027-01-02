@@ -160,7 +160,7 @@
 }
 .training-panel input[type=checkbox] { accent-color: var(--text-amber); }
 .training-panel :is(summary, strong) { font-weight: 600; }
-.training-panel :is(small, .course-summary span) { color: var(--text-muted); }
+.training-panel small { color: var(--text-muted); }
 .training-panel :is(img, video, canvas, svg) { max-width: 100%; }
 .training-content {
   flex: 1;
@@ -178,7 +178,6 @@
 .training-content > .training-row:empty { display: none; }
 .exercise-options { width: 100%; border-bottom: 1px solid var(--border); }
 .training-dashboard { grid-template-columns: minmax(0, 1fr); }
-.course-summary button { margin-inline-start: auto; }
 .course-card > strong:first-child { margin-inline-end: 6px; }
 .course-card button, .course-card select { background-color: var(--bg-deep); }
 .course-card button[aria-pressed=true] { background-color: var(--accent-amber-subtle); }

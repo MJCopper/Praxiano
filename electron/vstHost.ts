@@ -1,3 +1,5 @@
+import { windowsDriver } from '../src/audio/windowsDriver'
+import { vstMidiCommand } from './vstMidiCommand'
 import { app, ipcMain } from 'electron'
 import { spawn, execFile, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -6,7 +8,7 @@ import { join, basename } from 'node:path'
 import { createHash } from 'node:crypto'
 import { createInterface } from 'node:readline'
 
-export function installVstHost(executable: string) {
+export function installVstHost(executable: string, environment: () => NodeJS.ProcessEnv) {
   const available = () => process.platform === 'win32' && existsSync(executable)
   const catalog = new Map<string, string>()
   let running: ChildProcessWithoutNullStreams | undefined
@@ -41,28 +43,33 @@ export function installVstHost(executable: string) {
     }
     return result.sort((a,b) => a.name.localeCompare(b.name))
   }
+  let closing = Promise.resolve()
   function close() {
     generation++
     const child = running
     running = undefined
-    if (!child) return
+    if (!child) return closing
+    closing = new Promise<void>(resolve => child.once('close', () => resolve()))
     child.stdin.end('quit\n')
     const timer = setTimeout(() => child.kill(),3000)
     child.once('exit', () => clearTimeout(timer))
+    return closing
   }
+  ipcMain.handle('vst:release',close)
   ipcMain.handle('vst:available',available)
   ipcMain.handle('vst:scan',() => {
     if (!available()) return []
     return scanning ??= scan().finally(() => { scanning = undefined })
   })
-  ipcMain.handle('vst:open', async (event, id: string) => {
+  ipcMain.handle('vst:open', async (event, id: string, driver: unknown) => {
     if (!available() || typeof id !== 'string') return null
-    close()
+    const released = close()
     const token = generation
+    await released
     await (discovery ??= discover())
     const path = catalog.get(id)
     if (!path || token !== generation || event.sender.isDestroyed()) return null
-    const child = spawn(executable, ['host',path,join(app.getPath('userData'),'Instruments',id.slice(5))], { windowsHide:true })
+    const child = spawn(executable, ['host',path,join(app.getPath('userData'),'Instruments',id.slice(5)),windowsDriver(driver)], { windowsHide:true, env: environment() })
     running = child
     const sender = event.sender
     const disconnect = () => { if (running === child) close() }
@@ -74,6 +81,8 @@ export function installVstHost(executable: string) {
       const timer = setTimeout(() => { disconnect(); resolve(null) },30000)
       const lines = createInterface({ input:child.stdout })
       lines.on('line',line => {
+        if (line.startsWith('PRAXIANO_DEVICE ') && running === child && !sender.isDestroyed())
+          sender.send('vst:device', id, line.slice('PRAXIANO_DEVICE '.length, 512))
         const latency=/^[A-Z]+_LATENCY (-?\d+)$/.exec(line)
         if (latency && running===child && !sender.isDestroyed()) sender.send('vst:latency',id,Number(latency[1]))
         if (!/^[A-Z]+_READY$/.test(line) || running !== child) return
@@ -97,9 +106,9 @@ export function installVstHost(executable: string) {
     if (command === 'close') { close(); return }
     if (!running?.stdin.writable) return
     if (command === 'editor' || command === 'save' || command === 'device') running.stdin.write(command + '\n')
-    else if (Array.isArray(command) && command.length >= 2 && command.length <= 3 &&
-      command.every((v,i) => Number.isInteger(v) && (i ? v >= 0 && v <= 127 : v >= 128 && v < 240))) {
-      running.stdin.write('m ' + command[0] + ' ' + command[1] + ' ' + (command[2] ?? 0) + '\n')
+    else {
+      const line = vstMidiCommand(command)
+      if (line) running.stdin.write(line)
     }
   })
   app.on('before-quit',close)

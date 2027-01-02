@@ -1,7 +1,7 @@
 import { selectTracks } from '../../store/selectTracks'
 import { subscribeChannelMeter } from '../Mixer/mixerSelectors'
 import { useMemo, useState, useRef, useEffect } from 'react'
-import { ChevronRight, Eye, Volume2, VolumeX, ChevronDown, AudioLines, ListTree, SlidersVertical, GripVertical, Piano } from 'lucide-react'
+import { ChevronRight, Eye, Volume2, VolumeX, ChevronDown, AudioLines, ListTree, SlidersVertical, GripVertical } from 'lucide-react'
 import { useStore } from '../../store'
 import { trackColorAsDrawn } from '../../utils/handColors'
 import { t, tName } from '../../utils/i18n'
@@ -22,9 +22,6 @@ const GROUP_ORDER = [
   'synth_lead', 'synth_pad', 'synth_fx', 'ethnic',
   'percussive', 'sfx', 'drums',
 ]
-
-// Groups that show on keyboard by default
-const KEYBOARD_GROUPS = new Set(['piano', 'chromatic', 'organ'])
 
 // ── EyeClosed — custom icon replacing lucide EyeOff ──────────────────────────
 function EyeClosed({ size = 24, strokeWidth = 2 }: { size?: number; strokeWidth?: number }) {
@@ -59,7 +56,7 @@ export function useSongEditor() {
     const { confirmPendingImportBeforeEdit } = await import('../../utils/foreignFormatImport')
     if (!(await confirmPendingImportBeforeEdit())) return
     const state = useStore.getState()
-    if (!state.midi || (kind === 'notes' && !state.noteEditorEnabled)) return
+    if (!state.midi) return
     beforeOpen?.()
     if (kind === 'playback') {
       state.setMidiEditorOpen(true)
@@ -104,7 +101,6 @@ export default function TrackPanel() {
   const updateTrack = useStore((s) => s.updateTrack)
   const muteGroup = useStore((s) => s.muteGroup)
   const setTrackMuteFilter = useStore((s) => s.setTrackMuteFilter)
-  const autoMuteNonKeyboard = useStore((s) => s.autoMuteNonKeyboard)
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
   // ── Drag-to-reorder — session-only display order, never written to the file.
   // Piano/keys always stays pinned first (see `grouped` below) — group drag is
@@ -123,7 +119,6 @@ export default function TrackPanel() {
     tracks.forEach((t) => updateTrack(t.index, { visible: target }))
   }
   const midiEditorOpen          = useStore((s) => s.midiEditorOpen)
-  const noteEditorEnabled       = useStore((s) => s.noteEditorEnabled)
   const noteEditorActive        = useStore((s) => s.noteEditorActive)
   const setNoteEditorActive     = useStore((s) => s.setNoteEditorActive)
   const noteEditorSoloTrackIndex = useStore((s) => s.noteEditorSoloTrackIndex)
@@ -222,7 +217,7 @@ export default function TrackPanel() {
 
   return (
     <div
-      data-tour="tracks-panel"
+      data-ui="tracks-panel"
       style={{
         width: 260,
         background: 'var(--bg-modal)',
@@ -265,7 +260,6 @@ export default function TrackPanel() {
               wrapperStyle={{ marginTop: 8 }}
             >
             <button
-              data-tour="tool-playback-editor"
               onClick={midi && !midiEditorOpen ? handleOpenEditor : undefined}
               style={{
                 background: 'none', border: 'none',
@@ -281,14 +275,13 @@ export default function TrackPanel() {
               <PencilSparklesIcon size={16} />
             </button>
             </Tooltip>
-            {noteEditorEnabled && midi && (
+            {midi && (
               <Tooltip
                 title={noteEditorActive ? t`Exit note edit mode` : t`MIDI note editor`}
                 description={noteEditorActive ? t`Returns to normal playback view.` : t`Add, delete and move individual notes directly on the piano roll. Assign notes to Left/Right hand.`}
                 wrapperStyle={{ marginTop: 8 }}
               >
               <button
-                data-tour="tool-note-editor"
               onClick={handleToggleNoteEditor}
                 style={{
                   background: 'none', border: 'none', cursor: 'pointer',
@@ -309,7 +302,6 @@ export default function TrackPanel() {
             <Tooltip title={t`Console Mixer`} description={t`Adjust volume, pan, chorus, and reverb 
 for every track and apply compression.`} wrapperStyle={{ marginTop: 8 }}>
             <button
-              data-tour="tool-mixer"
               onClick={() => useStore.getState().setMixerOpen(true)}
               style={{
                 background: 'none', border: 'none', cursor: 'pointer',
@@ -363,7 +355,6 @@ on the Piano Roll again`}
                 </button>
                 </Tooltip>
                 {/* ── Mute-filter quick toggle — visible only when Selective Tracks Playback is on in Settings ── */}
-                {autoMuteNonKeyboard && (
                   <Tooltip
                     title={isCurrentlyFiltered ? t`Focus on the keys` : t`Playing all tracks`}
                     description={isCurrentlyFiltered ? t`Hearing keys, bass & drums, seeing only the keys.\nClick to bring back all tracks as they were.` : t`Click to hear only keys, bass & drums\nand see only the keys — good for practising`}
@@ -393,7 +384,6 @@ on the Piano Roll again`}
                     {isCurrentlyFiltered ? t`Focus ON` : t`Focus OFF`}
                   </button>
                   </Tooltip>
-                )}
               </>
             )}
           </div>

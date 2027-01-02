@@ -11,7 +11,6 @@ import LoopRegionStrip from '../LoopRegionStrip'
 import Tooltip from '../Tooltip'
 import { ContextMenu, ContextMenuItem, ContextMenuDivider, useMenuDismiss } from '../ContextMenu'
 import { t } from '../../utils/i18n'
-import { SaveBadge } from './SaveBadge'
 
 // NOTE: no more `C` shorthand object — every color below is a literal
 // `var(--token-name)` string written directly at its point of use, so the
@@ -60,7 +59,7 @@ function PlaybackScrubber({ handleScrubContextMenu }: { handleScrubContextMenu: 
     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }} onContextMenu={handleScrubContextMenu}>
       <span style={{ position: 'relative', display: 'inline-block', minWidth: 34, flexShrink: 0 }}>
         <span aria-hidden style={{ visibility: 'hidden', fontFamily: 'var(--font-mono)', fontSize: 10 }}>
-          {formatTime(currentTime)}
+          {showPreciseScrubTime ? formatTimeMs(currentTime) : formatTime(currentTime)}
         </span>
         <span style={{
           position: 'absolute', right: 0, top: '50%', transform: 'translateY(-50%)',
@@ -89,7 +88,6 @@ export function PlaybackTimeline() {
   const duration = midi?.duration ?? 0
   const loopStart = useStore(s => s.loopStart)
   const loopEnd = useStore(s => s.loopEnd)
-  const loopRegionEnabled = useStore(s => s.loopRegionEnabled)
   const barStarts = useStore(s => s.barStarts)
   const chordSequence = useStore(s => s.chordSequence)
   const [scrubMenu, setScrubMenu] = useState<{ x: number; y: number } | null>(null)
@@ -102,15 +100,7 @@ export function PlaybackTimeline() {
   return <>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 5, width: 'min(calc(100% - 56px), 400px)', position: 'relative' }}>
           <PlaybackScrubber handleScrubContextMenu={handleScrubContextMenu} />
-          {/* Loop Region Strip — visible only when enabled in Settings */}
-          {loopRegionEnabled && <LoopRegionStrip />}
-          {/* SAVE — unsaved changes to the song, right of the song's length.
-              With the loop strip on, it sits there after the bar-range icon. */}
-          {!loopRegionEnabled && (
-            <div style={{ position: 'absolute', left: 'calc(100% + 8px)', top: 0, height: 24, display: 'flex', alignItems: 'center' }}>
-              <SaveBadge />
-            </div>
-          )}
+          <LoopRegionStrip />
         </div>
       {scrubMenu && (
         <ScrubDebugMenu
@@ -217,7 +207,7 @@ export function ToolbarMetronome({ unavailable }: { unavailable?: string }) {
     <>
       <Tooltip title={on ? t`Metronome on` : t`Metronome off`} description={unavailable
         ?? t`Click to toggle metronome ON/OFF. Right-click for volume and count-in.`} placement="bottom" disabled={!!menu}>
-        <button type="button" className="toolbar-icon-action app-no-drag" data-tour="metronome"
+        <button type="button" className="toolbar-icon-action app-no-drag"
           aria-label={t`Metronome`} aria-pressed={!!on} aria-disabled={!!unavailable}
           onClick={() => { if (!unavailable) useStore.getState().setMetronomeEnabled(!enabled) }}
           onContextMenu={e => {
@@ -571,7 +561,7 @@ export function LoopButton({ hintBelow = false }: { hintBelow?: boolean }) {
           change moves its center point). Absolute positioning removes
           it from flow entirely — buttons never move regardless of
           whether the label is showing. ── */}
-      <div data-tour="loop" style={{ position: 'relative', display: 'flex' }}>
+      <div data-ui="loop" style={{ position: 'relative', display: 'flex' }}>
         <Tooltip title={loopTooltipTitle} description={loopTooltipDesc} placement="bottom">
           <IconAction label={t`Loop`} aria-label={loopTooltipTitle}
             aria-pressed={loopRegionActive} disabled={!midi} onClick={toggleLoop}>

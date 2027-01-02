@@ -4,7 +4,6 @@ import type { GateReason } from '../../practice/practiceMode'
 export function reasonText(reason: GateReason | 'no-queue', n?: number): string {
   switch (reason) {
     case 'no-queue': return t`Add songs to your practice queue (right-click a song › Add to practice queue), or open a song that's ready to practise.`
-    case 'off': return t`Turn on Practice mode in Settings › Practice.`
     case 'no-song': return t`Open a song to practise.`
     case 'editing': return t`Close the Note Editor first.`
     case 'no-piano': return t`This song has no piano part yet. The Lesson arranger can arrange it for piano (Playback Editor › Lesson arranger).`

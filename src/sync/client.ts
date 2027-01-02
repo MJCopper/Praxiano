@@ -336,7 +336,8 @@ export async function synchronize(options: Options, h: Hooks, preview = false, s
     for (let i = 0; i < check.length; i += 100) {
       const hashes = check.slice(i, i + 100)
       const { missing } = await api('blobs/missing', { hashes })
-      for (const digest of hashes) if (!missing.includes(digest)) available.add(digest)
+      const absent = new Set<string>(missing)
+      for (const digest of hashes) if (!absent.has(digest)) available.add(digest)
     }
   }
   const binChanges: {trash: LocalSong[]; restore: LocalSong[]} = {trash:[],restore:[]}

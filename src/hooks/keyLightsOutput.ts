@@ -5,7 +5,7 @@
 // driven its own way (Settings › MIDI Keyboard › Key lights, utils/keyLights.ts);
 // only the changes are sent. In practice mode the notes you play next take the
 // song's place (practice/practiceLights.ts), through the same path.
-import { useStore } from '../store'
+import { playbackKeys } from '../store/playbackKeys'
 import { useMidiSettings } from '../store/midiSettings'
 import {
   defaultSetup, noteLightMessages, parseRgb, partyKeysAllOff, partyKeysColours, partyKeysEnter, partyKeysExit,
@@ -16,7 +16,7 @@ import { HAND_LH_CSS } from '../utils/handColors'
 import { noteLightSent } from '../utils/keyLightEcho'
 import { outputFor, deviceOf, isSimDevice } from './useMidiInput'
 
-const HARDWARE_COLOR = 'var(--text-amber)'  // the player's own keys (useMidiInput)
+const DARK = new Map<number, Rgb>()
 const FALLBACK: Rgb = [232, 163, 61]         // amber, when a colour can't be read
 
 export function lightSetupFor(key: string): KeyLightSetup {
@@ -68,13 +68,8 @@ function songLit(): LightSource {
   if (_test) return { colours: _test }
   const src = _source?.()
   if (src) return src
-  const { activeKeys, activeKeyColors } = useStore.getState()
-  const out = new Map<number, string>()
-  for (const n of activeKeys) {
-    const c = activeKeyColors.get(n)
-    if (c && c !== HARDWARE_COLOR) out.set(n, c)
-  }
-  return { colours: out }
+  // Live input has its own store. Playback colours contain scheduled notes only.
+  return { colours: playbackKeys.getState().activeKeyColors }
 }
 
 // ── Per keyboard: what it's showing, and how ────────────────────────────────
@@ -91,7 +86,7 @@ function send(key: string, port: MIDIOutput, bytes: number[]) {
 // Everything dark on one keyboard, and PartyKeys gets its own lights back
 function darken(key: string, l: Lit) {
   if (l.setup.mode === 'notes') {
-    const msgs = noteLightMessages(l.notes.keys(), [], l.setup.channel)
+    const msgs = noteLightMessages(l.notes, DARK, l.setup.channel)
     for (const m of msgs) send(key, l.port, m)
   } else if (l.setup.mode === 'partykeys' && l.entered) {
     send(key, l.port, partyKeysAllOff())
@@ -99,9 +94,9 @@ function darken(key: string, l: Lit) {
   } else if (l.setup.mode === 'fingers') {
     for (const m of fingerLightMessages(l.hands, new Map(), l.fingers)) send(key, l.port, m)
   } else if (l.setup.mode === 'onesmart') {
-    for (const m of oneSmartMessages(l.notes.keys(), [])) send(key, l.port, m)
+    for (const m of oneSmartMessages(l.notes, DARK)) send(key, l.port, m)
   } else if (l.setup.mode === 'vangoa') {
-    for (const m of vangoaMessages(l.notes.keys(), [])) send(key, l.port, m)
+    for (const m of vangoaMessages(l.notes, DARK)) send(key, l.port, m)
   }
   l.notes.clear()
   l.hands.clear()
@@ -113,6 +108,7 @@ function flush() {
   _scheduled = false
   const { devices, keyLightsEnabled, keyLights, simKeyLights, keyRanges, simRanges } = useMidiSettings.getState()
   if (!keyLightsEnabled) {
+    stopPreview()
     for (const [key, lit] of _lit) darken(key, lit)
     _lit.clear()
     return
@@ -137,15 +133,18 @@ function flush() {
     const { colours: want, fingers: wantFingers = NO_FINGERS, hands: wantHands } = (desired ??= songLit())
     const r = (sim ? simRanges : keyRanges)[d.key]
     const next = new Map<number, Rgb>()
-    const hands = new Map<number, LightHand>()  // left only when the key shows the left-hand colour
-    const fingers = new Map<number, number>()   // the finger, when your fingering gives it (practice mode)
+    const byFinger = setup.mode === 'fingers'
+    const hands = byFinger ? new Map<number, LightHand>() : l.hands
+    const fingers = byFinger ? new Map<number, number>() : l.fingers
     for (const [n, c] of want) if (!r || (n >= r.low && n <= r.high)) {
-      next.set(n, toRgb(c)); hands.set(n, wantHands?.get(n) ?? (c === HAND_LH_CSS ? 'L' : 'R'))
+      next.set(n, toRgb(c))
+      if (!byFinger) continue
+      hands.set(n, wantHands?.get(n) ?? (c === HAND_LH_CSS ? 'L' : 'R'))
       const f = wantFingers.get(n); if (f) fingers.set(n, f)
     }
 
     if (setup.mode === 'notes') {
-      const msgs = noteLightMessages(l.notes.keys(), next.keys(), setup.channel)
+      const msgs = noteLightMessages(l.notes, next, setup.channel)
       if (msgs.length) { noteLightSent(d.key, msgs); for (const m of msgs) send(d.key, port, m) }
     } else if (setup.mode === 'partykeys') {
       if (!l.entered) { send(d.key, port, partyKeysEnter()); send(d.key, port, partyKeysAllOff()); l.entered = true }
@@ -157,9 +156,9 @@ function flush() {
       if (msgs.length) { noteLightSent(d.key, msgs); for (const m of msgs) send(d.key, port, m) }
     } else if (setup.mode === 'onesmart') {
       if (!l.entered) { for (const m of oneSmartEnter()) send(d.key, port, m); l.entered = true }
-      for (const m of oneSmartMessages(l.notes.keys(), next.keys())) send(d.key, port, m)
+      for (const m of oneSmartMessages(l.notes, next)) send(d.key, port, m)
     } else if (setup.mode === 'vangoa') {
-      for (const m of vangoaMessages(l.notes.keys(), next.keys())) send(d.key, port, m)
+      for (const m of vangoaMessages(l.notes, next)) send(d.key, port, m)
     }
     l.notes = next
     l.hands = hands
@@ -178,27 +177,49 @@ function schedule() {
   queueMicrotask(flush)
 }
 
-// ── Try it: a C major scale up the keyboard's middle, then dark ─────────────
-export function tryKeyLights(): void {
-  const notes = [60, 62, 64, 65, 67, 69, 71, 72]
-  notes.forEach((n, i) => setTimeout(() => { _test = new Map([[n, '#e8a33d']]); schedule() }, i * 220))
-  setTimeout(() => { _test = new Map(notes.map(n => [n, '#e8a33d'])); schedule() }, notes.length * 220)
-  setTimeout(() => { _test = null; schedule() }, notes.length * 220 + 900)
+// Only one preview owns the lights. Restore the latest practice or song
+// state on completion, even if the player changed songs during the test.
+let previewTimer: ReturnType<typeof setTimeout> | undefined
+function stopPreview() {
+  clearTimeout(previewTimer)
+  previewTimer = undefined
+  _test = null
 }
-// Dev Tools: a chord held for a moment
-export function lightChordForTest(notes: number[], ms = 1500): void {
-  _test = new Map(notes.map(n => [n, '#5b9bd5']))
+function finishPreview() {
+  stopPreview()
   schedule()
-  setTimeout(() => { _test = null; schedule() }, ms)
+}
+export function tryKeyLights(): void {
+  stopPreview()
+  const notes = [60, 62, 64, 65, 67, 69, 71, 72]
+  let index = 0
+  function step() {
+    if (index < notes.length) {
+      _test = new Map([[notes[index++], '#e8a33d']])
+      previewTimer = setTimeout(step, 220)
+    } else {
+      _test = new Map(notes.map(n => [n, '#e8a33d']))
+      previewTimer = setTimeout(finishPreview, 900)
+    }
+    schedule()
+  }
+  step()
+}
+
+export function lightChordForTest(notes: number[], ms = 1500): void {
+  stopPreview()
+  _test = new Map(notes.map(n => [n, '#5b9bd5']))
+  previewTimer = setTimeout(finishPreview, ms)
+  schedule()
 }
 
 // ── Wiring ───────────────────────────────────────────────────────────────────
-const _unsubSong = useStore.subscribe((s, p) => { if ((s.activeKeys !== p.activeKeys || s.activeKeyColors !== p.activeKeyColors) && useMidiSettings.getState().keyLightsEnabled) schedule() })
+const _unsubSong = playbackKeys.subscribe(() => { if (!_test && !_source && useMidiSettings.getState().keyLightsEnabled) schedule() })
 const _unsubMidi = useMidiSettings.subscribe((s, p) => {
   if (s.devices !== p.devices || s.keyLights !== p.keyLights || s.keyLightsEnabled !== p.keyLightsEnabled || s.simKeyLights !== p.simKeyLights || s.keyRanges !== p.keyRanges || s.simRanges !== p.simRanges) schedule()
 })
 // Closing Praxiano leaves every keyboard dark
-const onUnload = () => { for (const [k, l] of _lit) darken(k, l); _lit.clear() }
+const onUnload = () => { stopPreview(); for (const [k, l] of _lit) darken(k, l); _lit.clear() }
 if (typeof window !== 'undefined') window.addEventListener('beforeunload', onUnload)
 
 if (import.meta.hot) import.meta.hot.dispose(() => {

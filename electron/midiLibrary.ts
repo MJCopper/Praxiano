@@ -6,7 +6,7 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { scanMidiFolder } from './libraryScan'
 import { songKey } from '../src/utils/songIdentity'
 import { insertIndexedSong, moveIndexedSong, songPathKey, statement, type SqlStatement, type SqlRow } from '../src/practice/historySql'
-import { addFolder, fileInfo, insertBlob, listMidi, midiStats, midiLibrarySchema, moveFile, pruneBlob, putFile, supportedSong } from '../src/practice/midiLibrarySql'
+import { addFolder, fileInfo, insertBlob, lyricsMetadata, libraryEntry, listMidi, midiStats, midiLibrarySchema, moveFile, pruneBlob, putFile, supportedSong } from '../src/practice/midiLibrarySql'
 
 export function midiLibrary(db: DatabaseSync) {
   const cache = new Map<string, ReturnType<DatabaseSync['prepare']>>()
@@ -47,8 +47,21 @@ export function midiLibrary(db: DatabaseSync) {
     return !isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep)
   }
   function files(parent = root()) {
-    return sql(listMidi().sql).all().map(row => String(row.path)).filter(p => inside(p, parent))
-      .map(path => ({ path, name: basename(path) })).sort((a,b) => a.name.localeCompare(b.name))
+    const songs = []
+    for (const row of sql(listMidi().sql).all()) {
+      if (inside(String(row.path), parent)) songs.push(libraryEntry(row, basename))
+    }
+    return songs.sort((a,b) => a.name.localeCompare(b.name))
+  }
+  // Folder operations need paths only. In binary SQLite order the character
+  // after '/' is '0', so these bounds include descendants but not siblings.
+  function* descendantPaths(parent: string) {
+    const prefix = key(parent).replace(/\/$/, '') + '/'
+    const rows = sql('SELECT path FROM midi_files WHERE path_key>=? AND path_key<? AND path_key NOT IN (SELECT path_key FROM midi_bin)')
+    for (const row of rows.iterate(prefix, prefix.slice(0, -1) + '0')) {
+      const path = String(row.path)
+      if (inside(path, parent)) yield path
+    }
   }
   function directories() {
     return sql('SELECT path FROM midi_folders').all().map(row => String(row.path))
@@ -80,6 +93,7 @@ export function midiLibrary(db: DatabaseSync) {
     if (folderExists(path)) throw Error('Folder already exists')
     folder(dirname(path))
     sql(insertBlob).run(digest, bytes)
+    if (/\.(mid|midi|kar)$/i.test(path)) run(lyricsMetadata(digest, bytes).command)
     const fingerprint = songKey(Uint8Array.from(bytes).buffer)
     if (prev && prev.digest !== digest) retireRevision(key(path), prev.digest, fingerprint).forEach(run)
     run(putFile(key(path), path, digest, bytes.length, Math.max(Math.round(modified), (prev?.mtime ?? 0) + 1), fingerprint))
@@ -197,20 +211,28 @@ export function midiLibrary(db: DatabaseSync) {
     if (!inside(parent)) throw Error('Invalid folder')
     // Always create a fresh directory. Never follow an existing destination tree.
     await mkdir(dest)
-    for (const {path} of files(parent)) {
+    for (const path of Array.from(descendantPaths(parent))) {
       const target = join(dest, relative(parent, path))
       await mkdir(dirname(target), { recursive: true })
       await writeFile(target, read(path), { flag: 'wx' })
     }
   }
   return {
+    checkLyrics(path: string) {
+      const row = info(path)
+      if (!row) return
+      const { command, lyrics } = lyricsMetadata(row.digest, read(path))
+      run(command)
+      return { path, size: row.size, mtime: row.mtime, lyrics }
+    },
     stats: (paths: string[]) => midiStats(paths, key, q => sql(q.sql).all(...q.args) as SqlRow[]),
     initialize, root, inside, info, read, files, folder, folderExists, directories, move, exportFolder, importFolder,
+    paths: (dir: string) => Array.from(descendantPaths(dir)),
     names(dir: string) {
-      const prefix = key(dir).replace(/\/$/, '') + '/'
-      return sql('SELECT path FROM midi_files WHERE path_key NOT IN (SELECT path_key FROM midi_bin) AND path_key>=? AND path_key<?')
-        .all(prefix, prefix.slice(0, -1) + '0').map(row => String(row.path))
-        .filter(path => key(dirname(path)) === key(dir)).map(path => basename(path))
+      const parent = key(dir)
+      const names = []
+      for (const path of descendantPaths(dir)) if (key(dirname(path)) === parent) names.push(basename(path))
+      return names
     },
     needsImport: () => state()?.imported === 0,
     write: (path: string, bytes: Uint8Array, replace = false) => atomic(() => store(path, bytes, replace)),
@@ -233,7 +255,9 @@ export function midiLibrary(db: DatabaseSync) {
       return atomic(() => store(path, bytes))
     },
     removeFolder(path: string) {
-      if (!folderExists(path) || directories().some(p => key(p) !== key(path) && inside(p,path)) || files(path).length) return false
+      if (!folderExists(path) || directories().some(p => key(p) !== key(path) && inside(p, path))) return false
+      const [firstSong] = descendantPaths(path)
+      if (firstSong !== undefined) return false
       return !!sql('DELETE FROM midi_folders WHERE path_key=?').run(key(path)).changes
     },
     remove(path: string) {

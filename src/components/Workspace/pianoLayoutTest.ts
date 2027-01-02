@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { changeLayout, currentLayout, usePianoLayout } from './pianoLayout'
-import { DEFAULT_HAND_LH, DEFAULT_HAND_RH, handColorWarnings } from '../../utils/handPalette'
+import { DEFAULT_HAND_LH, DEFAULT_HAND_RH, colorDistance } from '../../utils/handPalette'
 
 export function runPianoLayoutTest() {
   const before = usePianoLayout.getState()
   try {
     assert.equal(DEFAULT_HAND_LH, '#F17A35')
     assert.equal(DEFAULT_HAND_RH, '#579FE4')
-    assert.deepEqual(handColorWarnings(DEFAULT_HAND_LH, DEFAULT_HAND_RH), [])
+    assert.ok(colorDistance(DEFAULT_HAND_LH, DEFAULT_HAND_RH) > 0.1)
     usePianoLayout.setState({ size: 'desktop' })
     changeLayout({ staff: true, labels: 'notes' })
     usePianoLayout.setState({ size: 'short' })

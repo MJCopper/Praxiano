@@ -1,62 +1,40 @@
-import { runLyricsScan, needsLyricsCheck, LYRICS_BATCH, type LyricsEntry } from './lyricsScan'
-import { LYRICS_VERSION } from './lyricsCheck'
+import { runLyricsScan, LYRICS_BATCH } from './lyricsScan'
 
 export async function runLyricsScanTest(): Promise<number> {
-  console.group('[lyricsScan] self-check')
-  let pass = 0, fail = 0
-  const check = (c: boolean, m: string) => { c ? pass++ : (fail++, console.error('FAIL:', m)) }
-
-  const st = { size: 100, mtime: 5 }
-  check(needsLyricsCheck(undefined, st), 'a song never checked needs a check')
-  check(!needsLyricsCheck({ ...st, lyrics: true, v: LYRICS_VERSION }, st), 'a checked, unchanged song is skipped')
-  check(needsLyricsCheck({ ...st, lyrics: true, v: LYRICS_VERSION }, { size: 100, mtime: 6 }), 'a changed song is checked again')
-  check(needsLyricsCheck({ ...st, lyrics: true, v: LYRICS_VERSION - 1 }, st), 'a result from an older rule is checked again')
-
-  // A fake Library: 45 MIDI songs, a Guitar Pro file, one song already checked
-  const paths = [...Array.from({ length: 45 }, (_, i) => `/lib/song${i}.mid`), '/lib/tab.gp5']
-  const index: Record<string, LyricsEntry> = { '/lib/song0.mid': { ...st, lyrics: false, v: LYRICS_VERSION } }
-  const checkedCalls: string[][] = []
-  const statCalls: string[][] = []
-  let statWhileBusy = false
-  let busyFor = 2
-  await runLyricsScan(paths, {
-    stat: async ps => {
-      statCalls.push(ps)
-      if (busyFor > 0) statWhileBusy = true
-      return ps.map(path => ({ path, ...st }))
+  let fail = 0
+  function check(ok: boolean, message: string) {
+    if (!ok) { fail++; console.error(message) }
+  }
+  const paths = [...Array.from({ length: 45 }, (_, i) => i + '.mid'), 'tab.gp5', 'song.KAR']
+  const files = paths.map(path => ({
+    path, lyrics: path === 'song.KAR' ? true : path === '0.mid' ? false : undefined,
+  }))
+  const batches: string[][] = []
+  const saved: ReadonlySet<string>[] = []
+  let busy = true
+  const deps = {
+    check: async (ps: string[]) => {
+      check(!busy, 'parsing waits for playback')
+      batches.push(ps)
+      return ps.map(path => ({ path, lyrics: path === '7.mid' }))
     },
-    check: async (ps) => { checkedCalls.push(ps); return ps.map(path => ({ path, ...st, lyrics: path.endsWith('7.mid') })) },
-    getIndex: () => index,
-    save: (entries) => { for (const { path, ...e } of entries) index[path] = e },
+    save: (songs: ReadonlySet<string>) => { saved.push(songs) },
     isActive: () => true,
-    isBusy: () => busyFor-- > 0,
-    pause: async () => {},
-  })
-  check(statCalls.length > 1 && statCalls.every(c => c.length <= LYRICS_BATCH), `metadata is also checked in batches of at most ${LYRICS_BATCH}`)
-  check(!statWhileBusy, 'the metadata scan waits for playback to stop')
-  const all = checkedCalls.flat()
-  check(!all.includes('/lib/tab.gp5'), 'only MIDI-family files are checked')
-  check(!all.includes('/lib/song0.mid'), 'the already-checked song is skipped')
-  check(all.length === 44, '44 songs checked')
-  check(checkedCalls.every(c => c.length <= LYRICS_BATCH), `a few at a time (at most ${LYRICS_BATCH})`)
-  check(index['/lib/song7.mid']?.lyrics === true && index['/lib/song8.mid']?.lyrics === false, 'results are saved per song')
-  check(index['/lib/song7.mid']?.v === LYRICS_VERSION, 'results carry the rule version')
-
-  // Switched off part-way: stops without saving more
-  let calls = 0
-  const stopIndex: Record<string, LyricsEntry> = {}
-  await runLyricsScan(paths, {
-    stat: async (ps) => ps.map(path => ({ path, ...st })),
-    check: async (ps) => { calls++; return ps.map(path => ({ path, ...st, lyrics: false })) },
-    getIndex: () => stopIndex,
-    save: (entries) => { for (const { path, ...e } of entries) stopIndex[path] = e },
-    isActive: () => calls < 1,
-    isBusy: () => false,
-    pause: async () => {},
-  })
-  check(calls === 1 && Object.keys(stopIndex).length === 0, 'switching off mid-way stops and saves nothing more')
-
-  console.log(`lyricsScan: ${pass} passed, ${fail} failed`)
-  console.groupEnd()
+    isBusy: () => busy,
+    pause: async () => { busy = false },
+  }
+  await runLyricsScan(files, deps)
+  check(saved[0].has('song.KAR') && saved[0].size === 1, 'cached results available before backfill')
+  check(batches.every(b => b.length <= LYRICS_BATCH), 'small backfill batches')
+  check(batches.flat().length === 44 && !batches.flat().includes('0.mid'), 'skip cached and non-MIDI songs')
+  check(saved.at(-1)?.has('7.mid') === true && saved.at(-1)?.size === 2, 'backfill preserves cached songs')
+  saved.length = batches.length = 0
+  await runLyricsScan(files, { ...deps, isActive: () => !batches.length })
+  check(saved.length === 1 && batches.length === 1, 'cancelled scan cannot publish stale results')
+  batches.length = 0
+  await runLyricsScan([{ path: 'vocal.mid', lyrics: true }, { path: 'silent.mid', lyrics: false }], deps)
+  check(!batches.length && saved.at(-1)?.size === 1, 'cached lyrics need no backfill')
+  await runLyricsScan([], deps)
+  check(saved.at(-1)?.size === 0, 'empty library clears marks')
   return fail
 }

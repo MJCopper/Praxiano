@@ -48,7 +48,6 @@ export type Rules = {
   passes: number
   ability: number
   categories: string[]
-  method: boolean
   auto: boolean
 }
 export const defaults: Rules = {
@@ -57,7 +56,6 @@ export const defaults: Rules = {
   passes: 2,
   ability: 0,
   categories: [],
-  method: false,
   auto: false,
 }
 export function describe(row: Entry): Piece {
@@ -128,72 +126,89 @@ export function qualifies(k: TakeRecord, hands: number, r: Rules) {
     (!k.timing?.n || Math.abs(k.timing.mean) <= 150)
   )
 }
+// Fold takes in chronological order. Annual summaries need only the counters.
+export function addProgressTake(p: Progress, k: TakeRecord, hands: number, r: Rules) {
+  if (!k?.counts || k.trial || k.input || k.unstable) return
+  p.count++
+  p.last = Math.max(p.last, k.at)
+  const pass = qualifies(k, hands, r)
+  if (pass) {
+    p.passes++
+    p.best = Math.max(p.best ?? 0, noteAccuracy(k.counts) ?? 0)
+    if (p.passes >= r.passes && (!p.due || k.at >= p.due)) {
+      const d = new Date(k.at)
+      d.setDate(d.getDate() + [1, 3, 7, 14, 30][Math.min(4, p.review++)])
+      p.due = d.getTime()
+    }
+    p.lastPass = k.at
+  } else if (
+    p.passes >= r.passes &&
+    k.end === 'end' &&
+    !k.wait &&
+    k.way !== 'wait' &&
+    !k.assisted &&
+    k.hand === (hands === 1 ? 'L' : hands === 2 ? 'R' : 'B') &&
+    k.passage?.kind === 'song' &&
+    k.coverage?.complete &&
+    !k.coverage.unreachable &&
+    (noteAccuracy(k.counts) ?? 100) < r.accuracy
+  ) {
+    p.review = 0
+    p.due = Math.min(p.due, k.at + 86400000)
+  }
+}
+
+// Only the last ten eligible takes contribute to the suggested repair bar.
+// Keep this window across SQL pages, even when a song spans many pages.
+export function progressReader(hands: number, rules: Rules) {
+  const p = fresh()
+  const recent: TakeRecord[] = []
+  function add(k: TakeRecord) {
+    if (!k || k.input || k.unstable || k.trial) return
+    addProgressTake(p, k, hands, rules)
+    if (recent.length === 10) recent.shift()
+    recent.push(k)
+  }
+  function finish() {
+    const issues = new Map<string, NonNullable<Progress['weak']>>()
+    for (let i = recent.length - 1; i >= 0; i--) {
+      const k = recent[i]
+      for (const [bar, , m, x, w, sec] of k.bars ?? []) {
+        if (!m && !x && (!w || sec / w < 2)) continue
+        const key = [
+          bar,
+          k.hand,
+          k.wait,
+          k.speed,
+          k.assisted,
+          k.passage?.kind,
+          k.passage?.fromBar,
+          k.passage?.toBar,
+          k.keyboard?.low,
+          k.keyboard?.high,
+        ].join('/')
+        const issue = issues.get(key) ?? {
+          bar,
+          hand: k.hand,
+          wait: k.wait,
+          speed: k.speed,
+          reason: m ? 'miss' : x ? 'extra' : 'delay',
+          count: 0,
+        }
+        issues.set(key, issue)
+        issue.count++
+        if (issue.count >= 2 && issue.count > (p.weak?.count ?? 1)) p.weak = issue
+      }
+    }
+    return p
+  }
+  return { add, finish }
+}
+
 export function progress(takes: TakeRecord[], hands: number, r: Rules) {
-  const p = fresh(),
-    issues = new Map<string, NonNullable<Progress['weak']>>()
-  let recent = 0
-  for (const k of takes) {
-    if (!k?.counts || k.trial || k.input || k.unstable) continue
-    p.count++
-    p.last = Math.max(p.last, k.at)
-    const pass = qualifies(k, hands, r)
-    if (pass) {
-      p.passes++
-      p.best = Math.max(p.best ?? 0, noteAccuracy(k.counts) ?? 0)
-      if (p.passes >= r.passes && (!p.due || k.at >= p.due)) {
-        const d = new Date(k.at)
-        d.setDate(d.getDate() + [1, 3, 7, 14, 30][Math.min(4, p.review++)])
-        p.due = d.getTime()
-      }
-      p.lastPass = k.at
-    } else if (
-      p.passes >= r.passes &&
-      k.end === 'end' &&
-      !k.wait &&
-      k.way !== 'wait' &&
-      !k.assisted &&
-      k.hand === (hands === 1 ? 'L' : hands === 2 ? 'R' : 'B') &&
-      k.passage?.kind === 'song' &&
-      k.coverage?.complete &&
-      !k.coverage.unreachable &&
-      (noteAccuracy(k.counts) ?? 100) < r.accuracy
-    ) {
-      p.review = 0
-      p.due = Math.min(p.due, k.at + 86400000)
-    }
-  }
-  for (let i = takes.length - 1; i >= 0 && recent < 10; i--) {
-    const k = takes[i]
-    if (!k || k.input || k.unstable || k.trial) continue
-    recent++
-    for (const [bar, , m, x, w, sec] of k.bars ?? []) {
-      if (!m && !x && (!w || sec / w < 2)) continue
-      const key = [
-        bar,
-        k.hand,
-        k.wait,
-        k.speed,
-        k.assisted,
-        k.passage?.kind,
-        k.passage?.fromBar,
-        k.passage?.toBar,
-        k.keyboard?.low,
-        k.keyboard?.high,
-      ].join('/')
-      const issue = issues.get(key) ?? {
-        bar,
-        hand: k.hand,
-        wait: k.wait,
-        speed: k.speed,
-        reason: m ? 'miss' : x ? 'extra' : 'delay',
-        count: 0,
-      }
-      issues.set(key, issue)
-      issue.count++
-      if (issue.count >= 2 && issue.count > (p.weak?.count ?? 1)) p.weak = issue
-    }
-  }
-  return p
+  const reader = progressReader(hands, r)
+  for (const take of takes) reader.add(take)
+  return reader.finish()
 }
 export function stateOf(p: Progress, r: Rules, now = Date.now()) {
   return p.passes >= r.passes ? (p.due <= now ? 'review' : 'mastered') : p.count ? 'learning' : 'new'
@@ -204,13 +219,10 @@ export function isFavourite(item: Item, favourites?: ReadonlySet<string>) {
   return !!item.edit?.favorite || !!favourites?.has(item.path)
 }
 
-type Recommendation = { i: Item; score: number; method: boolean; reason: string }
+type Recommendation = { i: Item; score: number; reason: string }
 
 function compareRank(a: Recommendation, b: Recommendation) {
-  return Number(b.method) - Number(a.method) ||
-    (a.method ? a.i.order - b.i.order : 0) ||
-    b.score - a.score ||
-    a.i.path.localeCompare(b.i.path)
+  return b.score - a.score || a.i.path.localeCompare(b.i.path)
 }
 
 function* candidates(
@@ -233,7 +245,7 @@ function* candidates(
   const next = new Map<string, Item>()
   for (const i of items) {
     if (i.edit?.exclude || i.error || !i.analysis || !fits(i.analysis, range) ||
-        /^finger exercises$/i.test(i.category) || (i.edit?.later ?? 0) > now ||
+        (i.edit?.later ?? 0) > now ||
         i.level <= (done.get(i.group) ?? -1)) continue
     const old = next.get(i.group)
     const target = done.has(i.group) ? 0 : ability
@@ -246,7 +258,6 @@ function* candidates(
     const preferred = r.categories.includes(i.category),
       continued = i.progress.count > 0,
       step = done.has(i.group)
-    const method = r.method && /clementi/i.test(i.category)
     const matches = itemsWithTrouble.has(skill(i))
     const score =
       (matches ? 7 : 0) +
@@ -260,20 +271,17 @@ function* candidates(
     yield {
       i,
       score,
-      method,
-      reason: method
-        ? 'method'
-        : continued
-          ? 'continue'
-          : step
-            ? 'next'
-            : favourite
-              ? 'favorite'
-              : preferred
-                ? 'category'
-                : matches
-                  ? 'skill'
-                  : 'level',
+      reason: continued
+        ? 'continue'
+        : step
+          ? 'next'
+          : favourite
+            ? 'favorite'
+            : preferred
+              ? 'category'
+              : matches
+                ? 'skill'
+                : 'level',
     }
   }
 }
@@ -334,20 +342,17 @@ export function daily(
       choice = candidate
   }
   const learn = choice?.i
-  let exercise: Item | undefined, repair: Item | undefined, review: Item | undefined
-  for (const i of eligible)
-    if (/^finger exercises$/i.test(i.category) && (!exercise || i.progress.last < exercise.progress.last))
-      exercise = i
+  let repair: Item | undefined, review: Item | undefined
   for (const i of eligible) {
     const issue = i.progress.weak
-    if (!issue || i.group === exercise?.group) continue
+    if (!issue) continue
     const best = repair?.progress.weak
     if (!best || issue.count > best.count || (issue.count === best.count && i.progress.last > repair!.progress.last))
       repair = i
   }
   for (const i of eligible)
     if (i.progress.passes >= rules.passes && i.progress.due <= now &&
-        i.group !== learn?.group && i.group !== exercise?.group && i.group !== repair?.group &&
+        i.group !== learn?.group && i.group !== repair?.group &&
         (!review || i.progress.due < review.progress.due))
       review = i
   const technique = skill(learn)
@@ -359,9 +364,9 @@ export function daily(
     minutes: mins[n],
   })
   return [
-    exercise ? song(exercise, 0) : { exercise: 'major' as const, minutes: mins[0] },
+    { exercise: 'major' as const, minutes: mins[0] },
     {
-      exercise: technique === 'major' && !exercise ? ('independence' as const) : technique,
+      exercise: technique === 'major' ? ('independence' as const) : technique,
       minutes: mins[1],
     },
     repair

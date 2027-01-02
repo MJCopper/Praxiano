@@ -1,3 +1,4 @@
+import { MobileSetting } from '../MobileSettings'
 import { ComputerLayout } from '../ComputerLayout'
 import { shiftMidiRange } from '../../../store/midiSettings'
 import { useComputerPiano } from '../../../store/computerPiano'
@@ -17,7 +18,7 @@ import { choiceOf, setupForChoice, type KeyLightChoice } from '../../../utils/ke
 import { reopenGmOutput } from '../../../hooks/useAudioEngine'
 import { getStartedStable } from '../../../hooks/useSamplesEngine'
 import { observeDiagnostics, getDelayBreakdown, getStats, counters, exportPerformanceLog, clearDiagnostics } from '../../../utils/midiDiagnostics'
-import { sim, simAvailable, autoPlugModel, setAutoPlugModel } from '../../../utils/midiSimulator'
+import { sim, autoPlugModel, setAutoPlugModel } from '../../../utils/midiSimulator'
 import { confirmDialog } from '../../../utils/confirmController'
 import { useNativeAudio } from '../../../audio/nativeClient'
 import { NATIVE_AVAILABLE } from './audio'
@@ -96,8 +97,6 @@ function useDiag() {
 // ── Keyboards ────────────────────────────────────────────────────────────────
 function KeyboardsControl() {
   useEffect(observeMidiActivity, [])
-  const enabled = useComputerPiano(s => s.enabled)
-  const octave = useComputerPiano(s => s.octave)
   const devices = useMidiSettings(s => s.devices)
   const listenMode = useMidiSettings(s => s.listenMode)
   const selected = useMidiSettings(s => s.selectedDevices)
@@ -107,6 +106,7 @@ function KeyboardsControl() {
   const picking = listenMode === 'selected'
   return (
     <div className="settings-inputs">
+      <MobileSetting name="BluetoothMidi" />
       <ButtonRow>
         <OptionBtn active={!picking} onClick={() => set({ listenMode: 'all' })}>{t`Listen to all`}</OptionBtn>
         <OptionBtn active={picking} onClick={() => set({ listenMode: 'selected' })}>{t`Select keyboards`}</OptionBtn>
@@ -135,18 +135,27 @@ function KeyboardsControl() {
           </div>
         )
       })}
-      <label className="settings-computer-input">
-        {t`Computer keyboard`}
-        <Switch value={enabled} label={t`Computer keyboard`} onChange={enabled => useComputerPiano.setState({ enabled })} />
-      </label>
-      {enabled && <>
-        <div className="settings-octaves">
-          <button disabled={octave <= 0} onClick={() => useComputerPiano.setState({ octave: octave - 1 })}>{t`Lower octave`}</button>
-          <output>C{octave}</output>
-          <button disabled={octave >= 7} onClick={() => useComputerPiano.setState({ octave: octave + 1 })}>{t`Raise octave`}</button>
-        </div>
-        <ComputerLayout />
-      </>}
+    </div>
+  )
+}
+
+function ComputerInput() {
+  const enabled = useComputerPiano(s => s.enabled)
+  return <Switch value={enabled} label={t`Computer keyboard`} onChange={enabled => useComputerPiano.setState({ enabled })} />
+}
+
+function ComputerInputOptions() {
+  const enabled = useComputerPiano(s => s.enabled)
+  const octave = useComputerPiano(s => s.octave)
+  if (!enabled) return null
+  return (
+    <div className="settings-inputs">
+      <div className="settings-octaves">
+        <button disabled={octave <= 0} onClick={() => useComputerPiano.setState({ octave: octave - 1 })}>{t`Lower octave`}</button>
+        <output>C{octave}</output>
+        <button disabled={octave >= 7} onClick={() => useComputerPiano.setState({ octave: octave + 1 })}>{t`Raise octave`}</button>
+      </div>
+      <ComputerLayout />
     </div>
   )
 }
@@ -399,6 +408,7 @@ function LiveResponseControl() {
   const started = getStartedStable()  // null until the Studio engine has started
   const nativeExclusive = useMidiSettings(s => s.nativeExclusive)
   const autoLow = useMidiSettings(s => s.autoLowLatency)
+  const manualDriver = useMidiSettings(s => s.windowsDriver !== 'standard')
   const heading = (s: string) => <div style={{ fontSize: 9, fontWeight: 600, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--text-amber)', marginBottom: 6 }}>{s}</div>
   return (
     <div style={{ display: 'grid', rowGap: 14 }}>
@@ -406,7 +416,7 @@ function LiveResponseControl() {
         {heading(engine === 'gm' ? t`With Basic` : engine === 'external' ? (vst ? t`With VST3` : t`With MIDI`) : t`With SoundFont`)}
         {engine === 'gm' && <HelpText>{t`Basic plays your keys through the built-in synthesizer.`}</HelpText>}
         {engine === 'external' && <HelpText>{vst ? t`Adjust the driver and buffer under Audio.` : t`Adjust latency on the receiving instrument.`}</HelpText>}
-        {engine === 'native' && <HelpText>{nativeExclusive
+        {engine === 'native' && <HelpText>{manualDriver ? t`Adjust the driver and buffer under Audio.` : nativeExclusive
           ? t`Low Latency (Exclusive) requests direct access to your sound card.`
           : t`Low Latency (Shared) lets other apps play audio. For less delay, choose Exclusive in Settings › Audio › SoundFont.`}</HelpText>}
         {engine === 'samples' && (
@@ -423,7 +433,7 @@ function LiveResponseControl() {
           </>
         )}
       </div>
-      {NATIVE_AVAILABLE && (
+      {NATIVE_AVAILABLE && !manualDriver && (
         <div style={{ minWidth: 0 }}>
           {heading(t`When a keyboard is plugged in`)}
           <SwitchRow label={t`Auto-switch to Exclusive`} value={autoLow} onChange={x => set({ autoLowLatency: x })} />
@@ -511,7 +521,7 @@ function GmOutputControl() {
 
 // ── Touch response ───────────────────────────────────────────────────────────
 const CURVES: { v: VelocityCurve; label: string }[] = [
-  { v: 'soft', label: t`Soft` }, { v: 'normal', label: t`Normal` }, { v: 'hard', label: t`Hard` }, { v: 'fixed', label: t`Fixed` },
+  { v: 'softer', label: t`Softer` }, { v: 'soft', label: t`Soft` }, { v: 'normal', label: t`Normal` }, { v: 'hard', label: t`Hard` }, { v: 'fixed', label: t`Fixed` },
 ]
 function TouchControl() {
   const v = useMidiSettings(s => s.velocityCurve)
@@ -649,7 +659,7 @@ function ToolsControl() {
   const resetSettings = async () => {
     const choice = await confirmDialog({
       title: t`Reset MIDI keyboard settings?`,
-      message: t`Everything on this page goes back to how it started. Your keyboards stay connected.`,
+      message: t`Restore the default MIDI preferences? Your keyboards stay connected and their key ranges are kept.`,
       buttons: [t`Reset`, t`Cancel`], destructiveIndex: 0,
     })
     if (choice !== 0) return
@@ -661,12 +671,13 @@ function ToolsControl() {
     <ButtonRow gap={6}>
       <ActionBtn onClick={clearStuckNotes} tip={t`Lets go of every key and pedal, so notes that keep sounding stop.`}>{t`Clear stuck notes`}</ActionBtn>
       <ActionBtn onClick={() => void resetMidiInput()} tip={t`Lets go of every key, then reconnects every keyboard, as if you unplugged it and plugged it back in.`}>{t`Reset MIDI input`}</ActionBtn>
-      <ActionBtn onClick={() => void resetSettings()} tip={t`Puts everything on this page back to how it started. Asks first; your keyboards stay connected.`}>{t`Reset settings`}</ActionBtn>
+      <ActionBtn onClick={() => void resetSettings()} tip={t`Restore MIDI preferences without changing other app settings.`}>{t`Reset MIDI settings…`}</ActionBtn>
     </ButtonRow>
   )
 }
 
 export const MIDI_DEFS: SettingDef[] = [
+  { id: 'computerKeyboard', icon: KeyboardMusic, kind: 'switch', Control: ComputerInput, Extra: ComputerInputOptions },
   { id: 'midiKeyboards', icon: KeyboardMusic, kind: 'choice', Control: KeyboardsControl },
   { id: 'midiReconnect', icon: Plug, kind: 'switch', Control: ReconnectControl, Extra: ReconnectExtra },
   { id: 'liveResponse', icon: Zap, kind: 'choice', Control: LiveResponseControl, notice: true },

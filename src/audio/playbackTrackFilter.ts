@@ -1,7 +1,8 @@
+import { guideVelocity } from './guideVelocity'
 import { keyDisplayChanged } from '../utils/trackShown'
 import { parseMidi, writeMidi, type MidiEvent } from 'midi-file'
 
-type TrackSwitch = { index: number; muted: boolean; solo: boolean }
+type TrackSwitch = { practiceGuide?: boolean; index: number; muted: boolean; solo: boolean }
 type Song = ReturnType<typeof parseMidi>
 interface Part {
   notes: number[]
@@ -61,11 +62,11 @@ export function filterPlaybackTracks(raw: ArrayBuffer, tracks: readonly TrackSwi
   let prepared = cache.get(raw)
   if (!prepared) cache.set(raw, prepared = { bytes: new Uint8Array(raw) })
   const solo = tracks.some(track => track.solo)
-  if (!solo && !tracks.some(track => track.muted)) return prepared.bytes
+  if (!solo && !tracks.some(track => track.muted || track.practiceGuide)) return prepared.bytes
 
   const { song, parts, count } = (prepared.parsed ??= prepare(parseMidi(prepared.bytes)))
   const flags = new Uint8Array(count)
-  for (const track of tracks) flags[track.index] = Number(!track.muted && (!solo || track.solo))
+  for (const track of tracks) flags[track.index] = track.muted || (solo && !track.solo) ? 0 : track.practiceGuide ? 2 : 1
   const last = prepared.filtered
   if (last && flags.every((flag, index) => flag === last.flags[index])) return last.bytes
 
@@ -78,7 +79,9 @@ export function filterPlaybackTracks(raw: ArrayBuffer, tracks: readonly TrackSwi
       if (part >= 0 && !flags[part]) {
         skipped += event.deltaTime
       } else {
-        retained.push(skipped ? { ...event, deltaTime: event.deltaTime + skipped } : event)
+        if (flags[part] === 2 && event.type === 'noteOn') {
+          retained.push({ ...event, velocity: guideVelocity(event.velocity, true), deltaTime: event.deltaTime + skipped })
+        } else retained.push(skipped ? { ...event, deltaTime: event.deltaTime + skipped } : event)
         skipped = 0
       }
     }
@@ -105,7 +108,7 @@ export function playbackTrackChange(previous: readonly PlaybackTrack[], next: re
   for (let i = 0; i < next.length; i++) {
     const a = previous[i], b = next[i]
     if (a === b) continue
-    if (a.index !== b.index || a.muted !== b.muted || a.solo !== b.solo) return 'player'
+    if (a.index !== b.index || a.muted !== b.muted || a.solo !== b.solo || a.practiceGuide !== b.practiceGuide) return 'player'
     if (keyDisplayChanged(a, b)) lights = true
   }
   return lights ? 'lights' : 'none'

@@ -54,7 +54,7 @@ export function defaultFrame(view: View): Frame {
 export function resizeFrame(start: Frame, edge: Edge, dx: number, dy: number, view: View): Frame {
   const right = start.x + start.w, bottom = start.y + start.h
   const minW = Math.min(MIN.w, room(view).w), minH = Math.min(MIN.h, room(view).h)
-  const west = edge.includes('w'), east = edge.includes('e'), north = edge.includes('n'), south = edge.includes('s')
+  const west = edge.includes('w'), east = edge.includes('e'), north = edge.includes('n')
   // how far each side may go before it meets the window's edge or the strip
   const maxW = west ? right - MARGIN : view.w - MARGIN - start.x
   const maxH = north ? bottom - TOP_CLEAR : view.h - MARGIN - start.y

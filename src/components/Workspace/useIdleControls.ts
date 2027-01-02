@@ -17,7 +17,7 @@ export function useIdleControls(enabled: boolean, fullscreen: boolean) {
     function schedule() {
       window.clearTimeout(timer)
       timer = window.setTimeout(() => {
-        if (dragging || document.querySelector('dialog[open], [role="dialog"], [role="menu"], [aria-expanded="true"]:is(.pf-bar *, .android-transport *), :is(input, textarea, select):focus, button:focus-visible')) {
+        if (dragging || document.querySelector('dialog[open], [role="dialog"], [role="menu"], [aria-expanded="true"]:is(.pf-bar *, .android-transport *), :is(input, textarea, select):focus, :root:not([data-android-touch]) button:focus-visible')) {
           schedule()
           return
         }
@@ -26,7 +26,7 @@ export function useIdleControls(enabled: boolean, fullscreen: boolean) {
       }, idleSeconds * 1000)
     }
     function wake(event: Event) {
-      if (event.target instanceof Element && event.target.closest('[data-keyboard-keys]')) return
+      if (event.target instanceof Element && event.target.closest('[data-keyboard-keys], .pf-roll-info .pf-time')) return
       if (fullscreen && asleep && event instanceof PointerEvent) {
         if (event.pointerType === 'mouse') {
           if (event.clientY > 12) return
