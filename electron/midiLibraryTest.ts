@@ -1,4 +1,4 @@
-import { planImports } from '../src/practice/songImport'
+import { describe, planImports } from '../src/practice/songImport'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
@@ -13,7 +13,9 @@ export async function runMidiLibraryTest() {
   // Older clients indexed songs by their own folder layout, without a manifest.
   const prior = { path: 'C:\\Library\\Pop\\Artist - Song - Easy.mid', digest: 'old' }
   const incoming = { path: 'C:\\Library\\Lessons\\Pop\\Artist - Song - Medium.mid', digest: 'new' }
-  const relocated = planImports([incoming], [prior])
+  assert.equal(planImports([incoming], [prior]).summary.added, 1, 'separate levels are not revisions')
+  const identified = (f: typeof prior) => ({...f, lesson: describe(f.path,f.digest,'study')})
+  const relocated = planImports([identified(incoming)], [identified(prior)])
   assert.equal(relocated.summary.renamed, 1)
   assert.equal(relocated.plans[0].source, incoming.path)
   assert.equal(relocated.plans[0].path, prior.path.replace('Easy', 'Medium'))
@@ -64,6 +66,10 @@ export async function runMidiLibraryTest() {
     store.save(original, history)
     await rm(join(lessons, first))
     await writeFile(join(lessons, second), other)
+    const oldLesson = (await store.sync('inventory')).find((s: {path:string}) => s.path === original).lesson
+    await writeFile(join(lessons,'Lessons.json'), JSON.stringify({ version: 1, lessons: [
+      { ...oldLesson, path: second, difficulty: 'Hard' },
+    ] }))
     await lib.importFolder(lessons, false, async summary => {
       assert.equal(summary.renamed, 1)
       return 'skip'
@@ -92,6 +98,7 @@ export async function runMidiLibraryTest() {
     const alternate = join(root,'Revised lessons')
     await mkdir(alternate)
     await writeFile(join(alternate, second), other)
+    await writeFile(join(alternate, 'Lessons.json'), await readFile(join(lessons, 'Lessons.json')))
     await lib.importFolder(alternate, false, async summary => {
       assert.equal(summary.changed, 1)
       assert.equal(summary.added, 0)

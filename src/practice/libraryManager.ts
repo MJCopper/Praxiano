@@ -10,7 +10,7 @@ import {
   checkpointWrites,
 } from './historySql'
 import { addFolder, moveFile, pruneBlob, supportedSong } from './midiLibrarySql'
-import { lessonWrite, type Lesson } from './songImport'
+import { lessonWrites, type Lesson } from './songImport'
 
 export const leaf = (path: string) => path.split(/[\\/]/).pop()!
 export const parent = (path: string) => path.slice(0, Math.max(0, path.length - leaf(path).length - 1))
@@ -203,7 +203,7 @@ export async function manageLibrary(
       case 'details':
         if (item.lesson) {
           if (item.lesson.digest !== row.digest || !item.lesson.id) throw Error('Invalid metadata')
-          commands.push(lessonWrite(k, item.lesson))
+          commands.push(...lessonWrites(k, item.lesson))
         }
         if ((p.history || p.checkpoint) && items.length === 1) {
           if (row.history) throw Error('History already exists')
@@ -240,9 +240,12 @@ export async function manageLibrary(
             ),
             insertIndexedSong(to, dest),
           )
+          commands.push(q(`INSERT INTO song_arrangements(song_id,work_key,difficulty,arrangement)
+            SELECT s.id,a.work_key,a.difficulty,a.arrangement FROM song_arrangements a
+            JOIN songs s ON s.path_key=? WHERE a.song_id=?`, dest, id))
           if (row.metadata)
             commands.push(
-              lessonWrite(dest, {
+              ...lessonWrites(dest, {
                 ...JSON.parse(String(row.metadata)),
                 id: crypto.randomUUID(),
                 pairedId: undefined,

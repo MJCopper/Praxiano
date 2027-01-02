@@ -1,3 +1,5 @@
+import { backfillArrangements, missingArrangements } from '../../practice/arrangements'
+import { describe as describeSong } from '../../practice/songImport'
 import {localSync,syncSchema} from '../../sync/local'
 import { mobileMidiLibrary } from './midiLibrary'
 import { midiLibrarySchema } from '../../practice/midiLibrarySql'
@@ -31,6 +33,11 @@ export function androidPracticeDatabase(legacy: () => { path: string; data: unkn
   function initialize() {
     return ready ??= (async () => {
       await sqlite.batch({ statements: [...syncSchema,...historySchema, ...librarySchema, ...catalogSchema, ...midiLibrarySchema] })
+      for (;;) {
+        const missing = (await sqlite.query(missingArrangements)).rows
+        if (!missing.length) break
+        await sqlite.batch({ statements: backfillArrangements(missing, describeSong) })
+      }
       const applied = new Set((await sqlite.query(statement('SELECT name FROM migrations'))).rows.map(row => row.name))
       async function migrate(marker: string, commands: () => SqlStatement[]) {
         if (applied.has(marker)) return

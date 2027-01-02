@@ -1,3 +1,5 @@
+import { backfillArrangements, missingArrangements } from '../src/practice/arrangements'
+import { describe as describeSong } from '../src/practice/songImport'
 import {localSync,syncSchema} from '../src/sync/local'
 import { midiLibrary } from './midiLibrary'
 import {migrateCatalogue,catalogSchema,courseYear,catalogue,type Request as CatalogRequest} from '../src/practice/catalogSql'
@@ -81,6 +83,11 @@ export function practiceDatabase(dir: string, options: DatabaseOptions = {}) {
   let clientPrefsImported = false
   try {
     batch([...syncSchema,...historySchema, ...librarySchema,...catalogSchema, statement('CREATE TABLE IF NOT EXISTS translation_values (key TEXT PRIMARY KEY, data TEXT NOT NULL)')])
+    for (;;) {
+      const missing = rows(missingArrangements)
+      if (!missing.length) break
+      batch(backfillArrangements(missing, describeSong))
+    }
     const applied = new Set(rows(statement('SELECT name FROM migrations')).map(row => row.name))
     clientPrefsImported = applied.has('desktop-renderer-prefs-v1')
     function migrate(marker: string, commands: () => SqlStatement[]) {

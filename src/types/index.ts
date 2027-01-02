@@ -184,6 +184,10 @@ export interface MidiFileResult {
 }
 
 export interface LibraryFile {
+  workKey?: string
+  workTitle?: string
+  arrangement?: string
+  difficulty?: string
   /** Absent for older imports until the lyrics cache has been populated. */
   lyrics?: boolean
   name: string

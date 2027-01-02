@@ -1,3 +1,4 @@
+import { arrangementWrites } from './arrangements'
 import { parseMidi } from 'midi-file'
 import { statement } from './historySql'
 
@@ -6,10 +7,28 @@ export type Summary = { added: number; changed: number; unchanged: number; renam
 export type ChooseImport = (summary: Summary) => Promise<Policy>
 export type Lesson = {
   id: string; category: string; artist: string; title: string; difficulty: string
-  custom?: boolean; notes?: string; arrangement?: string;
+  workId?: string; workTitle?: string; custom?: boolean; notes?: string; arrangement?: string;
   simple: boolean; revision: number; digest: string; pairedId?: string
   engine?: string; validation?: string; updated?: string
 }
+// Optional catalogue metadata next to a file.mid, file.musicxml or file.mxl.
+// A sidecar's ID can describe multiple formats. Never use it as a replacement key.
+export function sidecarLesson(raw: string | undefined, path: string, digest: string): Lesson | undefined {
+  if (!raw || raw.length > 65536) return
+  let entry
+  try { entry = JSON.parse(raw) } catch { return }
+  const text = (v: unknown) => typeof v === 'string' ? v.trim().slice(0,512) : ''
+  const title = text(entry?.official_title) || text(entry?.title)
+  if (!title || !entry) return
+  const result = describe(path, digest, crypto.randomUUID())
+  result.title = title
+  result.artist = text(entry.official_author) || text(entry.artist) || text(entry.composer)
+  result.arrangement = text(entry.arrangement) || text(entry.arranger)
+  result.difficulty = text(entry.difficulty) || result.difficulty
+  result.simple = result.difficulty.toLowerCase() === 'simple'
+  return result
+}
+
 export function readManifest(text?: string) {
   const entries = new Map<string, Lesson>()
   if (!text) return entries
@@ -37,20 +56,17 @@ export type Candidate = { path: string; digest: string; lesson?: Lesson }
 export type Match = { from: string; digest: string; lesson?: Lesson }
 export type Planned = Candidate & { match?: Match; source?: string }
 export const normal = (path: string) => path.replace(/\\/g, '/').normalize('NFC').toLowerCase()
-const suffix = / - (Easy|Medium|Hard|Simple)\.midi?$/i
+const suffix = / - (Very Easy|Beginner|Intermediate|Advanced|Easy|Medium|Hard|Simple)\.(?:midi?|kar|musicxml|xml|mxl)$/i
 export function describe(path: string, digest: string, id: string): Lesson {
   const parts = path.split(/[\\/]/)
   const file = parts.pop()!
-  const difficulty = file.match(suffix)?.[1] ?? ''
+  const difficulty = file.match(suffix)?.[1] ?? [...parts].reverse().find(p =>
+    /^(Very Easy|Beginner|Intermediate|Advanced|Easy|Medium|Hard|Simple)$/i.test(p)) ?? ''
   const names = file.replace(suffix, '').replace(/\.(midi?|kar|musicxml|xml|mxl)$/i, '').split(' - ')
   const artist = names.length > 1 ? names.shift()! : ''
   return { id, category: parts.pop() ?? '', artist, title: names.join(' - '), difficulty,
     simple: difficulty.toLowerCase() === 'simple', digest, revision: 1 }
 }
-export function family(path: string) {
-  return normal(path).replace(/ - (easy|medium|hard)\.midi?$/, ' - full.mid')
-}
-
 // Prefer the stored location. Legacy collections can have a different root.
 // Never merge Simple and two-hand versions or consume another exact destination.
 export function planImports(files: Candidate[], library: Candidate[]) {
@@ -64,31 +80,26 @@ export function planImports(files: Candidate[], library: Candidate[]) {
     return map
   }
   const path = (f: Candidate) => normal(f.path)
-  const group = (f: Candidate) => family(f.path)
   const id = (f: Candidate) => f.lesson?.id ?? ''
-  const known = unique(library, path), groups = unique(library, group), ids = unique(library, id)
-  const requested = unique(files, path), targets = unique(files, group), incomingIds = unique(files, id)
+  const known = unique(library, path), ids = unique(library, id)
+  const requested = unique(files, path), incomingIds = unique(files, id)
   const filename = (f: Candidate) => normal(f.path).split('/').pop()!
-  const graded = (f: Candidate) => filename(f).replace(/ - (easy|medium|hard|lesson)\.midi?$/, ' - full.mid')
   const names = unique(library, filename), incomingNames = unique(files, filename)
-  const grades = unique(library, graded), incomingGrades = unique(files, graded)
   const reserved = new Set<string>()
   summary.librarySize = library.length
   const plans: Planned[] = files.map(file => {
     const source = file.path
     let old = known.get(path(file))
     if (old === undefined) {
-      const previous = incomingIds.get(id(file)) && ids.get(id(file))
-      const candidate = previous ?? (targets.get(group(file)) && groups.get(group(file)))
-      if (candidate && !requested.has(path(candidate)) &&
-          (!id(candidate) || !id(file) || id(candidate) === id(file))) old = candidate
+      const candidate = incomingIds.get(id(file)) && ids.get(id(file))
+      if (candidate && !requested.has(path(candidate))) old = candidate
     }
     // Pre-manifest libraries may have been imported one category at a time,
     // flattened, or synced under a different parent. Keep their folder layout.
-    if (old === undefined && (file.lesson || suffix.test(file.path))) {
-      const exact = incomingNames.get(filename(file)) && names.get(filename(file))
-      const candidate = exact ?? (incomingGrades.get(graded(file)) && grades.get(graded(file)))
-      if (candidate && !requested.has(path(candidate)) && !reserved.has(path(candidate)) &&
+    if (old === undefined && !/^file\./i.test(filename(file)) && (file.lesson || suffix.test(file.path))) {
+      const candidate = incomingNames.get(filename(file)) && names.get(filename(file))
+      if (candidate && candidate.digest === file.digest && (!id(file) || !id(candidate) || id(file) === id(candidate)) &&
+          !requested.has(path(candidate)) && !reserved.has(path(candidate)) &&
           !(id(candidate) && incomingIds.has(id(candidate)))) old = candidate
     }
     if (old && !requested.has(path(old))) {
@@ -112,22 +123,40 @@ export function planImports(files: Candidate[], library: Candidate[]) {
   return { plans, summary }
 }
 
+// A retained alternative has its own revision history, even when the
+// incoming manifest identifies it as a replacement.
+export function alternative(file: Planned): Lesson | undefined {
+  const lesson = revision({ ...file, match: undefined })
+  return lesson && { ...lesson, id: crypto.randomUUID(), revision: 1, pairedId: undefined }
+}
+
 export function revision(file: Planned): Lesson | undefined {
   const { match, lesson, digest, path } = file
   const old = match?.lesson
   if (!lesson && !old && !suffix.test(path)) return
   if (!lesson && old && match?.from === path && digest === old.digest) return old
-  const data = lesson ?? describe(path, digest, old?.id ?? crypto.randomUUID())
+  const data = lesson ?? (old ? { ...old, digest, engine: 'unverified', validation: 'modified' }
+    : describe(path, digest, crypto.randomUUID()))
   if (data.digest !== digest || !data.id || !Number.isSafeInteger(data.revision) || data.revision < 1)
     throw Error('Invalid lesson metadata')
-  const edits = old?.custom ? {custom:true, title:old.title, artist:old.artist, category:old.category,
+  const edits = old?.custom ? {workId:old.workId, workTitle:old.workTitle, custom:true, title:old.title, artist:old.artist, category:old.category,
     notes:old.notes, arrangement:old.arrangement, difficulty:old.difficulty, simple:old.simple} : {}
-  return { ...data, ...edits, revision: Math.max(data.revision, (old?.revision ?? 0) + Number(old?.digest !== digest)) }
+  return { ...data, ...edits, id: old?.id || data.id, revision: Math.max(data.revision, (old?.revision ?? 0) + Number(old?.digest !== digest)) }
 }
 
-export const lessonWrite = (key: string, lesson: Lesson) => statement(
-  'INSERT OR REPLACE INTO midi_lessons(song_id,data) SELECT id,? FROM songs WHERE path_key=?',
-  JSON.stringify(lesson), key)
+export const lessonWrites = (key: string, lesson: Lesson) => [
+  statement(`INSERT OR REPLACE INTO midi_lessons(song_id,data)
+    SELECT s.id,? FROM songs s JOIN midi_files f USING(path_key) WHERE s.path_key=? AND f.digest=?`,
+    JSON.stringify(lesson), key, lesson.digest),
+  ...arrangementWrites(key, lesson),
+]
+
+export function fileArrangement(key: string, path: string, digest: string, title?: string, composer?: string) {
+  const m = describe(path,digest,'')
+  if (title) m.title = title
+  if (composer) m.artist = composer
+  return arrangementWrites(key,m)
+}
 
 // Position-dependent progress cannot be applied blindly to a different score.
 // Archive it alongside the old revision and leave the session and take rows intact.

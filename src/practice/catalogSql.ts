@@ -1,10 +1,11 @@
+import { arrangementSchema } from './arrangements'
 import { statement, songPathKey, insertIndexedSong, type SqlStatement, type SqlRow } from './historySql'
 import { describe, fresh, addProgressTake, progressReader, type Entry, type Rules, type Item, defaults } from './curriculum'
 import type { TakeRecord } from './take'
 
 export const catalogSchema = [
   "CREATE TABLE IF NOT EXISTS midi_lessons (song_id INTEGER PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE, data TEXT NOT NULL)",
-  'CREATE TABLE IF NOT EXISTS curriculum_pieces (group_key TEXT PRIMARY KEY, category TEXT NOT NULL, title TEXT NOT NULL)',
+  ...arrangementSchema,
   'CREATE INDEX IF NOT EXISTS curriculum_category ON curriculum_pieces(category,title)',
   'CREATE TABLE IF NOT EXISTS curriculum_versions (song_id INTEGER PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE, group_key TEXT NOT NULL REFERENCES curriculum_pieces(group_key), grade INTEGER NOT NULL, stamp TEXT NOT NULL, revision TEXT, since INTEGER NOT NULL, data TEXT NOT NULL)',
   'CREATE INDEX IF NOT EXISTS curriculum_grade ON curriculum_versions(group_key,grade)',
@@ -88,7 +89,7 @@ export async function catalogue(
   const marks = keys.map(() => '?').join(',')
   const entries = await query(
     statement(
-      `SELECT s.id,s.path,v.stamp,v.since,v.data,l.data AS metadata FROM songs s JOIN curriculum_versions v ON s.id=v.song_id LEFT JOIN midi_lessons l ON s.id=l.song_id WHERE s.path_key IN (${marks})`,
+      `SELECT s.id,s.path,v.stamp,v.since,v.data,l.data AS metadata,a.work_key,a.difficulty FROM songs s LEFT JOIN song_arrangements a ON a.song_id=s.id JOIN curriculum_versions v ON s.id=v.song_id LEFT JOIN midi_lessons l ON s.id=l.song_id WHERE s.path_key IN (${marks})`,
       ...keys,
     ),
   )
@@ -102,6 +103,7 @@ export async function catalogue(
       since: row.since,
       id: row.id,
     })
+    if (row.work_key && !p.edit?.group) p.group = String(row.work_key)
     return { ...p, progress: fresh() }
   })
   const byId = new Map(items.map(item => [Number(item.id), item]))
@@ -177,8 +179,8 @@ export async function courseYear(
   for (;;) {
     const rows: SqlRow[] = await query(
       statement(
-        `SELECT t.song_id,t.ended_at,t.session_position,t.position,t.data,v.group_key,v.data AS info,v.since
-         FROM takes t INDEXED BY curriculum_history LEFT JOIN curriculum_versions v ON v.song_id=t.song_id
+        `SELECT t.song_id,t.ended_at,t.session_position,t.position,t.data,coalesce(a.work_key,v.group_key) AS group_key,v.data AS info,v.since
+         FROM takes t INDEXED BY curriculum_history LEFT JOIN curriculum_versions v ON v.song_id=t.song_id LEFT JOIN song_arrangements a ON a.song_id=t.song_id
          WHERE t.ended_at>=? AND t.ended_at<?
          ${lastTake ? 'AND (t.song_id,t.ended_at,t.session_position,t.position) > (?,?,?,?)' : ''}
          ORDER BY t.song_id,t.ended_at,t.session_position,t.position LIMIT 250`,

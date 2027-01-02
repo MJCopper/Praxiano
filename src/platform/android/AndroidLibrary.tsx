@@ -1,3 +1,5 @@
+import { ArrangementPicker } from '../../components/SettingsPanel/ArrangementPicker'
+import { arrangementIndex, songLabel } from '../../utils/arrangementIndex'
 import { replaceRoutineSong } from '../../components/SettingsPanel/LibraryDrawer'
 import { useCourse } from '../../store/curriculum'
 import { Info } from 'lucide-react'
@@ -34,7 +36,7 @@ function libraryIndex(files: LibraryFile[], root: string): LibraryIndex {
     let siblings = byFolder.get(directory)
     if (!siblings) { siblings = []; byFolder.set(directory, siblings) }
     siblings.push(file)
-    return { file, searchName: (file.name + ' ' + file.path).toLowerCase() }
+    return { file, searchName: [file.name,file.path,file.workTitle,file.arrangement,file.difficulty].join(' ').toLowerCase() }
   })
   const destinations = new Set([root])
   for (const directory of byFolder.keys()) {
@@ -148,7 +150,7 @@ function AndroidLibrary() {
   const lesson = useLessonFilter(searching)
   const tags = useStore(s => searching ? s.songTags : null)
   const index = useMemo(() => open && files ? libraryIndex(files, root) : null, [files, root, open])
-  const songs = useMemo(() => {
+  const matching = useMemo(() => {
     if (!index) return []
     if (!searching && !lesson.active) return index.byFolder.get(parent) ?? []
     const matches: LibraryFile[] = []
@@ -163,6 +165,11 @@ function AndroidLibrary() {
     if (index && folder && !index.byFolder.has(folder) && !index.folders.has(folder))
       useCourse.setState({ filesFolder: null })
   }, [index, folder])
+  const arrangements = useMemo(() => arrangementIndex(index && files ? files : []), [files,index])
+  const songs = useMemo(() => arrangements.collapse(matching), [matching,arrangements])
+  const [picking,setPicking] = useState<LibraryFile>()
+  const choices = picking && arrangements.versions(picking)
+  useLayoutEffect(() => { if (!open) setPicking(undefined) }, [open])
   if (!index) return null
   const subfolders = searching || lesson.active ? [] : index.folders.get(parent) ?? []
 
@@ -175,15 +182,24 @@ function AndroidLibrary() {
     setBusy(true)
     void action().catch(err => setError(err instanceof Error ? err.message : String(err))).finally(() => setBusy(false))
   }
-  const songRow = (file: LibraryFile) => (
+  const play = (file: LibraryFile) => run(async () => {
+    if (replaceRoutineSong(file.path)) return
+    const result = await openSongByPath(file.path)
+    if (result === 'opened') close()
+    if (result === 'failed') throw new Error(t`Could not open ${file.name}`)
+  })
+  const songRow = (file: LibraryFile) => {
+    const versions = arrangements.versions(file)
+    if (versions) return <div key={file.path} className="android-song-row">
+      <button className="android-song-title" disabled={busy} aria-haspopup="dialog" onClick={() => setPicking(file)}>
+        <span>{file.workTitle || file.name}</span>
+        <small>{versions.length} {t`arrangements`} ›</small>
+      </button>
+    </div>
+    return (
     <div key={file.path} className="android-song-row">
-      <button className="android-song-title" disabled={busy} onClick={() => run(async () => {
-        if (replaceRoutineSong(file.path)) return
-        const result = await openSongByPath(file.path)
-        if (result === 'opened') close()
-        if (result === 'failed') throw new Error(t`Could not open ${file.name}`)
-      })}>
-        <span data-hint={file.name}>{file.name}<LyricsMark path={file.path} /></span>
+      <button className="android-song-title" disabled={busy} onClick={() => play(file)}>
+        <span data-hint={file.name}>{songLabel(file)}<LyricsMark path={file.path} /></span>
         {searching && <small>{dirname(file.path).slice(root.length + 1) || t`Library`}</small>}
       </button>
       <button type="button" aria-label={t`Song details`} onClick={() => songDetails(file.path)}><Info size={17} /></button>
@@ -194,6 +210,7 @@ function AndroidLibrary() {
       }}><ListPlus size={18} /></button>
     </div>
   )
+  }
   return (
     <section className="android-library" aria-label={t`Song library`} aria-busy={busy}>
       <div className="android-library-header">
@@ -210,6 +227,7 @@ function AndroidLibrary() {
       </button>}
       {error && <p role="alert">{error}</p>}
       {(busy || notice) && <p role="status">{busy ? t`Working…` : notice}</p>}
+      {choices && <ArrangementPicker files={choices} close={() => setPicking(undefined)} choose={play}/>}
       <LibraryRows
         key={JSON.stringify([parent, searching, songs.length])}
         scrollKey={JSON.stringify([parent, searching])}

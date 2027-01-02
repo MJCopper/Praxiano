@@ -1,6 +1,6 @@
 import { convertScore, type ScorePlayback } from '../src/utils/scoreConversion'
 import { musicXmlPath, saveScoreSql, nativeMidiPath, playbackLookup, sourceIndexJoin, writtenScoreWrites, midiIndexWrites } from '../src/practice/midiLibrarySql'
-import { readManifest, manifestEntry, checkReplacement, asCandidate, importInventory, lessonWrite, planImports, retireRevision, revision, type ChooseImport, type Lesson, type Planned } from '../src/practice/songImport'
+import { alternative, readManifest, manifestEntry, sidecarLesson, checkReplacement, asCandidate, importInventory, lessonWrites, fileArrangement, planImports, retireRevision, revision, type ChooseImport, type Lesson, type Planned } from '../src/practice/songImport'
 import type { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
 import { basename, dirname, extname, join, relative, resolve, isAbsolute, sep } from 'node:path'
@@ -99,7 +99,7 @@ export function midiLibrary(db: DatabaseSync) {
     if (info(path)?.digest === digest) atomic(() => saveScore(digest, score))
     return Buffer.from(score.midi).toString('base64')
   }
-  function store(path: string, bytes: Uint8Array, replace = false, modified = Date.now(), score?: ScorePlayback) {
+  function store(path: string, bytes: Uint8Array, replace = false, modified = Date.now(), score?: ScorePlayback, metadata?: Lesson) {
     path = resolve(path)
     if (!supportedSong.test(path) || !bytes.length || !inside(path)) throw Error('Invalid library file')
     const digest = createHash('sha256').update(bytes).digest('hex')
@@ -123,6 +123,9 @@ export function midiLibrary(db: DatabaseSync) {
     if (prev && prev.digest !== digest) retireRevision(key(path), prev.digest, fingerprint).forEach(run)
     run(putFile(key(path), path, digest, bytes.length, Math.max(Math.round(modified), (prev?.mtime ?? 0) + 1), fingerprint))
     run(insertIndexedSong(path, key(path)))
+    if (metadata) lessonWrites(key(path), metadata).forEach(run)
+    else if (!prev || prev.digest !== digest)
+      fileArrangement(key(path),path,digest,score?.written?.title,score?.written?.composer).forEach(run)
     if (prev && prev.digest !== digest) run(pruneBlob(prev.digest))
     return path
   }
@@ -140,12 +143,19 @@ export function midiLibrary(db: DatabaseSync) {
       const result = store(path, bytes, true, undefined, score)
       if (lesson) {
         if (info(path)?.digest !== lesson.digest) throw Error('Lesson checksum mismatch')
-        run(lessonWrite(key(path), lesson))
+        lessonWrites(key(path), lesson).forEach(run)
       }
       return result
     })
   }
   const inventory = () => sql(importInventory.sql).all().map(asCandidate)
+  async function sidecar(source: string, digest: string) {
+    if (!/^file\.(midi?|kar|musicxml|xml|mxl)$/i.test(basename(source))) return
+    const file = join(dirname(source), 'file.json')
+    const info = await stat(file).catch(() => null)
+    if (!info?.isFile() || info.size > 65536) return
+    return sidecarLesson(await readFile(file, 'utf8').catch(() => undefined), source, digest)
+  }
   async function importFolder(source: string, legacy = false, choose?: ChooseImport) {
     if (!(await stat(source)).isDirectory()) throw Error('Cannot open folder')
     let inaccessible = 0
@@ -165,7 +175,7 @@ export function midiLibrary(db: DatabaseSync) {
         const bytes = await readFile(song.path).catch(() => null)
         if (!bytes?.length) { failed++; continue }
         const digest = createHash('sha256').update(bytes).digest('hex')
-        const lesson = manifestEntry(manifest.get(rel.split(sep).join('/')), digest)
+        const lesson = manifestEntry(manifest.get(rel.split(sep).join('/')), digest) ?? await sidecar(song.path, digest)
         files.push({ path: join(base, rel), digest, lesson })
       }
       const { plans, summary } = planImports(files, inventory())
@@ -176,14 +186,14 @@ export function midiLibrary(db: DatabaseSync) {
         try {
           if (match && match.from === path && match.digest === digest) {
             if (file.lesson && JSON.stringify(match.lesson) !== JSON.stringify(file.lesson) &&
-                info(path)?.digest === digest) run(lessonWrite(key(path), revision(file)!))
+                info(path)?.digest === digest) atomic(() => lessonWrites(key(path), revision(file)!).forEach(run))
             continue
           }
           if (match && policy === 'skip') continue
           const bytes = await readFile(join(source, relative(base, file.source ?? path)))
           if (createHash('sha256').update(bytes).digest('hex') !== digest) throw Error('Source changed')
           const score = musicXmlPath.test(path) ? await convertScore(bytes, 'musicxml') : undefined
-          if (match && policy === 'both') atomic(() => store(path, bytes, false, undefined, score))
+          if (match && policy === 'both') atomic(() => store(path, bytes, false, undefined, score, alternative(file)))
           else {
             replaceSong(path, bytes, match, revision(file), score)
             if (match && match.digest !== digest) updated.push(path)
@@ -273,18 +283,20 @@ export function midiLibrary(db: DatabaseSync) {
       const bytes = await readFile(source)
       const score = musicXmlPath.test(path) ? await convertScore(bytes, 'musicxml') : undefined
       const existing = info(path)
-      if (choose && existing && createHash('sha256').update(bytes).digest('hex') !== existing.digest) {
+      const digest = createHash('sha256').update(bytes).digest('hex')
+      const lesson = await sidecar(source,digest)
+      if (choose && existing && digest !== existing.digest) {
         const policy = await choose({ added: 0, changed: 1, unchanged: 0, renamed: 0 })
         if (policy === 'cancel') return ''
         if (policy === 'skip') return existing.path
         if (policy === 'update') {
           const metadata = sql('SELECT data FROM midi_lessons JOIN songs ON songs.id=song_id WHERE path_key=?').get(key(path))
           const match = { from: existing.path, digest: existing.digest, lesson: metadata ? JSON.parse(String(metadata.data)) : undefined }
-          const digest = createHash('sha256').update(bytes).digest('hex')
-          return replaceSong(path, bytes, match, revision({ path, digest, match }), score)
+          return replaceSong(path, bytes, match, revision({ path, digest, match, lesson }), score)
         }
       }
-      return atomic(() => store(path, bytes, false, undefined, score))
+      const metadata = existing ? alternative({path,digest,lesson}) : lesson
+      return atomic(() => store(path, bytes, false, undefined, score, metadata))
     },
     removeFolder(path: string) {
       if (!folderExists(path) || directories().some(p => key(p) !== key(path) && inside(p, path))) return false

@@ -1,3 +1,4 @@
+import { arrangementSchema } from './arrangements'
 import type { MusicalDocument } from './musicalDocument'
 import { indexMidi } from '../utils/midiIndex'
 import { fileHasLyrics, LYRICS_VERSION } from '../utils/lyricsCheck'
@@ -14,6 +15,7 @@ export const saveScoreSql = `INSERT OR REPLACE INTO score_playback
 
 // Keep entries independent of the practice index so resetting progress is safe.
 export const midiLibrarySchema = [
+  ...arrangementSchema,
   "CREATE TABLE IF NOT EXISTS midi_bin_folders (path_key TEXT PRIMARY KEY, path TEXT NOT NULL, removed INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS midi_bin (path_key TEXT PRIMARY KEY, removed INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS midi_lessons (song_id INTEGER PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE, data TEXT NOT NULL)",
@@ -73,12 +75,18 @@ export const insertBlob = 'INSERT OR IGNORE INTO midi_blobs(digest, content) VAL
 export const fileInfo = (key: string) => statement('SELECT path,digest,size,mtime,fingerprint,removed FROM midi_files LEFT JOIN midi_bin USING(path_key) WHERE path_key=?', key)
 // Load lyric flags with the directory listing. A missing or outdated flag
 // stays unknown so the idle scanner can backfill just those songs.
-export const listMidi = () => statement(`SELECT path,present FROM midi_files
+export const listMidi = () => statement(`SELECT midi_files.path,present,a.work_key,p.title,a.arrangement,a.difficulty FROM midi_files
+  LEFT JOIN songs USING(path_key)
+  LEFT JOIN song_arrangements a ON a.song_id=songs.id
+  LEFT JOIN curriculum_pieces p ON p.group_key=a.work_key
   LEFT JOIN midi_lyrics ON midi_files.digest=midi_lyrics.digest AND version=${LYRICS_VERSION}
   WHERE path_key NOT IN (SELECT path_key FROM midi_bin) ORDER BY path_key`)
 export function libraryEntry(row: { [key: string]: unknown }, basename: (path: string) => string) {
   const path = String(row.path)
-  return { path, name: basename(path), lyrics: row.present == null ? undefined : !!Number(row.present) }
+  return { path, name: basename(path),
+    ...(row.work_key ? { workKey: String(row.work_key), workTitle: String(row.title || ''),
+      arrangement: String(row.arrangement || ''), difficulty: String(row.difficulty || '') } : {}),
+    lyrics: row.present == null ? undefined : !!Number(row.present) }
 }
 
 export const putFile = (key: string, path: string, digest: string, size: number, mtime: number, fingerprint: string) =>

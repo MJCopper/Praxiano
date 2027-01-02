@@ -1,3 +1,5 @@
+import { ArrangementPicker } from './ArrangementPicker'
+import { arrangementIndex, songLabel } from '../../utils/arrangementIndex'
 import LibraryManager from '../LibraryManager'
 import { useCourse } from '../../store/curriculum'
 import { LibraryDrawer, replaceRoutineSong } from './LibraryDrawer'
@@ -343,6 +345,10 @@ const LibraryPanel = memo(function LibraryPanel() {
       setSelectionAnchor(filePath)
       return
     }
+    openSelected(filePath)
+  }
+
+  const openSelected = (filePath: string) => {
     setSelectedPaths(new Set([filePath]))
     setSelectionAnchor(filePath)
     void handleLoadFile(filePath).then(result => {
@@ -392,7 +398,7 @@ const LibraryPanel = memo(function LibraryPanel() {
   // Build the name and tag index only when a search is actually requested.
   const searching = !!deferredSearch
   const libraryFuse = useMemo(() => searching ? new Fuse(libraryFiles, {
-    keys: ['name', { name: 'tags', getFn: file => songTags[file.path] }],
+    keys: ['name', 'workTitle', 'difficulty', 'arrangement', { name: 'tags', getFn: file => songTags[file.path] }],
     threshold: 0.2,
     minMatchCharLength: 1,
     ignoreLocation: true,
@@ -408,7 +414,7 @@ const LibraryPanel = memo(function LibraryPanel() {
   // Changing a filter should not repeat the fuzzy search over the entire collection.
   const fuzzy = useMemo(() => libraryFuse?.search(deferredSearch).map(({ item }) => item),
     [libraryFuse, deferredSearch])
-  const listFiles = useMemo(() => {
+  const matchingFiles = useMemo(() => {
     if (!lessonFilter && !activeTags.length) return rootFiles
     const accepts = (file: LibraryFile) =>
       matches(file) && (!activeTags.length || songHasAllTags(songTags, file.path, activeTags))
@@ -424,9 +430,14 @@ const LibraryPanel = memo(function LibraryPanel() {
   }, [matches, lessonFilter, fuzzy, deferredSearch, entries, sort, hiddenPaths, visibleFiles, songTags, activeTags, inOrder, rootFiles])
 
   // In display order: what a Shift+click range runs over, in the list and in the box
+  const arrangements = useMemo(() => arrangementIndex(visibleFiles), [visibleFiles])
+  const [picking, setPicking] = useState<LibraryFile>()
+  const choices = picking && arrangements.versions(picking)
+  const listFiles = useMemo(() => arrangements.collapse(matchingFiles), [arrangements, matchingFiles])
   const listPaths = useMemo(() => listFiles.map(f => f.path), [listFiles])
   const openGroup = lessonFilter || activeTags.length ? undefined : folders.find(g => g.folder === openFolder)
-  const openGroupPaths = useMemo(() => openGroup?.files.map(file => file.path) ?? [], [openGroup])
+  const folderSongs = useMemo(() => arrangements.collapse(openGroup?.files ?? []), [arrangements, openGroup])
+  const openGroupPaths = useMemo(() => folderSongs.map(file => file.path), [folderSongs])
 
 
 
@@ -453,6 +464,16 @@ const LibraryPanel = memo(function LibraryPanel() {
   // ── One song: the same row in the list and in a folder's box. `paths` is the
   // order of the rows it stands in ──
   const songRow = (file: LibraryFile, paths: string[], rowIndex: number, afterOpen?: () => void) => {
+    const versions = arrangements.versions(file)
+    if (versions) return (
+      <button key={file.path} type="button" className="library-work" data-ui="library-song"
+        style={{ height: SONG_ROW_HEIGHT }} aria-haspopup="dialog"
+        onClick={event => { event.stopPropagation(); setPicking(file) }}>
+        <FileMusic size={13}/>
+        <span>{libraryDisplayName(file.workTitle || file.name, librarySongFirst)}</span>
+        <small className="arrangement-count">{versions.length} {t`arrangements`} ›</small>
+      </button>
+    )
     const starred   = libraryFavourites.has(file.path)
     const isLoaded  = !!normalizedLoadedPath && file.path.replace(/\\/g, '/') === normalizedLoadedPath
     const isSelected = selectedPaths.has(file.path)
@@ -509,7 +530,7 @@ const LibraryPanel = memo(function LibraryPanel() {
           data-ui="library-song"
         >
           <RowIcon size={11} strokeWidth={1.5} style={{ color: isLoaded || isSelected || isJustSaved ? 'var(--text-amber)' : 'var(--text-muted)', flexShrink: 0 }} />
-          <LibrarySongName path={file.path} name={libraryDisplayName(file.name, librarySongFirst)} spanStyle={isLoaded || isSelected || isJustSaved ? FILENAME_SPAN_ACTIVE : FILENAME_SPAN_DEFAULT} />
+          <LibrarySongName path={file.path} name={libraryDisplayName(songLabel(file), librarySongFirst)} spanStyle={isLoaded || isSelected || isJustSaved ? FILENAME_SPAN_ACTIVE : FILENAME_SPAN_DEFAULT} />
           <RowIconButton onHoverChange={suppress} tooltip={t`Song details`} onClick={e => { e.stopPropagation(); songDetails(file.path) }}>
             <Info size={14} />
           </RowIconButton>
@@ -844,13 +865,18 @@ Star a file with ★`
 
       </div>
 
+      {choices && <ArrangementPicker files={choices} close={() => setPicking(undefined)} choose={file => {
+        if (openGroup) closeFolder()
+        if (replaceRoutineSong(file.path)) return
+        openSelected(file.path)
+      }}/>}
       {openGroup && (() => {
         return (
           <LibraryFolderBox
             key={openGroup.folder} folder={openGroup.folder} count={openGroupPaths.length} closing={folderClosing}
             onClose={closeFolder} onScroll={() => setContextMenu(null)}
           >
-            <WindowedSongRows files={openGroup.files} renderRow={(file, index) => songRow(file, openGroupPaths, index, closeFolder)} />
+            <WindowedSongRows files={folderSongs} renderRow={(file, index) => songRow(file, openGroupPaths, index, closeFolder)} />
           </LibraryFolderBox>
         )
       })()}

@@ -22,6 +22,16 @@ A microphone beside a song means it contains lyrics. Choose **Library → Files 
 
 For a smaller keyboard, use **Filters → Fits my keyboard**. Results appear as Praxiano checks your songs. **Settings → Practice → Notes beyond your keyboard** can bring distant notes within reach during practice without changing the file.
 
+## Choose an arrangement
+
+In **Library → Files**, select a song marked with an arrangement count. Choose a version by difficulty, arrangement name or file path. If there’s only one version, it opens directly.
+
+## Keep several arrangements of one song
+
+In **Manage library**, select one or more files, choose **Group arrangements** and pick the song they belong to. Use **Separate arrangements** to make the selected files independent again. Grouping keeps each file, its edits and practice history separate.
+
+**Song details** lists the other versions. Use **Edit metadata** to set an arrangement name and optional difficulty. Multiple versions can share the same difficulty. Import a folder to include its catalogue details when available.
+
 ## Update your lessons
 
 Close the current song. Choose **Library → Manage library → Import folder** and select the same folder you imported before. For the lesson collection, select **Lessons** and leave **Lessons.json** inside it. This file helps Praxiano recognise renamed lessons.

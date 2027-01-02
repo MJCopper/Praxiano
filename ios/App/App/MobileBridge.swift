@@ -91,10 +91,21 @@ public class PraxianoFiles: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
         pickerCall = nil
         Self.worker.async {
             var paths = [String](), failed = 0, skipped = 0
-            func add(_ file: URL) {
+            var sidecars = [String: String](), metadataBytes = 0
+            func add(_ file: URL, fromFolder: Bool = false) {
                 do {
-                    if let path = try Self.copySong(file) { paths.append(path) }
-                    else { skipped += 1 }
+                    guard let path = try Self.copySong(file) else { skipped += 1; return }
+                    paths.append(path)
+                    // iOS stages files in a flat inbox. Attach metadata to the actual
+                    // staged path so two folders containing file.mxl stay independent.
+                    guard fromFolder, file.deletingPathExtension().lastPathComponent.lowercased() == "file" else { return }
+                    let meta = file.deletingLastPathComponent().appendingPathComponent("file.json")
+                    if let size = try? meta.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                       size <= 65536, metadataBytes + size <= 4194304,
+                       let text = try? String(contentsOf: meta, encoding: .utf8) {
+                        sidecars[path] = text
+                        metadataBytes += size
+                    }
                 } catch { failed += 1 }
             }
             for url in urls {
@@ -103,9 +114,9 @@ public class PraxianoFiles: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
                 defer { if granted { url.stopAccessingSecurityScopedResource() } }
                 guard let items = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey],
                     options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { failed += 1; continue }
-                for case let item as URL in items where !item.hasDirectoryPath { add(item) }
+                for case let item as URL in items where !item.hasDirectoryPath { add(item, fromFolder: true) }
             }
-            call.resolve(["paths": paths, "imported": paths.count, "existing": 0, "failed": failed, "skipped": skipped])
+            call.resolve(["paths": paths, "sidecars": sidecars, "imported": paths.count, "existing": 0, "failed": failed, "skipped": skipped])
         }
     }
     private static func copySong(_ url: URL) throws -> String? {

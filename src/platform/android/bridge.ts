@@ -1,5 +1,5 @@
 import { musicXmlPath } from '../../practice/midiLibrarySql'
-import { readManifest, manifestEntry, planImports, revision, type ChooseImport, type Planned, type Policy } from '../../practice/songImport'
+import { alternative, readManifest, manifestEntry, sidecarLesson, planImports, revision, type ChooseImport, type Planned, type Policy } from '../../practice/songImport'
 import { checkedSheet, maxSheetBytes, siblingPdf } from '../../practice/sheets'
 import { prefKeys } from '../../practice/librarySql'
 import { clientPref } from '../../utils/clientPrefs'
@@ -13,11 +13,11 @@ import { Directory, Filesystem } from '@capacitor/filesystem'
 import type { LibraryFile, MidiFileResult } from '../../types'
 import { basename, dirname, extname, join } from './path'
 
-type AndroidImportResult = { manifest?: string; paths: string[]; imported: number; existing: number; failed: number; skipped: number }
+type AndroidImportResult = { sidecars?: Record<string,string>; manifest?: string; paths: string[]; imported: number; existing: number; failed: number; skipped: number }
 
 export async function importAndroidLibrary(folder: boolean, choose: ChooseImport) {
   const report = await withAndroidSystemBars(() => folder ? files.importFolder() : files.importFiles({ multiple: true }))
-  const saved = await collectImports(report.paths, false, false, choose, report.manifest)
+  const saved = await collectImports(report.paths, false, false, choose, report.manifest, report.sidecars)
   return { ...report, moves: saved.moves, skipped: report.skipped + saved.skipped, paths: saved.paths, existing: saved.existing, imported: saved.paths.length - saved.existing, failed: report.failed + saved.failed }
 }
 
@@ -50,7 +50,7 @@ function stagingOptions(path: string, legacy: boolean) {
   if (ios && !legacy) options.path = 'MidiInbox' + path.slice(library.length)
   return options
 }
-function collectImports(paths: string[], recovering = false, legacy = false, choose?: ChooseImport, manifest?: string) {
+function collectImports(paths: string[], recovering = false, legacy = false, choose?: ChooseImport, manifest?: string, sidecars?: Record<string,string>) {
   const result = imports.then(async () => {
     const saved = { paths: [] as string[], existing: 0, failed: 0, skipped: 0, moves: [] as {oldPath:string; newPath:string}[] }
     const plans = new Map<string, Planned>()
@@ -64,6 +64,7 @@ function collectImports(paths: string[], recovering = false, legacy = false, cho
         const hash = await crypto.subtle.digest('SHA-256', base64ToBytes(data))
         const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,'0')).join('')
         const lesson = manifestEntry(lessons.get(path.split('/').slice(3).join('/')), digest)
+          ?? sidecarLesson(sidecars?.[path] ?? (/^file\./i.test(basename(path)) ? sidecars?.[dirname(path)] : undefined), path, digest)
         candidates.push({ path, digest, lesson })
       }
       const result = planImports(candidates, await practice.importInventory())
@@ -101,7 +102,8 @@ function collectImports(paths: string[], recovering = false, legacy = false, cho
         if (typeof data !== 'string') throw Error('Invalid staged file')
         const update = plan && (!previous || policy === 'update')
           ? { previous, lesson: revision(plan), digest: plan.digest } : undefined
-        const entry = await practice.importSong(target, data, info.mtime, update)
+        const extra = plan && previous && policy === 'both' ? alternative(plan) : undefined
+        const entry = await practice.importSong(target, data, info.mtime, update, extra)
         if (update && previous && previous.from !== target) saved.moves.push({ oldPath: previous.from, newPath: target })
         if (await practice.readSong(entry.path) !== data) throw Error('MIDI verification failed')
         if (recovering && !legacy && entry.path !== path) recovered.set(path, entry.path)

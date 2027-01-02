@@ -132,11 +132,14 @@ public class PraxianoFilesPlugin extends Plugin {
     private static final class ImportReport {
         final JSArray paths = new JSArray();
         String manifest;
+        final JSObject sidecars = new JSObject();
+        int sidecarBytes;
         int imported, existing, failed, skipped;
 
         JSObject result() {
             JSObject object = new JSObject();
             object.put("paths", paths);
+            object.put("sidecars", sidecars);
             if (manifest != null) object.put("manifest", manifest);
             object.put("imported", imported);
             object.put("existing", existing);
@@ -174,18 +177,25 @@ public class PraxianoFilesPlugin extends Plugin {
                     String name = cursor.getString(1);
                     if (DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(2))) {
                         pendingFolders.add(new Folder(id, new File(folder.destination, safeSegment(name))));
-                    } else if (folder.id.equals(rootId) && "Lessons.json".equals(name)) {
+                    } else if ((folder.id.equals(rootId) && "Lessons.json".equals(name)) || "file.json".equals(name)) {
+                        boolean sidecar = "file.json".equals(name);
+                        int limit = sidecar ? Math.min(65536, 4194304 - report.sidecarBytes) : 4194304;
+                        if (limit <= 0) continue;
                         Uri document = DocumentsContract.buildDocumentUriUsingTree(tree, id);
                         try (InputStream input = ctx.getContentResolver().openInputStream(document);
                              java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
                             byte[] buf = new byte[8192];
                             if (input == null) throw new IOException();
                             for (int n; (n = input.read(buf)) >= 0;) {
-                                if (out.size() + n > 4 * 1024 * 1024) throw new IOException();
+                                if (out.size() + n > limit) throw new IOException();
                                 out.write(buf, 0, n);
                             }
-                            report.manifest = out.toString("UTF-8");
-                        } catch (IOException e) { report.failed++; }
+                            if (sidecar) {
+                                String relative = folder.destination.getAbsolutePath().substring(libraryDir(ctx).getAbsolutePath().length());
+                                report.sidecars.put("/Library" + relative, out.toString("UTF-8"));
+                                report.sidecarBytes += out.size();
+                            } else report.manifest = out.toString("UTF-8");
+                        } catch (IOException e) { if (!sidecar) report.failed++; }
                     } else {
                         importDocument(ctx, DocumentsContract.buildDocumentUriUsingTree(tree, id),
                                 name, folder.destination, report);

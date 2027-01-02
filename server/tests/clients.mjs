@@ -1,3 +1,4 @@
+import { describe } from '../../src/practice/songImport.ts'
 import { zipSync } from 'fflate'
 import { songKey } from '../../src/utils/songIdentity.ts'
 import { newReport } from '../../src/sync/diagnostics.ts'
@@ -351,4 +352,13 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
   assert.notEqual(current.fingerprint,prior.fingerprint)
   assert.equal(current.progress,null)
   assert.equal((await receiver.db.sync('counts')).take,1)
+
+  const versions = (await scores.db.sync('inventory')).filter(s=>/\.(musicxml|mxl)$/.test(s.path))
+  await scores.db.sync('manage',{op:'details',items:versions.map(({path,digest})=>({path,digest,
+    lesson:{...describe(path,digest,randomUUID()),workId:'independent:sync-group',workTitle:'Study',custom:true,difficulty:'Beginner'}
+  }))})
+  await scores.sync()
+  await receiver.sync()
+  const linked = (await receiver.db.sync('inventory')).filter(s=>s.workKey==='independent:sync-group')
+  assert.deepEqual(linked.map(s=>s.listedDifficulty),['Beginner','Beginner'])
 })

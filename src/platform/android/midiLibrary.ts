@@ -1,6 +1,6 @@
 import { convertScore, type ScorePlayback } from '../../utils/scoreConversion'
 import { musicXmlPath, saveScoreSql, nativeMidiPath, playbackLookup, sourceIndexJoin, writtenScoreWrites, midiIndexWrites } from '../../practice/midiLibrarySql'
-import { checkReplacement, asCandidate, importInventory, lessonWrite, retireRevision, type Match, type Lesson } from '../../practice/songImport'
+import { checkReplacement, asCandidate, importInventory, lessonWrites, fileArrangement, retireRevision, type Match, type Lesson } from '../../practice/songImport'
 import { base64ToBytes, bytesToBase64 } from '../../utils/base64'
 import { statement, insertIndexedSong, moveIndexedSong, type SqlStatement, type SqlRow } from '../../practice/historySql'
 import { fileInfo, insertBlob, lyricsMetadata, libraryEntry, listMidi, midiStats, moveFile, pruneBlob, putFile, supportedSong } from '../../practice/midiLibrarySql'
@@ -63,13 +63,15 @@ export function mobileMidiLibrary(query: Query, batch: Batch) {
     }
     return parts.join('')
   }
-  async function save(path: string, data: string, mtime = Date.now(), update?: { previous?: Match; lesson?: Lesson; digest?: string }) {
+  async function save(path: string, data: string, mtime = Date.now(), update?: { previous?: Match; lesson?: Lesson; digest?: string }, extra?: Lesson) {
     if (!supportedSong.test(path) || !data) throw Error('Invalid library file')
     const bytes = base64ToBytes(data)
     const fingerprint = songKey(bytes.buffer)
     const hash = await crypto.subtle.digest('SHA-256', bytes)
     const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('')
     const ext = extname(path), stem = path.slice(0, -ext.length)
+    const lesson = update?.lesson ?? extra
+    if (lesson && lesson.digest !== digest) throw Error("Import checksum changed")
     const previous = update?.previous
     if ((await info(previous?.from ?? path))?.removed) throw Error("Restore this song from the Recycle Bin first.")
     const commands: Command[] = []
@@ -102,7 +104,8 @@ export function mobileMidiLibrary(query: Query, batch: Batch) {
       putFile(path, path, digest, bytes.length, mtime, fingerprint),
       insertIndexedSong(path, path),
       ...(previous && previous.digest !== digest ? [pruneBlob(previous.digest)] : []),
-      ...(update?.lesson ? [lessonWrite(path, update.lesson)] : []),
+      ...(lesson ? lessonWrites(path, lesson) :
+        previous?.digest === digest ? [] : fileArrangement(path,path,digest,score?.written?.title,score?.written?.composer)),
     ])
     return { path, existing: previous?.digest === digest && previous.from === path }
   }

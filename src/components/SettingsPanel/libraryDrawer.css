@@ -214,3 +214,34 @@ dialog.file-filters {
 @media (pointer: coarse) {
   .file-filters :is(input[type=search],select,button) { min-height: 44px; }
 }
+
+.library-version-picker {
+  margin: auto; padding: 0; width: min(480px, 94vw); max-height: 88dvh;
+  color: var(--text-primary); background: var(--panel); border: 1px solid var(--border2);
+  border-radius: 12px; font: 14px var(--font-ui); overscroll-behavior: contain;
+}
+.library-version-picker::backdrop { background: #0009; }
+.library-version-picker header, .library-version-picker > div > div {
+  display: flex; align-items: center; padding: 5px 8px; border-bottom: 1px solid var(--border2);
+}
+.library-version-picker header { position: sticky; top: 0; background: var(--panel); padding-left: 16px; }
+.library-version-picker button {
+  color: inherit; background: none; border: none; cursor: pointer; font: inherit;
+  border-radius: 7px; padding: 8px; min-width: 42px; min-height: 44px;
+}
+.library-version-picker button:hover { background: var(--bg-tile); }
+.library-version-picker button:disabled { opacity: .35; }
+.library-version-picker button[aria-pressed=true] svg { fill: currentColor; }
+.library-version-picker header div, .library-version-picker button:first-child {
+  flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere;
+}
+.library-version-picker small { display: block; color: var(--text-muted); margin-top: 4px; }
+.library-version-picker strong, .arrangement-count { color: var(--text-amber); }
+.arrangement-count { font-size: 12px; flex-shrink: 0; }
+.library-work {
+  display: flex; width: 100%; gap: 7px; align-items: center;
+  background: transparent; border: none; border-bottom: 1px solid var(--border-row);
+  color: var(--text-primary); font: 13px var(--font-ui); cursor: pointer; padding: 0 12px;
+}
+.library-work:hover { background: var(--bg-tile); }
+.library-work span { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,3 +1,4 @@
+import { difficulties, workKey } from '../practice/arrangements'
 import { musicXmlPath } from '../practice/midiLibrarySql'
 import { TagsManager } from './SettingsPanel/LibraryTags'
 import { clientPref, setClientPref } from '../utils/clientPrefs'
@@ -30,7 +31,7 @@ const bytes = (n: number) => (n < 1048576 ? Math.ceil(n / 1024) + ' KB' : (n / 1
 function title(s: LocalSong) {
   if (s.lesson) return s.lesson
   const fallback = describe(s.path, s.digest, '')
-  return { ...fallback, title: s.scoreTitle || fallback.title, artist: s.composer || fallback.artist }
+  return { ...fallback, difficulty: s.listedDifficulty ?? fallback.difficulty, title: s.scoreTitle || fallback.title, artist: s.composer || fallback.artist }
 }
 function index(rows: LocalSong[], key: (s: LocalSong) => string) {
   const map = new Map<string, LocalSong[]>()
@@ -61,6 +62,8 @@ const operations = [
   'Rename',
   'Song details',
   'Edit metadata',
+  'Group arrangements',
+  'Separate arrangements',
   'Generate filenames',
   'Replace file',
   'Favourite',
@@ -140,6 +143,7 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
   const favourites = useStore((s) => s.libraryFavourites)
   const tags = useStore((s) => s.songTags)
   const links = useLessonIndex((s) => s.links)
+  const works = useMemo(() => index(live, song => song.workKey || workKey(title(song))), [live])
   const groups = useMemo(() => libraryGroups(live, filter), [live, filter])
   const names = useMemo(() => filter === 'Same filename'
     ? index(live, (s) => leaf(s.path).toLowerCase()) : null, [live, filter])
@@ -195,7 +199,7 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
     const matches = contents.filter(s => {
       if (term) {
         const m = title(s)
-        if (![s.path, m.artist, m.title, m.category, m.notes, ...(tags[s.absolute] ?? [])]
+        if (![s.path, m.artist, m.title, m.workTitle, m.arrangement, m.difficulty, m.category, m.notes, ...(tags[s.absolute] ?? [])]
           .join(' ').toLowerCase().includes(term)) return false
       }
       if (groups) return groups.has(s) && (filter !== 'Missing partner' || !links[s.absolute])
@@ -346,7 +350,8 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
             ? String(days)
             : '',
     )
-    setDestination(op === 'Move folder' ? parent(folder) : '')
+    setDestination(op === 'Group arrangements' && selected.length > 1
+      ? first.workKey || workKey(title(first)) : op === 'Move folder' ? parent(folder) : '')
     setFile(undefined)
     setAction(op)
     setNotice('')
@@ -545,6 +550,21 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
           validation: score ? 'MusicXML parsed' : 'MIDI parsed',
         },
       })
+    } else if (action === 'Group arrangements' || action === 'Separate arrangements') {
+      const grouping = action === 'Group arrangements'
+      const target = works.get(destination)?.[0]
+      if (grouping && !target) throw Error('Choose the song to group these arrangements under.')
+      const name = target && (title(target).workTitle || [title(target).artist, title(target).title].filter(Boolean).join(' - '))
+      if (!confirm((grouping ? 'Group under ' + name + '?' : 'Make each selection an independent song?') +
+        ' Each file keeps its own difficulty and practice history. ' + synced)) return
+      await manage('details', { items: list.map(s => {
+        const m = title(s)
+        return { ...ref(s), lesson: {
+          ...m, id: m.id || crypto.randomUUID(), custom: true, updated: new Date().toISOString(),
+          workId: grouping ? destination : 'independent:' + crypto.randomUUID(),
+          workTitle: grouping ? name : undefined,
+        } }
+      }) })
     } else if (action === 'Edit metadata') {
       if (!confirm(synced)) return
       const patch = Object.fromEntries(
@@ -1017,6 +1037,7 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
                         <span>
                           {leaf(s.path)}<LyricsMark path={s.absolute} />
                           <small>
+                            {m.difficulty && m.difficulty + ' · '}{m.arrangement && m.arrangement + ' · '}
                             {parent(s.path) || 'Library'} · {bytes(s.size)} · {s.takes ?? 0} takes · v
                             {m.revision}
                             {s.removed ? ' · Deleted ' + new Date(s.removed).toLocaleDateString() : ''}
@@ -1055,6 +1076,19 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
                     ? targetRows[0].path
                     : targetRows.length + ' songs'}
             </strong>}
+            {action === 'Group arrangements' && (
+              <label>Song
+                <select value={destination} onChange={e => setDestination(e.target.value)}>
+                  <option value="">Choose a song</option>
+                  {[...works].map(([key, members]) => {
+                    const m = title(members[0])
+                    return <option key={key} value={key}>
+                      {m.workTitle || [m.artist,m.title].filter(Boolean).join(' - ')} · {members[0].path} ({members.length})
+                    </option>
+                  })}
+                </select>
+              </label>
+            )}
             {['Move', 'Copy', 'Move folder'].includes(action) && (
               <label>
                 Destination
@@ -1136,6 +1170,10 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
                   {first.takes} takes · {bytes(first.size)} · Revision {title(first).revision}
                 </p>
                 <small>SHA-256 {first.digest}</small>
+                <strong>Arrangements of {title(first).workTitle || title(first).title}</strong>
+                {works.get(first.workKey || workKey(title(first)))?.map(s => (
+                  <small key={s.absolute}>{s.path} · {title(s).difficulty || 'Unrated'} · {s.takes ?? 0} takes</small>
+                ))}
                 <strong>Previous revisions</strong>
                 {!revisions.length && <p>No previous revisions</p>}
                 {revisions.map((r) => (
@@ -1164,7 +1202,8 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
                     onChange={(e) => setEdit({ ...edit, difficulty: e.target.value })}
                   >
                     <option value="">—</option>
-                    {actions(['Simple', 'Easy', 'Medium', 'Hard'])}
+                    {actions(edit.difficulty && !difficulties.includes(edit.difficulty)
+                      ? [...difficulties, edit.difficulty] : difficulties)}
                   </select>
                 </label>
                 {selected.length === 1 && (
