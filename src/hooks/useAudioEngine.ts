@@ -34,8 +34,10 @@ const externalSelected = () => useStore.getState().audioEngine === 'external'
 const usesJzz = (engine: string) => engine === 'gm' || engine === 'external'
 
 function sendExternal(source: 'live' | 'preview' | 'song', bytes: ArrayLike<number>) {
-  const channel = useMidiSettings.getState().externalChannel
-  _externalNotes?.play(source, bytes, channel > 0 ? channel - 1 : source === 'song' ? null : 0)
+  const prefs = useMidiSettings.getState()
+  const gm = prefs.generalMidi && !prefs.vstMode
+  const channel = gm ? 0 : prefs.externalChannel
+  _externalNotes?.play(source, bytes, channel > 0 ? channel - 1 : source === 'song' ? null : 0, gm && source === 'song')
 }
 
 export function allExternalNotesOff() {
@@ -94,18 +96,11 @@ function initJZZ(): Promise<void> {
       await new Promise<void>((resolve) => {
         engine.and(function(this: any) { resolve() }).or(() => resolve())
       })
-      // ── Output: Praxiano's own synth unless the player chose a MIDI output in
-      // Settings → MIDI Keyboard. This used to be openMidiOut() with no
-      // name = "first MIDI output there is". Chromium hides Windows' GS
-      // Wavetable Synth, so with a USB keyboard plugged in, the first output
-      // was the KEYBOARD's own MIDI port — songs and live keys were sent
-      // back to the keyboard (silent on a controller without speakers).
-      // Confirmed with a simulated Launchkey port: JZZ opened it and the
-      // note went there. ──────────────────────────────────────────────────
+      // Basic always uses Tiny. Only open an explicitly selected external port.
       await midiPrefsReady
       const prefs = useMidiSettings.getState()
       const external = externalSelected()
-      const wanted = external ? prefs.externalOutput : prefs.gmOutput
+      const wanted = external ? prefs.externalOutput : ''
       if (external && wanted.startsWith('vst3:')) {
         const vst = window.electronAPI.vst
         useMidiSettings.setState({ vstLoading: true })
@@ -143,17 +138,13 @@ function initJZZ(): Promise<void> {
         await new Promise<void>((resolve) => {
           _JZZ().openMidiOut(wanted).and(function(this: any) {
             _port = this; _openOutput = wanted; _jzzReady = true
-            if (external) {
-              const port = this
-              _externalNotes = new ExternalMidiNotes(bytes => { try { port.send(bytes) } catch {} })
-              useMidiSettings.setState({ externalConnected: true })
-            }
-            console.log('[Praxiano GM] MIDI out:', this.name())
+            const port = this
+            _externalNotes = new ExternalMidiNotes(bytes => { try { port.send(bytes) } catch {} })
+            useMidiSettings.setState({ externalConnected: true })
             resolve()
           }).or(() => {
-            if (external) { _jzzReady = true; resolve(); return }
-            console.warn('[Praxiano GM] chosen MIDI output not available, using the built-in synth:', wanted)
-            openTiny().then(resolve)
+            _jzzReady = true
+            resolve()
           })
         })
       } else {
@@ -191,7 +182,7 @@ function ensureClickChannel() {
 function ensureHardwareChannel() {
   if (!_port) return
   try {
-    _port.send([0xCF, useMidiSettings.getState().gmOutput ? 0 : useInstrument.getState().program])
+    _port.send([0xCF, useInstrument.getState().program])
   } catch (e) {
     console.warn('[Praxiano GM] ensureHardwareChannel error:', e)
   }
@@ -384,7 +375,8 @@ export function playPracticeAccompaniment(note: number, velocity: number): () =>
   }
   if (engine === 'external') {
     const output = _externalNotes
-    const channel = useMidiSettings.getState().externalChannel
+    const prefs = useMidiSettings.getState()
+    const channel = prefs.generalMidi && !prefs.vstMode ? 0 : prefs.externalChannel
     const target = channel > 0 ? channel - 1 : 0
     output?.play('practice-left', [0x90 | ch, note, velocity], target)
     return () => output?.play('practice-left', [0x80 | ch, note, 0], target)
@@ -609,7 +601,7 @@ export function useAudioEngine() {
     if (externalSelected()) void reopenGmOutput().catch(console.error)
     const unsubscribe = useMidiSettings.subscribe((state, previous) => {
       if (!externalSelected()) return
-      if (state.externalChannel !== previous.externalChannel) {
+      if (state.externalChannel !== previous.externalChannel || state.generalMidi !== previous.generalMidi) {
         allExternalNotesOff()
         if (useStore.getState().playbackState === 'playing') useStore.getState().setPlaybackState('paused')
       }

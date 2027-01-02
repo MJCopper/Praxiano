@@ -76,7 +76,7 @@ Open **☰ → Practice Review** while the song is still selected.
 
 ## Pick up where you stopped
 
-Select the song in **Library** and choose **Learn or resume** for guided practice. To change how songs start, open **Settings → Practice → Practice mode**. You can set **Start Practice in Wait mode** and **Auto-start songs in Wait mode** separately.
+Select the song in **Library** and choose **Learn or resume** for guided practice. Praxiano remembers the **Wait** switch in **Practice Controls**. To start songs automatically, enable **Settings → Practice → General → Auto-start songs in Wait mode**.
 
 In **Progress**, select a day to see your takes. Compare the same hand, speed and passage. In Wait, look for fewer wrong presses and shorter pauses. With Wait off, look for missed notes and early or late playing.
 

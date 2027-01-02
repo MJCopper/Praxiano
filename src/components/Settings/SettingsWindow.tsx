@@ -29,17 +29,17 @@ const displayVersion = (v: string) => v.replace(/\.0$/, '')
 
 // A section collects only cards already present on the active page.
 const sections: { title: string; ids: SettingId[] }[] = [
-  { title: t`Practice guidance`, ids: ['toPlayShows', 'handsApart'] },
+  { title: t`Practice guidance`, ids: ['toPlayShows', 'handTags', 'reflectPianoRoll'] },
   { title: t`Waterfall and grid`, ids: ['rollZoom', 'barNumbers'] },
   { title: t`Musical information`, ids: ['musicalInfo'] },
-  { title: t`Playback display`, ids: ['closePanels', 'mutedOnRoll', 'explorerPause', 'saveTrackChanges'] },
+  { title: t`Playback display`, ids: ['mutedOnRoll', 'saveTrackChanges'] },
   { title: t`Playback timing`, ids: ['skipEmptyBars', 'tempoDisplay', 'tempoWarnings'] },
   { title: t`Chord recognition and names`, ids: ['chordTracking', 'chordReading', 'chordNaming'] },
   { title: t`Advanced notation`, ids: ['scoreWriting', 'scoreChords', 'scoreTriplets', 'scoreSwing', 'scoreVoices', 'scorePedal'] },
 ]
 function CardStack({ ids }: { ids: SettingId[] }) {
   const available = ids.filter(settingAvailable)
-  if (available[0] === 'fingerHints') return <div className="settings-fingering" role="group" aria-label={t`Fingering`}>
+  if (available[0] === 'handSize') return <div className="settings-fingering" role="group" aria-label={t`Fingering`}>
     {available.map(id => <SettingCard key={id} id={id} />)}
   </div>
   return (

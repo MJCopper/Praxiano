@@ -16,7 +16,6 @@ export function Instruments() {
   const audio = useStore((s) => s.audioEngine)
   const external = audio === 'external'
   const vst = useMidiSettings((s) => s.vstMode)
-  const gmDevice = useMidiSettings((s) => s.gmOutput)
   const held = useLiveKeys(s => s.midiHeldKeys.size > 0)
   const busy = useStore(s => s.playbackState === 'playing') || held
   const pedal = useMidiSettings((s) => s.sustainDown || !!(s.auxPedals & 2))
@@ -27,7 +26,7 @@ export function Instruments() {
         ? favourites
         : GM_NAMES.map((_, i) => i).filter((i) => group === 'all' || getGMGroup(i, false) === group)
   const visible = source.filter((i) => GM_NAMES[i].toLowerCase().includes(query.trim().toLowerCase()))
-  const routed = external || (audio === 'gm' && !!gmDevice)
+  const routed = external
   return (
     <details className="course-card pf-instruments">
       <summary>

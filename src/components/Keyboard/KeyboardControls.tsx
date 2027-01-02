@@ -46,7 +46,7 @@ export default function KeyboardControls({ dismiss, mobile }: { dismiss?: () => 
 
   const isDocked = keyboardMode === 'docked'
   const { info } = useLayoutChoice()
-  const promptEnabled = useStore(s => s.chordPrompterEnabled)
+  const practice = usePracticing()
   const prompting = useStore(s => s.chordPrompterOpen)
   const portableNow = !isDocked && isPortableSize(keyboardSize)
 
@@ -63,7 +63,6 @@ export default function KeyboardControls({ dismiss, mobile }: { dismiss?: () => 
   const hintCellRef = useRef<HTMLDivElement>(null)
   const hintRef = useRef<HTMLSpanElement>(null)
   const [hintShift, setHintShift] = useState(0)
-  const stepThroughEnabled = useStore(s => s.stepThroughEnabled)
   const training = useTraining(s => s.open)
   const hasSong = useStore(s => !!s.midi) && !training
   useLayoutEffect(() => {
@@ -87,7 +86,7 @@ export default function KeyboardControls({ dismiss, mobile }: { dismiss?: () => 
     ro.observe(row)
     window.addEventListener('resize', measure)
     return () => { ro.disconnect(); window.removeEventListener('resize', measure) }
-  }, [isDocked, stepThroughEnabled])
+  }, [isDocked])
 
   if (dismiss) {
     return (
@@ -101,8 +100,10 @@ export default function KeyboardControls({ dismiss, mobile }: { dismiss?: () => 
         <button onClick={() => { dismiss(); useStore.getState().setChordExplorerOpen(true) }}>{t`Chords`}</button>
         <button onClick={() => { dismiss(); useStore.getState().setScaleExplorerOpen(true) }}>{t`Scales`}</button>
         <ChordDisplayToggle />
-        {info === 'chords' && promptEnabled && hasSong && <button className="pf-piano-row" aria-pressed={prompting}
-          onClick={() => { dismiss(); useStore.getState().setChordPrompterOpen(!prompting) }}>{t`Chord prompter`}</button>}
+        {!practice && hasSong && <button className="pf-piano-row" aria-pressed={info === 'chords' && prompting}
+          onClick={() => { dismiss()
+            if (info !== 'chords') changeLayout({ info: 'chords' })
+            useStore.getState().setChordPrompterOpen(info !== 'chords' || !prompting) }}>{t`Chord prompter`}</button>}
         {!mobile && <>
         <button className="pf-piano-row" disabled={isDocked && undockBlocked} onClick={() => {
           dismiss()
@@ -208,11 +209,11 @@ export default function KeyboardControls({ dismiss, mobile }: { dismiss?: () => 
           line (below) is actively rendering; the line takes this spot instead. ── */}
       <div ref={hintCellRef} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', justifySelf: 'center', minWidth: 0 }}>
           <span ref={hintRef} style={{ display: 'inline-flex', alignItems: 'center', gap: 28, transform: `translateX(${hintShift}px)` }}>
-            {stepThroughEnabled && <StepArrow dir={-1} enabled={hasSong} />}
+            <StepArrow dir={-1} enabled={hasSong} />
             {!portableNow && <span style={{ fontSize: 11, color: 'var(--text-faint)', fontFamily: 'var(--font-ui)', userSelect: 'none', whiteSpace: 'nowrap' }}>
               {t`Shift+Click three keys or more to build & lock a chord`}
             </span>}
-            {stepThroughEnabled && <StepArrow dir={1} enabled={hasSong} />}
+            <StepArrow dir={1} enabled={hasSong} />
           </span>
       </div>
 
@@ -288,11 +289,10 @@ function OctaveButton({ dir, enabled, onClick }: { dir: 1 | -1; enabled: boolean
 
 // ── Shows total note + track count when a file is loaded ─────────────────────
 export function NoteSteps() {
-  const enabled = useStore(s => s.stepThroughEnabled)
   return <div className="pf-piano-row">
-    {enabled && <StepArrow dir={-1} enabled />}
+    <StepArrow dir={-1} enabled />
     <NoteCounter />
-    {enabled && <StepArrow dir={1} enabled />}
+    <StepArrow dir={1} enabled />
   </div>
 }
 

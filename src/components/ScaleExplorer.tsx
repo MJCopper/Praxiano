@@ -587,7 +587,7 @@ export default function ScaleExplorer() {
       setPos(kept ? explorerPosInWindow(kept, MODAL_WIDTH, MODAL_HEIGHT, MIN_TOP) : defaultPos(MODAL_HEIGHT))
       needsAnchorRef.current = true
       // unless switched off: Settings › Playback › Explorers pause playback
-      if (useStore.getState().playbackState === 'playing' && useStore.getState().explorerPausesPlayback) {
+      if (useStore.getState().playbackState === 'playing') {
         ;(window as any).__praxianoPlayer?.pause?.()
         useStore.getState().setPlaybackState('paused')
       }

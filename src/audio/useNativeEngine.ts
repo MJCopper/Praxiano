@@ -54,23 +54,6 @@ export const nativeSetMasterChorus = (v: number) => { _masterChorus = v; for (le
 export const nativeSetMasterTone = (v: number) => nativeCall('setToneDb', v * 12)
 export const nativeSetMasterCompressor = (enabled: boolean, preset: number) => nativeCall('setCompressor', enabled, preset)
 
-// ── Low latency follows the keyboards: off (sharing the sound card, so a
-// browser or video call keeps playing) unless a MIDI keyboard is connected.
-// A keyboard connecting (or found at startup) turns it on, the last one
-// unplugged turns it off; switching it by hand holds until the next of
-// those. Never saved, so every start begins from that rule. The rule itself
-// can be switched off (MIDI Keyboard › Sound & Latency: autoLowLatency). ──
-let _keyboards = new Set<string>()
-useMidiSettings.subscribe((m, previous) => {
-  if (m.devices === previous.devices) return
-  const now = new Set(m.devices.filter(d => d.connected && !d.virtual).map(d => d.key))
-  const fresh = [...now].some(k => !_keyboards.has(k))
-  const allGone = _keyboards.size > 0 && now.size === 0
-  _keyboards = now
-  if (!m.autoLowLatency || m.windowsDriver !== 'standard') return
-  if (fresh) setLowLatency(true)
-  else if (allGone) setLowLatency(false)
-})
 export function setLowLatency(on: boolean) {
   if (useMidiSettings.getState().nativeExclusive !== on) useMidiSettings.setState({ nativeExclusive: on })
   nativeCall('setExclusive', on)

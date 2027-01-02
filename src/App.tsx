@@ -502,7 +502,7 @@ export default function App({ mobile }: { mobile?: MobileUi }) {
           if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) break
           if ((e.target as HTMLElement | null)?.closest?.('[role="slider"], input[type="range"], select, [contenteditable="true"]')) break
           const s = useStore.getState()
-          if (!s.stepThroughEnabled || !s.midi || s.chordExplorerOpen || s.scaleExplorerOpen || s.lockedChordModalOpen || s.tapSession || isCountingIn()) break
+          if (!s.midi || s.chordExplorerOpen || s.scaleExplorerOpen || s.lockedChordModalOpen || s.tapSession || isCountingIn()) break
           e.preventDefault()
           stepEvents(e.key === 'ArrowRight' ? 1 : -1, e.shiftKey)
           break

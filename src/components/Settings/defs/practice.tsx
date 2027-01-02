@@ -1,13 +1,12 @@
-import { RangeControl } from '../../Practice/RangeControl'
 import { usePracticing } from '../../../piano/usePianoTransport'
 import { openSongByPath } from '../../../utils/queueControl'
 import {LearningPreferences} from '../../Workspace/LearningPreferences'
 import { isAndroidApp } from '../../../platform/android/runtime'
 import { useEffect, useState } from 'react'
 import { openLessonArranger, useArrangerPretend, type ArrangerPretend } from '../../../practice/arrangerHands'
-import { BookOpen, PanelLeftClose, Hand, Activity, Maximize2, StepForward, MessageSquareText, Music, Piano, HandMetal, Numbers, Tag } from 'lucide-react'
+import { BookOpen, Hand, Activity, MessageSquareText, Music, Piano, Numbers, Tag } from 'lucide-react'
 import { useStore } from '../../../store'
-import { Switch, InlineIcon, OptionBtn, FingerStepper } from '../controls'
+import { Switch, OptionBtn, FingerStepper } from '../controls'
 import { useDevPractice, pluggedSim, type PianistStyle } from '../../../practice/devPlay'
 import { useMidiSettings } from '../../../store/midiSettings'
 import type { SettingDef } from '../types'
@@ -33,9 +32,6 @@ import { parseMidiBuffer } from '../../../utils/midiParser'
 import { useListenThrough, songListenEnd, forgetListening } from '../../../practice/listenThrough'
 import { lessonNoticeKey } from '../../Practice/FirstLessonNotice'
 
-const PrompterIcon = () => (
-  <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect width="10" height="8" x="7" y="8" rx="1"/></svg>
-)
 
 // ── Dev Tools for practice mode (cards in defs/devtools.tsx). Dev-only words,
 // not translated. Everything plays through a simulated keyboard. ──
@@ -284,14 +280,7 @@ export function HandReadingPanel() {
 
 export const PRACTICE_DEFS: SettingDef[] = [
   {
-    id: 'learningPreferences', icon: StepForward, kind: 'choice', Control: LearningPreferences,
-  },
-  {
-    id: 'practiceWaitOnEntry', icon: Piano, kind: 'switch',
-    Control: () => {
-      const value = useStore(s => s.practiceWaitOnEntry)
-      return <Switch value={value} onChange={practiceWaitOnEntry => useStore.setState({ practiceWaitOnEntry })} label={t`Start Practice in Wait mode`} />
-    },
+    id: 'learningPreferences', icon: BookOpen, kind: 'choice', Control: LearningPreferences,
   },
   {
     id: 'practiceAutoStartWait', icon: Piano, kind: 'switch',
@@ -314,18 +303,6 @@ export const PRACTICE_DEFS: SettingDef[] = [
     },
   },
   {
-    // the same switch as practice mode › Hands (practice/handsApart.ts)
-    id: 'handsApart', icon: HandMetal, kind: 'switch',
-    Control: () => { const v = useStore(s => s.handsApart); return <Switch value={v} onChange={useStore.getState().setHandsApart} label={t`Hands apart`} /> },
-  },
-  {
-    id: 'octaveIn', icon: HandMetal, kind: 'choice', Control: RangeControl,
-  },
-  {
-    id: 'fingerHints', icon: HandMetal, kind: 'switch',
-    Control: () => { const v = useStore(s => s.fingerHints); return <Switch value={v} onChange={useStore.getState().setFingerHints} label={t`Suggested fingering`} /> },
-  },
-  {
     id: 'handSize', icon: Hand, kind: 'choice',
     Control: () => {
       const v = useStore(s => s.handSize)
@@ -346,24 +323,6 @@ export const PRACTICE_DEFS: SettingDef[] = [
   {
     id: 'practiceSummary', icon: MessageSquareText, kind: 'switch',
     Control: () => { const v = useStore(s => s.practiceSummaryEnabled); return <Switch value={v} onChange={useStore.getState().setPracticeSummaryEnabled} label={t`Session overview`} /> },
-  },
-  {
-    id: 'stepThrough', icon: StepForward, kind: 'switch',
-    Control: () => { const v = useStore(s => s.stepThroughEnabled); return <Switch value={v} onChange={useStore.getState().setStepThroughEnabled} label={t`Step Through`} /> },
-    Description: () => {
-      const arrow = (a: string) => <span style={{ color: 'var(--text-amber)', fontStyle: 'normal' }}>{a}</span>
-      return <>{t`Each press of`} {arrow('←')} {t`or`} {arrow('→')} {t`(or the arrows in the keyboard bar) steps back or forward to the next note or chord, plays it, lights it and moves the playhead there. Shift jumps a whole bar.`}</>
-    },
-  },
-  {
-    id: 'chordPrompter', icon: BookOpen, kind: 'switch',
-    Control: () => { const v = useStore(s => s.chordPrompterEnabled); return <Switch value={v} onChange={useStore.getState().setChordPrompterEnabled} label={t`Chord Prompter`} /> },
-    Description: () => <>{t`Shows past, current and upcoming chords during playback. Click`} <InlineIcon><PrompterIcon /></InlineIcon> {t`icon above keyboard to enable it.`}</>,
-  },
-  {
-    id: 'closePanels', icon: PanelLeftClose, kind: 'switch',
-    Control: () => { const v = useStore(s => s.autoCollapseDrawers); return <Switch value={v} onChange={useStore.getState().setAutoCollapseDrawers} label={t`Close panels on playback`} /> },
-    Description: () => <>{t`Automatically hide side panels during playback to maximize the piano roll view. Select`} <InlineIcon><Maximize2 size={10} /></InlineIcon> {t`to enter fullscreen.`}</>,
   },
   {
     id: 'handTags', icon: Tag, kind: 'switch',

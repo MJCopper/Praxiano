@@ -3,29 +3,24 @@ import { ComputerLayout } from '../ComputerLayout'
 import { shiftMidiRange } from '../../../store/midiSettings'
 import { useComputerPiano } from '../../../store/computerPiano'
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
-import { KeyboardMusic, Zap, Timer, Speaker, Feather, Copy, Footprints, Stethoscope, Wrench, RefreshCw, FileDown, Plug, Lightbulb } from 'lucide-react'
+import { KeyboardMusic, Timer, Feather, Copy, Footprints, Wrench, RefreshCw, Plug, Lightbulb } from 'lucide-react'
 import { useStore } from '../../../store'
 import { t } from '../../../utils/i18n'
 import { OptionBtn, Switch, SettingsDropdown, HelpText, GlanceLine, ZoomStepBtn, ButtonRow } from '../controls'
 import Tooltip from '../../Tooltip'
-import { useMidiSettings, MIDI_DEFAULTS, type ControlKind, type LiveResponse, type VelocityCurve } from '../../../store/midiSettings'
+import { useMidiSettings, type ControlKind, type VelocityCurve } from '../../../store/midiSettings'
 import { observeMidiActivity, rescanMidiDevices, clearStuckNotes, resetMidiInput, rangeOf, measureKeyboardRange, forgetKeyboard, showRangePromptForTest, pressRangeKeyForTest } from '../../../hooks/useMidiInput'
 import { keyCount, rangeLabel } from '../../../utils/keyboardRange'
 import { lightSetupFor, setLightSetup, tryKeyLights, lightChordForTest, litKeysOn } from '../../../hooks/keyLightsOutput'
 import { buildKeyLayoutRatios } from '../../../utils/keyLayout'
 import { isBlackKey } from '../../../utils/midiParser'
 import { choiceOf, setupForChoice, type KeyLightChoice } from '../../../utils/keyLights'
-import { reopenGmOutput } from '../../../hooks/useAudioEngine'
-import { getStartedStable } from '../../../hooks/useSamplesEngine'
-import { observeDiagnostics, getDelayBreakdown, getStats, counters, exportPerformanceLog, clearDiagnostics } from '../../../utils/midiDiagnostics'
+import { observeDiagnostics, getDelayBreakdown, counters } from '../../../utils/midiDiagnostics'
 import { sim, autoPlugModel, setAutoPlugModel } from '../../../utils/midiSimulator'
 import { confirmDialog } from '../../../utils/confirmController'
-import { useNativeAudio } from '../../../audio/nativeClient'
-import { NATIVE_AVAILABLE } from './audio'
 import type { SettingDef } from '../types'
 
 const set = (p: Parameters<ReturnType<typeof useMidiSettings.getState>['set']>[0]) => useMidiSettings.getState().set(p)
-const ms = (v: number | null, digits = 0) => (v === null ? '—' : `${v.toFixed(digits)} ms`)
 
 // ── Small building blocks ────────────────────────────────────────────────────
 function Row({ children, dim }: { children: ReactNode; dim?: boolean }) {
@@ -394,74 +389,6 @@ export function KeyLightsTestPanel() {
   )
 }
 
-// ── Live playing response ────────────────────────────────────────────────────
-const RESPONSES: { v: LiveResponse; label: string; hint: string }[] = [
-  { v: 'low', label: t`Low latency`, hint: t`Ideal for playing along — the quickest response` },
-  { v: 'balanced', label: t`Balanced`, hint: t`A middle way — your playing blends into the song's sound` },
-  { v: 'stable', label: t`Stable`, hint: t`For older computers whose sound crackles` },
-]
-
-function LiveResponseControl() {
-  const vst = useMidiSettings(s => s.vstMode)
-  const v = useMidiSettings(s => s.liveResponse)
-  const engine = useStore(s => s.audioEngine)
-  const started = getStartedStable()  // null until the Studio engine has started
-  const nativeExclusive = useMidiSettings(s => s.nativeExclusive)
-  const autoLow = useMidiSettings(s => s.autoLowLatency)
-  const manualDriver = useMidiSettings(s => s.windowsDriver !== 'standard')
-  const heading = (s: string) => <div style={{ fontSize: 9, fontWeight: 600, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--text-amber)', marginBottom: 6 }}>{s}</div>
-  return (
-    <div style={{ display: 'grid', rowGap: 14 }}>
-      <div style={{ minWidth: 0 }}>
-        {heading(engine === 'gm' ? t`With Basic` : engine === 'external' ? (vst ? t`With VST3` : t`With MIDI`) : t`With SoundFont`)}
-        {engine === 'gm' && <HelpText>{t`Basic plays your keys through the built-in synthesizer.`}</HelpText>}
-        {engine === 'external' && <HelpText>{vst ? t`Adjust the driver and buffer under Audio.` : t`Adjust latency on the receiving instrument.`}</HelpText>}
-        {engine === 'native' && <HelpText>{manualDriver ? t`Adjust the driver and buffer under Audio.` : nativeExclusive
-          ? t`Low Latency (Exclusive) requests direct access to your sound card.`
-          : t`Low Latency (Shared) lets other apps play audio. For less delay, choose Exclusive in Settings › Audio › SoundFont.`}</HelpText>}
-        {engine === 'samples' && (
-          <>
-            <ButtonRow>
-              {RESPONSES.map(r => <OptionBtn key={r.v} active={v === r.v} title={r.hint} oneLine onClick={() => set({ liveResponse: r.v })}>{r.label}</OptionBtn>)}
-            </ButtonRow>
-            <HelpText>{v === 'low'
-              ? t`Your keys skip the song's compressor and limiter, and are heard about 12 ms sooner.`
-              : v === 'balanced'
-                ? t`Your keys go through the song's compressor with it, so they sit in the same mix — about 12 ms later.`
-                : t`A larger sound buffer for computers whose sound crackles — about 10 ms later.`}</HelpText>
-            {started !== null && (v === 'stable') !== started && <HelpText>{t`The sound buffer size changes the next time Praxiano starts.`}</HelpText>}
-          </>
-        )}
-      </div>
-      {NATIVE_AVAILABLE && !manualDriver && (
-        <div style={{ minWidth: 0 }}>
-          {heading(t`When a keyboard is plugged in`)}
-          <SwitchRow label={t`Auto-switch to Exclusive`} value={autoLow} onChange={x => set({ autoLowLatency: x })} />
-          <HelpText>{t`Recommended when you play along on a keyboard and nothing else on the computer needs sound.`}</HelpText>
-          <HelpText><b style={{ fontWeight: 600, fontStyle: 'normal', color: 'var(--text-default)' }}>{t`Keyboard plugged in:`}</b> {t`The low latency driver switches to Exclusive.`}</HelpText>
-          <HelpText><b style={{ fontWeight: 600, fontStyle: 'normal', color: 'var(--text-default)' }}>{t`Keyboard unplugged:`}</b> {t`The low latency driver returns to Shared when the last keyboard disconnects.`}</HelpText>
-          <HelpText>{t`Turn this off to keep your selected mode. Standard is unaffected.`}</HelpText>
-        </div>
-      )}
-    </div>
-  )
-}
-
-// "Keyboard → speaker on this computer: about 44 ms" — at the right of the tab row
-function KeyToEarGlance() {
-  useDiag()
-  useMidiSettings(s => s.liveResponse)
-  const [, tick] = useState(0)
-  useEffect(() => { const id = setInterval(() => tick(n => n + 1), 1000); return () => clearInterval(id) }, [])
-  const b = getDelayBreakdown()
-  const st = getStats()
-  // two lines, so the tab names beside it keep to one line each
-  const style = { display: 'grid', fontSize: 10, fontFamily: 'var(--font-mono)', color: 'var(--text-inactive)', textAlign: 'right', lineHeight: 1.35, whiteSpace: 'nowrap' } as const
-  if (b.outputMs === null) return <span style={style}><span>{t`Keyboard → speaker`}</span><span>{t`can't be measured for this sound output`}</span></span>
-  const total = (st.avgInputMs ?? 0) + (st.avgHandleMs ?? 0) + b.synthBlockMs + b.chainMs + b.outputMs
-  return <span style={style}><span>{t`Keyboard → speaker`}</span><span>{t`on this computer: about`} <span style={{ color: 'var(--text-amber)' }}>{Math.round(total)} ms</span></span></span>
-}
-
 // "No keyboards connected" — at the right of the Keyboards tab row, only while none is
 function NoKeyboardsAside() {
   const devices = useMidiSettings(s => s.devices)
@@ -470,7 +397,7 @@ function NoKeyboardsAside() {
   return <span style={{ fontSize: 'var(--text-xs)', fontFamily: 'var(--font-ui)', color: 'var(--text-amber)' }}>{t`No keyboards connected`}</span>
 }
 
-export const TAB_ASIDES: Record<string, ComponentType> = { noKeyboards: NoKeyboardsAside, keyToSpeaker: KeyToEarGlance }
+export const TAB_ASIDES: Record<string, ComponentType> = { noKeyboards: NoKeyboardsAside }
 
 // ── Audio delay offset ───────────────────────────────────────────────────────
 function LatencyOffsetControl() {
@@ -495,27 +422,6 @@ function LatencyOffsetGlance() {
     <GlanceLine>
       {t`Measured`} {measured === null ? t`— not measurable` : `${measured} ms`} · {t`used`} <span style={{ color: 'var(--text-amber)' }}>{Math.max(0, (measured ?? 0) + off)} ms</span>
     </GlanceLine>
-  )
-}
-
-// ── General MIDI sound ───────────────────────────────────────────────────────
-function GmOutputControl() {
-  const gmOutput = useMidiSettings(s => s.gmOutput)
-  const outputs = useMidiSettings(s => s.outputs)
-  const missing = gmOutput && !outputs.some(o => o.port === gmOutput)
-  const options = [
-    { value: '', label: t`Praxiano's built-in synth` },
-    ...outputs.map(o => ({ value: o.port, label: o.name })),
-    ...(missing ? [{ value: gmOutput, label: t`${gmOutput} (not connected)` }] : []),
-  ]
-  return (
-    <>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
-        <SettingsDropdown value={gmOutput} options={options} onChange={(v) => { set({ gmOutput: v }); void reopenGmOutput() }} />
-      </div>
-      {missing && <HelpText>{t`That instrument isn't connected — General MIDI uses Praxiano's own synth until it's back.`}</HelpText>}
-      {!!gmOutput && !missing && <HelpText>{t`Pick only an instrument with its own sounds — a keyboard without speakers would play nothing.`}</HelpText>}
-    </>
   )
 }
 
@@ -603,57 +509,6 @@ function PedalsExtra() {
   return <HelpText>{t`The volume slider is off at first: many keyboards send it from a fader meant for recording software, which would quietly turn Praxiano down.`}</HelpText>
 }
 
-// ── Delay check ──────────────────────────────────────────────────────────────
-function DelayCheckControl() {
-  useDiag()
-  useMidiSettings(s => s.liveResponse)
-  const engine = useStore(s => s.audioEngine)
-  const [, tick] = useState(0)
-  useEffect(() => { const id = setInterval(() => tick(n => n + 1), 1000); return () => clearInterval(id) }, [])
-  const b = getDelayBreakdown()
-  const st = getStats()
-  const nativeMode = useNativeAudio(s => s.status?.mode)
-  const shared = engine === 'native' && nativeMode === 'shared'
-  // Not Row: its label column can shrink to nothing, so a long value ran over
-  // the label. Here the label keeps its longest word and the value wraps.
-  const line = (label: string, value: string, strong?: boolean) => (
-    <div key={label} style={{ display: 'grid', gridTemplateColumns: 'minmax(min-content, 1fr) auto', alignItems: 'center', columnGap: 8, minHeight: 22,
-      fontSize: 'var(--text-xs)', fontFamily: 'var(--font-ui)' }}>
-      <span style={{ color: strong ? 'var(--text-default)' : 'var(--text-inactive)' }}>{label}</span>
-      <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10, textAlign: 'right', color: strong ? 'var(--text-amber)' : 'var(--text-muted)' }}>{value}</span>
-    </div>
-  )
-  const total = b.outputMs === null ? null
-    : (st.avgInputMs ?? 0) + (st.avgHandleMs ?? 0) + b.synthBlockMs + b.chainMs + b.outputMs
-  return (
-    <div style={{ display: 'grid', gap: 1 }}>
-      {line(t`Notes measured`, st.notes ? String(st.notes) : t`none yet`)}
-      {line(t`Key reaching Praxiano`, st.avgInputMs !== null ? `${ms(st.avgInputMs, 1)} (${t`worst`} ${ms(st.worstInputMs, 1)})`
-        : st.implausibleInputs ? t`not measurable` : '—')}
-      {line(t`Praxiano handling the key`, st.avgHandleMs === null ? '—' : `${ms(st.avgHandleMs, 1)} (${t`worst`} ${ms(st.worstHandleMs, 1)})`)}
-      {line(t`Synth getting its turn`, b.externalOutput ? t`external` : `≤ ${ms(b.synthBlockMs, 1)}`)}
-      {line(engine === 'samples' ? t`Compressor & limiter` : t`Sound processing`, ms(b.chainMs))}
-      {line(shared ? t`Sound output (shared with other apps)` : t`Sound output (system + sound card)`, b.outputMs === null ? t`not measurable` : ms(b.outputMs))}
-      {line(t`Key → speaker, about`, total === null ? '—' : ms(total), true)}
-      {st.implausibleInputs > 0 && <HelpText>{t`Notes from a keyboard whose time stamps can't be when its keys arrived (one was over a second old; seen with Bluetooth MIDI on macOS): ${st.implausibleInputs}. They're left out of the time a key takes to reach Praxiano; the saved log keeps them.`}</HelpText>}
-    </div>
-  )
-}
-function DelayCheckExtra() {
-  return (
-    <>
-      <HelpText>{t`The sound output part is set by the system and your sound card: wired headphones or a USB audio interface lower it, Bluetooth raises it a lot.`}</HelpText>
-      <HelpText>{t`Start over forgets the notes measured so far; the fixed parts of the trip don't change.`}</HelpText>
-      <div style={{ marginTop: 8 }}>
-        <ButtonRow gap={6}>
-          <ActionBtn onClick={exportPerformanceLog} icon={<FileDown size={11} strokeWidth={1.5} />}>{t`Save log…`}</ActionBtn>
-          <ActionBtn onClick={clearDiagnostics}>{t`Start over`}</ActionBtn>
-        </ButtonRow>
-      </div>
-    </>
-  )
-}
-
 // ── Reset & repair ───────────────────────────────────────────────────────────
 function ToolsControl() {
   const resetSettings = async () => {
@@ -663,9 +518,7 @@ function ToolsControl() {
       buttons: [t`Reset`, t`Cancel`], destructiveIndex: 0,
     })
     if (choice !== 0) return
-    const hadGmOutput = useMidiSettings.getState().gmOutput !== MIDI_DEFAULTS.gmOutput
     useMidiSettings.getState().resetPrefs()
-    if (hadGmOutput) void reopenGmOutput()
   }
   return (
     <ButtonRow gap={6}>
@@ -680,13 +533,10 @@ export const MIDI_DEFS: SettingDef[] = [
   { id: 'computerKeyboard', icon: KeyboardMusic, kind: 'switch', Control: ComputerInput, Extra: ComputerInputOptions },
   { id: 'midiKeyboards', icon: KeyboardMusic, kind: 'choice', Control: KeyboardsControl },
   { id: 'midiReconnect', icon: Plug, kind: 'switch', Control: ReconnectControl, Extra: ReconnectExtra },
-  { id: 'liveResponse', icon: Zap, kind: 'choice', Control: LiveResponseControl, notice: true },
   { id: 'latencyOffset', icon: Timer, kind: 'choice', Control: LatencyOffsetControl, Glance: LatencyOffsetGlance },
-  { id: 'gmOutput', icon: Speaker, kind: 'choice', Control: GmOutputControl },
   { id: 'touchResponse', icon: Feather, kind: 'choice', Control: TouchControl, Extra: TouchExtra },
   { id: 'duplicateFilter', icon: Copy, kind: 'choice', Control: DuplicateControl, Glance: DuplicateGlance },
   { id: 'pedalsControls', icon: Footprints, kind: 'choice', Control: PedalsControl, Extra: PedalsExtra },
-  { id: 'delayCheck', icon: Stethoscope, kind: 'choice', Control: DelayCheckControl, Extra: DelayCheckExtra },
   { id: 'midiTools', icon: Wrench, kind: 'choice', Control: ToolsControl },
   { id: 'keyLights', icon: Lightbulb, kind: 'switch', Control: KeyLightsSwitch, Extra: KeyLightsExtra },
 ]

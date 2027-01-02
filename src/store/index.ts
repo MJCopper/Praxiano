@@ -361,10 +361,8 @@ interface PraxianoStore {
   soundfontDriver: 'samples' | 'native'
   setAudioEngine: (engine: 'gm' | 'samples' | 'native' | 'external') => void
 
-  chordPrompterEnabled: boolean
   chordPrompterOpen: boolean
   chordSequence: ChordEvent[]
-  setChordPrompterEnabled: (v: boolean) => void
   setChordPrompterOpen: (v: boolean) => void
   setChordSequence: (seq: ChordEvent[]) => void
 
@@ -528,23 +526,11 @@ interface PraxianoStore {
   showNoteNamesOnKeyboard: boolean
   setShowNoteNamesOnKeyboard: (v: boolean) => void
 
-  // ── Auto-collapse left/right drawers (library/settings + tracks) while
-  // playing, restore them on pause/stop/new-file-load. _preAutoCollapse*
-  // remembers what was actually open before auto-collapse hid it, so we
-  // only reopen what the user had open, not force both open unconditionally.
-  autoCollapseDrawers: boolean
-  // Step Through: → / ← step note by note, plus arrows in the keyboard footer
-  stepThroughEnabled: boolean
-  setStepThroughEnabled: (v: boolean) => void
-  // Opening the Chords or Scales Explorer pauses the song (Settings › Playback)
-  explorerPausesPlayback: boolean
-  setExplorerPausesPlayback: (v: boolean) => void
   // Settings › Playback › Muted tracks stay on the roll (off by default: muting takes a track off the roll as
   // always; on: a muted track's notes stay on the roll only). TEMPORARY, asked for by players until practice
   // mode (2.0) ships: review whether to keep it at the 2.0 release
   mutedOnRoll: boolean
   setMutedOnRoll: (v: boolean) => void
-  setAutoCollapseDrawers: (v: boolean) => void
 
   // ── Tracks panel's per-track color line doubles as a mini VU meter during
   // playback when this is on; always shows the plain static color when off. ──
@@ -1021,10 +1007,8 @@ export const useStore = create<PraxianoStore>((set, get) => ({
   velocityPanelOpen: false,
   setVelocityPanelOpen: (velocityPanelOpen) => set({ velocityPanelOpen }),
 
-  chordPrompterEnabled: false,
   chordPrompterOpen: false,
   chordSequence: [],
-  setChordPrompterEnabled: (chordPrompterEnabled) => set({ chordPrompterEnabled }),
   setChordPrompterOpen: (chordPrompterOpen) => set({ chordPrompterOpen }),
   setChordSequence: (chordSequence) => set({ chordSequence }),
 
@@ -1203,14 +1187,8 @@ export const useStore = create<PraxianoStore>((set, get) => ({
   showNoteNamesOnKeyboard: true,
   setShowNoteNamesOnKeyboard: (showNoteNamesOnKeyboard) => set({ showNoteNamesOnKeyboard }),
 
-  autoCollapseDrawers: false,
-  stepThroughEnabled: true,
-  setStepThroughEnabled: (stepThroughEnabled) => set({ stepThroughEnabled }),
-  explorerPausesPlayback: true,
-  setExplorerPausesPlayback: (explorerPausesPlayback) => set({ explorerPausesPlayback }),
   mutedOnRoll: false,
   setMutedOnRoll: (mutedOnRoll) => { syncMutedOnRoll(mutedOnRoll); set({ mutedOnRoll }) },
-  setAutoCollapseDrawers: (autoCollapseDrawers) => set({ autoCollapseDrawers }),
 
   trackVuColorEnabled: true,
   saveTrackChangesEnabled: true,
@@ -1312,7 +1290,10 @@ async function restoreLibraryPrefs() {
         (typeof bank === 'string' && /^custom:[^/\\]+\.sf[23]$/i.test(bank))) store.setSelectedSoundfont(bank)
     if (prefs.soundfontDriver === 'native' && navigator.userAgent.includes('Windows'))
       useStore.setState({ soundfontDriver: 'native' })
-    if (prefs.audioEngine === 'gm' || prefs.audioEngine === 'external') store.setAudioEngine(prefs.audioEngine)
+    const legacyPort = prefs.midiSettings?.gmOutput
+    if (prefs.audioEngine === 'gm' && typeof legacyPort === 'string' && legacyPort && !legacyPort.startsWith('vst3:')) {
+      store.setAudioEngine('external')
+    } else if (prefs.audioEngine === 'gm' || prefs.audioEngine === 'external') store.setAudioEngine(prefs.audioEngine)
     if (prefs.audioEngine === 'samples') store.setAudioEngine('samples')
     // Native (beta) is Windows-only; elsewhere fall back to Samples
     if (prefs.audioEngine === 'native') store.setAudioEngine(navigator.userAgent.includes('Windows') ? 'native' : 'samples')
@@ -1399,7 +1380,6 @@ async function restoreLibraryPrefs() {
     }
     store.setSettingsWindowFrame(restoreFrame(prefs.settingsWindowFrame))
     if (prefs.tempoDisplay === 'bpm' || prefs.tempoDisplay === 'percent') useStore.setState({ tempoDisplay: prefs.tempoDisplay })
-    if (typeof prefs.chordPrompterEnabled === 'boolean') store.setChordPrompterEnabled(prefs.chordPrompterEnabled)
     if (prefs.translationUpdates === 'download' || prefs.translationUpdates === 'wait') store.setTranslationUpdates(prefs.translationUpdates)
     {
       const tags: TagState = restoreTagState({ libraryTags: prefs.libraryTags, songTags: prefs.songTags, pinnedTags: prefs.pinnedTags })
@@ -1414,9 +1394,6 @@ async function restoreLibraryPrefs() {
     if (prefs.lhMaxFingers === 4 || prefs.lhMaxFingers === 5) store.setLhMaxFingers(prefs.lhMaxFingers)
     if (typeof prefs.showOctaveLabels === 'boolean') store.setShowOctaveLabels(prefs.showOctaveLabels)
     if (typeof prefs.showNoteNamesOnKeyboard === 'boolean') store.setShowNoteNamesOnKeyboard(prefs.showNoteNamesOnKeyboard)
-    if (typeof prefs.autoCollapseDrawers === 'boolean') store.setAutoCollapseDrawers(prefs.autoCollapseDrawers)
-    if (typeof prefs.stepThroughEnabled === 'boolean') store.setStepThroughEnabled(prefs.stepThroughEnabled)
-    if (typeof prefs.explorerPausesPlayback === 'boolean') store.setExplorerPausesPlayback(prefs.explorerPausesPlayback)
     if (typeof prefs.mutedOnRoll === 'boolean') store.setMutedOnRoll(prefs.mutedOnRoll)
     if (typeof prefs.trackVuColorEnabled === 'boolean') store.setTrackVuColorEnabled(prefs.trackVuColorEnabled)
     if (typeof prefs.saveTrackChangesEnabled === 'boolean') store.setSaveTrackChangesEnabled(prefs.saveTrackChangesEnabled)
@@ -1529,10 +1506,10 @@ const preferenceKeys = [
   'tapTempoMode', 'tempoWarningsEnabled', 'tempoWarningDismissed', 'handPlans', 'handsHeard',
   'lessonNoticeSeen', 'metronomeVolume', 'countInEnabled', 'skipEmptyBars', 'keepDrumCountIn',
   'samplesIntroduced', 'countInBars', 'tempoCorrections', 'noteEditorToolbarX',
-  'noteEditorToolbarY', 'explorerPositions', 'explorerScales', 'chordPrompterEnabled',
+  'noteEditorToolbarY', 'explorerPositions', 'explorerScales',
   'translationUpdates', 'reflectPianoRollOnKeyboard', 'showHandLetters', 'rhMaxFingers',
-  'lhMaxFingers', 'showOctaveLabels', 'showNoteNamesOnKeyboard', 'autoCollapseDrawers',
-  'stepThroughEnabled', 'explorerPausesPlayback', 'mutedOnRoll', 'trackVuColorEnabled',
+  'lhMaxFingers', 'showOctaveLabels', 'showNoteNamesOnKeyboard',
+  'mutedOnRoll', 'trackVuColorEnabled',
   'saveTrackChangesEnabled', 'keyboardMode', 'playbarVisible', 'playbarDistance',
   'dimBelowPlaybar', 'graphicsQuality', 'showFrameStats', 'hitEffectsEnabled', 'visualPreset',
   'selectedSoundfont', 'chordTrackingMode', 'chordFollowSubMode', 'chordFollowGroup',
@@ -1559,73 +1536,6 @@ const _unsubPrefs = useStore.subscribe((state, previous) => {
   }
 })
 
-// ── Auto-collapse drawers on playback — closes both the Tracks panel and
-// the Settings/Library panel while playing, restores whichever were
-// actually open on pause, stop, or a new file loading. ─────────────────────
-let _prevPlaybackStateForCollapse: PlaybackState | null = null
-let _prevMidiForCollapse: unknown = null
-let _drawersAutoCollapsed = false
-let _preCollapseTrackPanelOpen = false
-let _preCollapseSettingsPanelOpen = false
-// Seek operations (wheel-scrub, skip buttons) force a brief real
-// playing->paused->playing transition to get the audio engine to rebuild at
-// the new position — without this debounce, every one of those ~20ms blips
-// would restore the panels and immediately re-collapse them, visibly
-// flashing open. Only actually restore if playback is still non-playing
-// after the debounce window.
-let _restoreTimer: ReturnType<typeof setTimeout> | null = null
-const RESTORE_DEBOUNCE_MS = 150
-const _unsubCollapse = useStore.subscribe((state) => {
-  if (!state.autoCollapseDrawers) { _drawersAutoCollapsed = false; return }
-
-  // Identity of the loaded FILE, not the midi object — a Tap Tempo grid swap
-  // (setBeatGrid) makes a new midi object for the same file mid-playback
-  const fileId = state.midi ? ((state.midi as any)._origRaw ?? (state.midi as any)._raw ?? state.midi) : null
-  if (fileId !== _prevMidiForCollapse) {
-    _prevMidiForCollapse = fileId
-    if (_drawersAutoCollapsed) {
-      if (_restoreTimer) { clearTimeout(_restoreTimer); _restoreTimer = null }
-      _drawersAutoCollapsed = false
-      if (_preCollapseTrackPanelOpen) state.setTrackPanelOpen(true)
-      if (_preCollapseSettingsPanelOpen) state.setSettingsPanelOpen(true)
-    }
-  }
-
-  if (state.playbackState !== _prevPlaybackStateForCollapse) {
-    const wasPlaying = _prevPlaybackStateForCollapse === 'playing'
-    const isPlaying = state.playbackState === 'playing'
-    _prevPlaybackStateForCollapse = state.playbackState
-
-    if (isPlaying) {
-      if (_restoreTimer) { clearTimeout(_restoreTimer); _restoreTimer = null }
-      if (!_drawersAutoCollapsed) {
-        _preCollapseTrackPanelOpen = state.trackPanelOpen
-        _preCollapseSettingsPanelOpen = state.settingsPanelOpen
-        _drawersAutoCollapsed = true
-        if (state.trackPanelOpen) state.setTrackPanelOpen(false)
-        if (state.settingsPanelOpen) state.setSettingsPanelOpen(false)
-      }
-    } else if (wasPlaying && _drawersAutoCollapsed) {
-      if (_restoreTimer) clearTimeout(_restoreTimer)
-      _restoreTimer = setTimeout(() => {
-        _restoreTimer = null
-        if (useStore.getState().playbackState === 'playing') return // was just a blip
-        _drawersAutoCollapsed = false
-        if (_preCollapseTrackPanelOpen) useStore.getState().setTrackPanelOpen(true)
-        if (_preCollapseSettingsPanelOpen) useStore.getState().setSettingsPanelOpen(true)
-      }, RESTORE_DEBOUNCE_MS)
-    }
-  }
-})
-
-// ── HMR safety — this module registers module-scope useStore.subscribe()
-// listeners above. Vite hot-reloading this file re-runs all of that top-level
-// code without tearing down the previous run's subscriptions first, so
-// repeated edits during a dev session accumulate duplicate listeners, each
-// with its own stale closure state (e.g. _drawersAutoCollapsed out of sync
-// with a newer copy) — fighting each other and visibly flickering panel
-// open/close state. Disposing the old module's subscriptions before Vite
-// swaps it in prevents that pile-up. ──────────────────────────────────────────
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
     _libraryDisposed = true
@@ -1639,8 +1549,6 @@ if (import.meta.hot) {
     if (_trustTimer) clearTimeout(_trustTimer)
     _unsubPrefs()
     flushPrefs()
-    _unsubCollapse()
-    if (_restoreTimer) clearTimeout(_restoreTimer)
   })
 }
 

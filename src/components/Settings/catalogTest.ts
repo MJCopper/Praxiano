@@ -15,7 +15,7 @@ export function runCatalogTest(): number {
   const ids = SETTINGS.map(s => s.id)
   check(new Set(ids).size === ids.length, 'unique setting ids')
   const count = (g: string) => SETTINGS.filter(s => s.group === g).length
-  check([4, 10, 4, 7, 16, 11, 8, 1, 4, 20].join() === GROUPS.map(g => count(g.id)).join(), `group sizes ${GROUPS.map(g => count(g.id))}`)
+  check([5, 6, 4, 5, 10, 11, 8, 1, 4, 20].join() === GROUPS.map(g => count(g.id)).join(), `group sizes ${GROUPS.map(g => count(g.id))}`)
   check(SETTINGS.every(s => s.name && s.summary && (s.id === 'fullscreen' ? !s.description : s.description)), 'Fullscreen omits the setting description')
   check(SETTINGS.every(s => s.summary.split('\n').length <= 2 && s.summary.length <= 90), 'summaries are short (one line, or two at most)')
 

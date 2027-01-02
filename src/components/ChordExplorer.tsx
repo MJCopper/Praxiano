@@ -233,8 +233,8 @@ export default function ChordExplorer() {
   // Pause playback when modal opens (unless switched off: Settings › Playback)
   useEffect(() => {
     if (!chordExplorerOpen) return
-    const { playbackState, explorerPausesPlayback } = useStore.getState()
-    if (playbackState === 'playing' && explorerPausesPlayback) {
+    const { playbackState } = useStore.getState()
+    if (playbackState === 'playing') {
       ;(window as any).__praxianoPlayer?.pause?.()
       useStore.setState({ playbackState: 'paused' })
     }

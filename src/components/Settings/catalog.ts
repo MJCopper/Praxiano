@@ -27,13 +27,13 @@ export type SettingId =
   | 'sync'
   | 'saveTrackChanges' | 'tempoWarnings' | 'skipEmptyBars' | 'maxFingers'
   | 'scoreWriting' | 'scoreChords' | 'scoreTriplets' | 'scoreSwing' | 'scoreVoices' | 'scorePedal'
-  | 'learningPreferences' | 'practiceWaitOnEntry' | 'practiceAutoStartWait' | 'practiceSummary' | 'practiceFingering' | 'scoreFingering' | 'fingerHints' | 'handsApart' | 'octaveIn' | 'handSize' | 'toPlayShows' | 'stepThrough' | 'chordPrompter' | 'closePanels' | 'handTags' | 'trackVu'
+  | 'learningPreferences' | 'practiceAutoStartWait' | 'practiceSummary' | 'practiceFingering' | 'scoreFingering' | 'handSize' | 'toPlayShows' | 'handTags' | 'trackVu'
   | 'displaySystem' | 'accidentals' | 'chordTracking' | 'chordReading' | 'chordNaming'
-  | 'computerKeyboard' | 'keyRange' | 'showOctaves' | 'showNoteNames' | 'reflectPianoRoll' | 'explorerPause' | 'mutedOnRoll' | 'tempoDisplay'
+  | 'computerKeyboard' | 'keyRange' | 'showOctaves' | 'showNoteNames' | 'reflectPianoRoll' | 'mutedOnRoll' | 'tempoDisplay'
   | 'rollZoom' | 'barNumbers' | 'playbar' | 'graphicsQuality' | 'performanceMeter' | 'visualEffects'
   | 'fullscreen' | 'appZoom'
-  | 'midiKeyboards' | 'midiReconnect' | 'liveResponse' | 'latencyOffset' | 'gmOutput' | 'touchResponse' | 'duplicateFilter'
-  | 'pedalsControls' | 'delayCheck' | 'midiTools'
+  | 'midiKeyboards' | 'midiReconnect' | 'latencyOffset' | 'touchResponse' | 'duplicateFilter'
+  | 'pedalsControls' | 'midiTools'
   | 'resetSettings' | 'devReset' | 'devFreshWindow'
   | 'keyLights' | 'devKeyboard' | 'devKeyRange' | 'devKeyLights' | 'devExplorers' | 'devClosingWarning' | 'devQueue' | 'devOpenWith' | 'devNewVersion' | 'devPracticeKeys' | 'devPianist' | 'devListen' | 'devPracticeHistory' | 'devScore' | 'devHands' | 'devShareHands' | 'devArranger' | 'devLessonArranger' | 'devChoppedNotes'
 
@@ -51,21 +51,17 @@ export const GROUPS: GroupInfo[] = [
   { id: 'midi', name: t`MIDI Keyboard`, intro: t`Manage your keyboards`,
     tabs: [
       { key: 'devices', name: t`Keyboards`, ids: ['midiKeyboards', 'midiReconnect'], aside: 'noKeyboards' },
-      { key: 'latency', name: t`Sound & Latency`, ids: ['delayCheck', 'liveResponse', 'gmOutput'], aside: 'keyToSpeaker' },
-      { key: 'touch', name: t`Touch & pedals`, ids: ['touchResponse', 'pedalsControls'] },
+      { key: 'touch', name: t`Touch & pedals`, ids: ['touchResponse', 'pedalsControls', 'duplicateFilter'] },
       { key: 'lights', name: t`Key lights`, ids: ['keyLights'] },
-      { key: 'advanced', name: t`Advanced MIDI`, ids: ['latencyOffset', 'duplicateFilter'] },
     ] },
   { id: 'keyboard', name: t`Virtual Keyboard`, intro: t`Set up the keyboard` },
   { id: 'playback-editing', name: t`Playback`, intro: t`Shape playback`,
-    stack: [['skipEmptyBars', 'tempoDisplay', 'tempoWarnings'], ['closePanels', 'mutedOnRoll', 'explorerPause', 'saveTrackChanges']] },
+    stack: [['skipEmptyBars', 'tempoDisplay', 'tempoWarnings'], ['mutedOnRoll', 'saveTrackChanges']] },
   { id: 'practice', name: t`Practice`, intro: t`Tools for practising`,
     tabs: [
-      { key: 'practice-mode', name: t`Practice mode`, ids: ['practiceWaitOnEntry', 'practiceAutoStartWait', 'practiceSummary', 'toPlayShows', 'handsApart'] },
+      { key: 'practice-mode', name: t`General`, ids: ['practiceAutoStartWait', 'practiceSummary', 'toPlayShows', 'handTags', 'reflectPianoRoll'] },
       { key: 'learning', name: t`Learning`, ids: ['learningPreferences'] },
-      { key: 'guidance', name: t`Keyboard guidance`, ids: ['octaveIn', 'handTags', 'reflectPianoRoll'] },
-      { key: 'fingering', name: t`Fingering`, ids: ['fingerHints', 'handSize', 'maxFingers', 'practiceFingering', 'scoreFingering'] },
-      { key: 'tools', name: t`Practice tools`, ids: ['stepThrough', 'chordPrompter'] },
+      { key: 'fingering', name: t`Fingering`, ids: ['handSize', 'maxFingers', 'practiceFingering', 'scoreFingering'] },
     ] },
   { id: 'notation', name: t`Chords & Notation`, intro: t`Read chords and notes`,
     stack: [['displaySystem', 'accidentals'], ['chordTracking', 'chordReading', 'chordNaming'], ['scoreWriting', 'scoreChords', 'scoreTriplets', 'scoreSwing', 'scoreVoices', 'scorePedal']] },
@@ -95,7 +91,7 @@ export const SETTINGS: SettingInfo[] = [
     keywords: 'vst vst3 plugin instrument scan channel host latency' },
   { id: 'soundEngine', group: 'audio', name: t`Sound engine`, summary: t`Choose where Praxiano sends your notes.`,
     description: t`Choose Basic for built-in sounds, SoundFont for sampled instruments or MIDI for a connected instrument. Windows also supports VST3.`,
-    keywords: 'basic vst vst3 plugin instrument external midi loopmidi gm general midi studio samples native standard audio driver synth latency output delay exclusive shared low latency mode engine sound card soundfont sf2 sf3 download import fluid musescore generaluser' },
+    keywords: 'basic vst vst3 plugin instrument external midi gm general midi studio samples native standard audio driver synth latency output delay exclusive shared low latency mode engine sound card soundfont sf2 sf3 download import fluid musescore generaluser' },
   { id: 'soundFonts', group: 'audio', name: t`SoundFonts`, summary: t`Select or import a sound set.`,
     description: t`Select an installed sound set, download another or import your own. All SoundFont drivers use this selection.`,
     keywords: 'soundfont sf2 sf3 download import fluid musescore generaluser' },
@@ -116,9 +112,6 @@ export const SETTINGS: SettingInfo[] = [
     description: t`The changes you make in the Tracks panel (showing or hiding tracks, keyboard lights, mute) are saved with the song: they're counted in the Edits badge and saved with your other edits.\n\nTurn it off to keep them for this session only: they aren't saved with the song, and it opens as before next time. The Playback Editor always saves what you set there.`,
     keywords: 'save track mute eye show hide lights keyboard session remember' },
   // ── Practice
-  { id: 'practiceWaitOnEntry', group: 'practice', name: t`Start Practice in Wait mode`, summary: t`Set the Wait switch when you enter Practice.`,
-    description: t`Start with Wait on each time you enter Practice. You can change Wait from the Practice toolbar during a session.`,
-    keywords: 'practice wait default on entry' },
   { id: 'practiceAutoStartWait', group: 'practice', name: t`Auto-start songs in Wait mode`, summary: t`Get ready for the first note as soon as you select a song.`,
     description: t`When Wait is on, Practice starts waiting when you enter with a song open, select another song, or finish preparing a lesson from Practice.`,
     keywords: 'practice wait automatic start play next song library' },
@@ -150,17 +143,6 @@ export const SETTINGS: SettingInfo[] = [
   { id: 'toPlayShows', group: 'practice', name: t`To play`, summary: t`The chord to play next: the song's chords, or every note.`,
     description: t`What TO PLAY shows in practice mode. Chords: the song's chord where your next notes are, as the chord display reads it, steady even in fast passages. Every note: the exact notes of your part, a chord's name or a single note's, changing with every note. Right-click the chord in practice mode to see the chord you play instead, or to show its inversions on the keyboard.`,
     keywords: 'practice to play chord next notes footer' },
-  { id: 'handsApart', group: 'practice', name: t`Hands apart`, summary: t`In a piano part Praxiano arranged, the hands never bump into each other.`,
-    description: t`Turn on to keep your hands out of each other's way in a piano part Praxiano arranged. Where they would meet on the same keys, one of them plays an octave away.
-Only while you practise: the song itself, its other versions and anything you save stay as they are. The same switch is in practice mode, under Hands.`,
-    keywords: 'practice hands apart meet same key octave overlap collide easier rebuilt' },
-  { id: 'octaveIn', group: 'practice', name: t`Notes beyond your keyboard`, summary: t`Adapt, skip or accompany notes outside your range.`,
-    description: t`Choose how to handle notes outside your keyboard. In Wait, shift the whole keyboard automatically or follow the octave prompts. If a chord cannot fit, Praxiano plays the remaining notes. Your MIDI file stays unchanged.`,
-    keywords: 'practice keyboard short range keys octave beyond reach low high 61 49 37 32 25 automatic guided shift skip accompaniment' },
-  { id: 'fingerHints', group: 'practice', name: t`Suggested fingering`, summary: t`Finger numbers worked out by Praxiano where you haven't set your own.`,
-    description: t`Turn on to have Praxiano suggest a finger for every note you haven't fingered yourself, from the rules piano teachers use (stay in position, the thumb under in scales, the usual chord shapes, the thumb off black keys). 1 is the thumb and 5 the little finger, in both hands.
-It's only a suggestion: it can't know your hand or how the music is phrased, and it may not be the best technique for every passage. A teacher's fingering is better; your own numbers always win. Suggestions show hollow on the keyboard and grey on the score, and aren't saved with the song.`,
-    keywords: 'practice fingering suggested suggest automatic fingers numbers thumb help' },
   { id: 'maxFingers', group: 'practice', name: t`Max fingers`, summary: t`How many notes of a wide chord each hand takes.`,
     description: t`How many notes of a wide chord each hand takes when Praxiano works out the hands, before the rest goes to the other hand. The left hand counts from the bottom of the chord, the right from the top.`,
     keywords: 'left right hand fingers split chord max hand assignment colours' },
@@ -173,15 +155,6 @@ It's only a suggestion: it can't know your hand or how the music is phrased, and
   { id: 'scoreFingering', group: 'practice', name: t`Finger numbers on the score`, summary: t`Your finger numbers above and below the notes.`,
     description: t`Show right-hand fingering above the notes and left-hand fingering below them.`,
     keywords: 'score fingering fingers numbers' },
-  { id: 'stepThrough', group: 'practice', name: t`Step Through`, summary: t`Step through a song note by note with\n==←== and ==→==.`,
-    description: t`Each press of ← or → (or the arrows in the keyboard bar) steps back or forward to the next note or chord, plays it, lights it and moves the playhead there. Shift jumps a whole bar.`,
-    keywords: 'step through arrows next previous note chord solo transcribe learn slow' },
-  { id: 'chordPrompter', group: 'practice', name: t`Chord Prompter`, summary: t`Past, current and upcoming chords during playback.`,
-    description: t`Shows past, current and upcoming chords during playback. Click the prompter icon above the keyboard to show it.`,
-    keywords: 'chords prompter upcoming' },
-  { id: 'closePanels', group: 'playback-editing', name: t`Close panels on playback`, summary: t`Hide side panels while playing.`,
-    description: t`Automatically hides the side panels during playback to give the piano roll more room. Use Fullscreen to hide navigation as well.`,
-    keywords: 'drawer collapse panels presentation fullscreen' },
   { id: 'handTags', group: 'practice', name: t`Hand tags`, summary: t`Small L/R letters on hand-coloured keys.`,
     description: t`Prints a small L/R badge on hand-coloured keys, for colourblind players who can't rely on blue and orange alone.`,
     keywords: 'left right colorblind colourblind letters' },
@@ -220,9 +193,6 @@ It's only a suggestion: it can't know your hand or how the music is phrased, and
   { id: 'reflectPianoRoll', group: 'practice', name: t`Reflect on keyboard`, summary: t`Light the sounding notes while paused or scrubbing.`,
     description: t`While paused or scrubbing, the keyboard keeps lighting whatever notes are sounding at the playhead.`,
     keywords: 'scrub paused light keys' },
-  { id: 'explorerPause', group: 'playback-editing', name: t`Explorers pause playback`, summary: t`Opening the Chords or Scales Explorer pauses the song.`,
-    description: t`Opening the Chords Explorer or the Scales Explorer pauses the song, so it doesn't play over the chords you try.\nTurn it off to keep the song playing while you explore.`,
-    keywords: 'pause playback explorer chords scales stop song' },
   { id: 'mutedOnRoll', group: 'playback-editing', name: t`Muted tracks stay on the roll`, summary: t`Mute silences a track but keeps its notes on the piano roll.`,
     description: t`Turn on to keep a muted track's notes on the piano roll.\nOnly the roll changes: the keyboard, step-through and the Mixer still leave muted tracks out.`,
     keywords: 'mute muted hide eye track piano roll visible silence notes keep stay' },
@@ -261,15 +231,9 @@ It's only a suggestion: it can't know your hand or how the music is phrased, and
   { id: 'midiReconnect', group: 'midi', name: t`Reconnect automatically`, summary: t`Pick a keyboard up again when it's plugged back in.`,
     description: t`A keyboard you unplug and plug back in is picked up again straight away. When off, it waits until you press Rescan.`,
     keywords: 'reconnect rescan unplug plug usb' },
-  { id: 'liveResponse', group: 'midi', name: t`Playing live`, summary: t`How quickly a key you play is heard.`,
-    description: t`How quickly the keys you play are heard depends on the sound engine and the sound card.`,
-    keywords: 'latency delay lag responsiveness buffer low latency balanced stable crackle exclusive auto usb' },
-  { id: 'latencyOffset', group: 'midi', name: t`Audio delay offset`, summary: t`Line the screen up with what you hear.`,
+  { id: 'latencyOffset', group: 'audio', name: t`Audio delay offset`, summary: t`Line the screen up with what you hear.`,
     description: t`Praxiano measures how late your sound output plays and lights keys, counts in and reads taps to match. If it still feels off — Bluetooth headphones, or General MIDI played through an external instrument — shift it here. This moves the picture, not the sound: no setting can make a note arrive sooner.`,
     keywords: 'latency delay offset compensation sync bluetooth calibrate' },
-  { id: 'gmOutput', group: 'midi', name: t`General MIDI sound`, summary: t`Play General MIDI through Praxiano or an external instrument.`,
-    description: t`General MIDI plays through Praxiano's own synth. Choose a connected instrument here to hear it through a digital piano's or sound module's own sounds instead.`,
-    keywords: 'gm general midi output port device sound module digital piano external' },
   { id: 'touchResponse', group: 'midi', name: t`Touch response`, summary: t`How your playing strength turns into loudness.`,
     description: t`Soft makes gentle playing louder. Softer gives light touches an extra boost. Hard requires a firmer touch. Fixed plays every note at one level.\nYou can also ignore very light touches and cap the loudest.`,
     keywords: 'velocity curve sensitivity touch softer soft hard fixed minimum maximum dynamics' },
@@ -279,9 +243,6 @@ It's only a suggestion: it can't know your hand or how the music is phrased, and
   { id: 'pedalsControls', group: 'midi', name: t`Pedals & controls`, summary: t`Sustain pedal, wheels and key pressure from your keyboard.`,
     description: t`A keyboard can't tell Praxiano which pedals and controls it has, so each one shows as detected the first time you use it.\nSwitch any of them off to have Praxiano ignore it.`,
     keywords: 'sustain pedal sostenuto soft pitch bend modulation wheel aftertouch pressure expression volume' },
-  { id: 'delayCheck', group: 'midi', name: t`Delay check`, summary: t`How long the trip from your key to the speaker takes.`,
-    description: t`Play a few notes: Praxiano shows how long each part of the trip from your key to the speaker takes on this computer.\nSave a log to send along with a bug report.`,
-    keywords: 'latency delay diagnostic measure test log export performance report' },
   { id: 'midiTools', group: 'advanced', name: t`Reset & repair`, summary: t`Fix hanging notes or a confused keyboard.`,
     description: t`Clear stuck notes releases all keys and pedals. Reset MIDI input reconnects your keyboards.`,
     keywords: 'stuck hanging notes reset panic all notes off reconnect defaults' },

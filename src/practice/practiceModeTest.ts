@@ -170,16 +170,16 @@ async function checkPracticeMode(): Promise<number> {
     tracks: [{ index: 0, notes: rightHand }] } as unknown as ParsedMidi
   useMidiSettings.setState({ activeDevice: 'k', keyRanges: {} })
   useStore.setState({ midi: shortLesson, tracks: [track(0, 'piano')], keyboardSize: 25, keyboardOctave: 0, currentTime: 0, practiceFingering: true })
-  const { explorerPausesPlayback, scaleExplorerOpen, chordExplorerOpen } = useStore.getState()
+  const { scaleExplorerOpen, chordExplorerOpen } = useStore.getState()
   const paused = useStore.getState().playbackState
   try {
     for (const scale of [true, false]) {
-      useStore.setState({ explorerPausesPlayback: true, scaleExplorerOpen: scale, chordExplorerOpen: !scale })
+      useStore.setState({ scaleExplorerOpen: scale, chordExplorerOpen: !scale })
       PianoEngine.togglePlayback()
       check(!PianoEngine.transport().canToggle && useStore.getState().playbackState === paused,
         'an explorer that owns playback blocks the shared controls')
     }
-  } finally { useStore.setState({ explorerPausesPlayback, scaleExplorerOpen, chordExplorerOpen }) }
+  } finally { useStore.setState({ scaleExplorerOpen, chordExplorerOpen }) }
   const exportsBefore = activeExports.getState()
   try {
     activeExports.setState(exportsBefore + 1)

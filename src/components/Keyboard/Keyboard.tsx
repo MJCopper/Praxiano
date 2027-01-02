@@ -266,7 +266,6 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
   const explorerChordDisplay    = useStore((s) => s.explorerChordDisplay)
   // ── Chord sequence + prompter state ──────────────────────────────────────────
   const chordSequence = useStore((s) => s.chordSequence)
-  const chordPrompterEnabled = useStore((s) => s.chordPrompterEnabled)
   const chordPrompterOpen = useStore((s) => s.chordPrompterOpen)
   const setChordPrompterOpen = useStore((s) => s.setChordPrompterOpen)
   // ── currentTime itself is NOT subscribed here — it ticks ~60x/sec during
@@ -1084,7 +1083,7 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
                 </span>
               </Tooltip>
               {/* ── Prompter toggle — amber when open, dim when closed, faded when no file ─ */}
-              {chordPrompterEnabled && (
+              {midi && (
                 <Tooltip title={t`Chord Prompter`} description={t`Shows a scrolling past → current → next chord sequence alongside the chord name, synced to playback.`}>
                   <div
                     onClick={() => midi && setChordPrompterOpen(!chordPrompterOpen)}

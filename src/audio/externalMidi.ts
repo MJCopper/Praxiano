@@ -1,9 +1,10 @@
 const performanceControls = new Set([1, 7, 10, 11, 64, 66, 67, 91, 93])
 
-/** Route channel voice messages without changing the receiving instrument's preset. */
-export function externalMidiMessage(message: ArrayLike<number>, channel: number | null): number[] | null {
+/** Instrument mode protects the preset. General MIDI follows the song’s channels and programs. */
+export function externalMidiMessage(message: ArrayLike<number>, channel: number | null, generalMidi = false): number[] | null {
   const status = message[0]
   if (!(status >= 0x80 && status < 0xf0)) return null
+  if (generalMidi) return Array.from(message)
   const type = status & 0xf0
   if (type === 0xc0 || (type === 0xb0 && !performanceControls.has(message[1]))) return null
   const out = Array.from(message)
@@ -19,8 +20,8 @@ export class ExternalMidiNotes {
 
   constructor(private send: (bytes: number[]) => void) {}
 
-  play(source: string, original: ArrayLike<number>, channel: number | null) {
-    const message = externalMidiMessage(original, channel)
+  play(source: string, original: ArrayLike<number>, channel: number | null, generalMidi = false) {
+    const message = externalMidiMessage(original, channel, generalMidi)
     if (!message) return
     const type = message[0] & 0xf0
     this.channels.add(message[0] & 15)

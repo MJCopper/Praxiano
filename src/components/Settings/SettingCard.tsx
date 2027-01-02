@@ -18,7 +18,7 @@ export function richText(text: string): ReactNode {
 
 // ── One setting in the Settings window: icon + name (switch on the right),
 // full description, then its controls, glance lines and follow-up options.
-const desktopSettings = new Set<SettingId>(['soundFonts', 'saveTrackChanges', 'appZoom', 'resetSettings'])
+const desktopSettings = new Set<SettingId>(['trackVu', 'soundFonts', 'saveTrackChanges', 'appZoom', 'resetSettings'])
 
 export const settingAvailable = (id: SettingId) =>
   id === 'vstInstrument' ? !isAndroidApp && navigator.userAgent.includes('Windows') && !!window.electronAPI?.vst

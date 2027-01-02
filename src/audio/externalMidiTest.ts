@@ -15,6 +15,9 @@ export function runExternalMidiTest() {
   assert.equal(playbackTrackChange([piano, bass], [hidden, { ...bass, solo: true }]), 'player')
   assert.equal(playbackTrackChange([piano, bass], [piano]), 'player')
 
+  for (const message of [[0xc3, 41], [0xb3, 0, 1], [0x93, 60, 90]]) {
+    assert.deepEqual(externalMidiMessage(message, 0, true), message)
+  }
   assert.deepEqual(externalMidiMessage([0x9f, 60, 90], 0), [0x90, 60, 90])
   assert.deepEqual(externalMidiMessage([0x97, 60, 90], null), [0x97, 60, 90])
   for (const bytes of [[0xcf, 8], [0xbf, 0, 8], [0xbf, 32, 8], [0xf0, 0x7e, 0xf7]]) {

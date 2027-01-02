@@ -15,8 +15,6 @@ export function OutputButton({ close }: { close: () => void }) {
   const vstName = useMidiSettings(s => s.vstName)
   const external = useMidiSettings(s => s.externalOutput)
   const externalConnected = useMidiSettings(s => s.externalConnected)
-  const gmOutput = useMidiSettings(s => s.gmOutput)
-  const gmPresent = useMidiSettings(s => s.outputs.some(output => output.port === s.gmOutput))
 
   let endpoint = defaultName || t`Default audio device`
   let available = true
@@ -26,8 +24,6 @@ export function OutputButton({ close }: { close: () => void }) {
   } else if (engine === 'native') {
     available = nativePhase === 'running' && Boolean(nativeName)
     endpoint = available ? nativeName! : t`Low latency output unavailable`
-  } else if (engine === 'gm' && gmOutput && gmPresent) {
-    endpoint = gmOutput
   }
 
   return (

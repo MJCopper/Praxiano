@@ -63,7 +63,7 @@ function StudioMirror() {
 async function selectExternal(vstMode: boolean) {
   if (useStore.getState().audioEngine === 'native') await stopNative()
   const midi = useMidiSettings.getState()
-  const externalOutput = vstMode ? midi.lastVst : midi.lastMidi || midi.gmOutput
+  const externalOutput = vstMode ? midi.lastVst : midi.lastMidi
   midi.set({ vstMode, externalOutput })
   useStore.getState().setAudioEngine('external')
 }
@@ -128,6 +128,7 @@ function ExternalOutputControl() {
   const destination = useMidiSettings(s => s.externalOutput)
   const outputs = useMidiSettings(s => s.outputs)
   const channel = useMidiSettings(s => s.externalChannel)
+  const generalMidi = useMidiSettings(s => s.generalMidi) && !vstMode
   const connected = useMidiSettings(s => s.externalConnected)
   const set = useMidiSettings.getState().set
   const destinations = vstMode ? [
@@ -154,7 +155,14 @@ function ExternalOutputControl() {
       </ButtonRow>}
       {vstMode && scanError && <HelpText>{scanError}</HelpText>}
       <SettingsDropdown title={vstMode ? t`VST3 instrument` : t`MIDI output`} value={destination} options={destinations} onChange={value => set({ externalOutput: value })} />
-      <SettingsDropdown title={vstMode ? t`Instrument channel` : t`MIDI channel`} value={String(channel)} options={channels} onChange={value => set({ externalChannel: Number(value) })} />
+      {!vstMode && <>
+        <ButtonRow>
+          <OptionBtn active={!generalMidi} onClick={() => set({ generalMidi: false })}>{t`Instrument`}</OptionBtn>
+          <OptionBtn active={generalMidi} onClick={() => set({ generalMidi: true })}>{t`General MIDI`}</OptionBtn>
+        </ButtonRow>
+        <HelpText>{generalMidi ? t`Use the song’s instruments and MIDI channels.` : t`Keep the preset selected on your instrument.`}</HelpText>
+      </>}
+      {!generalMidi && <SettingsDropdown title={vstMode ? t`Instrument channel` : t`MIDI channel`} value={String(channel)} options={channels} onChange={value => set({ externalChannel: Number(value) })} />}
       {vstMode ? destination ? <>
         <HelpText>{loading ? t`Starting instrument…` : connected ? vstName : latency<0?t`Audio device disconnected. Check the driver or retry.`:t`Instrument unavailable. Retry or choose another output.`}</HelpText>
         {connected ? <ButtonRow>
@@ -162,13 +170,7 @@ function ExternalOutputControl() {
           <OptionBtn active={false} onClick={() => vst?.command('save')}>{t`Save state`}</OptionBtn>
         </ButtonRow> : supported && !loading && <OptionBtn active={false} onClick={() => void reopenGmOutput()}>{t`Retry`}</OptionBtn>}
       </> : null : <HelpText>{connected ? t`Connected` : destination ? t`MIDI output unavailable` : t`Select the same virtual MIDI port in Praxiano and your instrument.`}</HelpText>}
-      {NATIVE_AVAILABLE && !vstMode && <>
-        <HelpText>{t`On Windows, use loopMIDI to create a virtual MIDI port, then select that port in Praxiano and your instrument.`}</HelpText>
-        <ButtonRow>
-          <OptionBtn active={false} onClick={() => window.electronAPI.openExternal('https://www.tobias-erichsen.de/software/loopmidi.html')}>{t`Get loopMIDI`}</OptionBtn>
-        </ButtonRow>
-      </>}
-      {connected && <HelpText>{pedal ? t`Sustain pedal down` : t`Sustain pedal up`} · {t`Channel remembered per output`}</HelpText>}
+      {connected && <HelpText>{pedal ? t`Sustain pedal down` : t`Sustain pedal up`}{!generalMidi && <> · {t`Channel remembered per output`}</>}</HelpText>}
       {connected && <ButtonRow>
         <OptionBtn active={false} onClick={testExternalMidiOutput}>{t`Send test note`}</OptionBtn>
         <OptionBtn active={false} onClick={allExternalNotesOff}>{t`All notes off`}</OptionBtn>
@@ -209,7 +211,6 @@ function SoundEngineGlance() {
   const samplesStatus = useSoundfontState((s) => s.samplesStatus)
   const latencySec = useOutputLatency()
   const defaultName = useDefaultOutputName()
-  const gmExternal = useMidiSettings(s => s.outputs.some(o => o.port === s.gmOutput) ? s.gmOutput : '')
   const native = useNativeAudio((s) => s.status)
   const phase = useNativeAudio((s) => s.phase)
   const error = useNativeAudio((s) => s.error)
@@ -261,8 +262,8 @@ function SoundEngineGlance() {
   const rate = getSamplesSampleRate(), buffer = getSamplesBufferSec()
   return (
     <div style={box}>
-      <InfoRow label={t`Sound card`} marquee={audioEngine === 'gm' && gmExternal ? gmExternal : defaultName || t`Default output`} />
-      <InfoRow label={t`Mode`} marquee={`${audioEngine} ${gmExternal} ${samplesStatus} ${rate} ${buffer}`}>{audioEngine === 'gm' && gmExternal ? t`External instrument` : <>{t`Shared`}{audioEngine === 'samples' && samplesStatus === 'ready' && rate > 0 && <> · {kHz(rate)}{buffer > 0 && <> · {msOf(buffer)} {t`buffer`}</>}</>}</>}</InfoRow>
+      <InfoRow label={t`Sound card`} marquee={defaultName || t`Default output`} />
+      <InfoRow label={t`Mode`} marquee={`${audioEngine} ${samplesStatus} ${rate} ${buffer}`}>{<>{t`Shared`}{audioEngine === 'samples' && samplesStatus === 'ready' && rate > 0 && <> · {kHz(rate)}{buffer > 0 && <> · {msOf(buffer)} {t`buffer`}</>}</>}</>}</InfoRow>
       {latency}
     </div>
   )
@@ -274,14 +275,13 @@ function SoundEngineDescription() {
   const audioEngine = useStore((s) => s.audioEngine)
   if (audioEngine === 'external' && vstMode) return <>{t`Play a VST3 instrument hosted by Praxiano.`}</>
   if (audioEngine === 'external') return <>{t`Send notes to a MIDI device or another app. Select the same port as its MIDI input.`}</>
-  if (audioEngine === 'gm') return <>{t`Use Praxiano’s lightweight built-in synthesizer or the General MIDI device selected in MIDI Keyboard.`}</>
+  if (audioEngine === 'gm') return <>{t`Use Praxiano’s lightweight built-in synthesizer.`}</>
   return <>{t`Play sampled instruments with a SoundFont.`}</>
 }
 
 function LegacySoundFontDriver() {
   const standard = useStore(s => s.audioEngine === 'samples')
   const exclusive = useMidiSettings(s => s.nativeExclusive)
-  const auto = useMidiSettings(s => s.autoLowLatency)
   const loading = useSoundfontState(s => s.samplesStatus === 'loading')
   const [switching, setSwitching] = useState(false)
   const busy = switching || loading
@@ -307,7 +307,6 @@ function LegacySoundFontDriver() {
     <HelpText>{standard ? t`Use system audio with optional extra outputs.` : exclusive
       ? t`For the shortest delay, Praxiano requests exclusive access to the device. Other apps may be silent.`
       : t`Play with reduced delay while other apps use the same device.`}</HelpText>
-    {!standard && auto && <HelpText>{t`Connecting a MIDI keyboard selects Exclusive. Disconnecting the last one selects Shared. Change this in MIDI Keyboard › Sound & Latency.`}</HelpText>}
   </>
 }
 

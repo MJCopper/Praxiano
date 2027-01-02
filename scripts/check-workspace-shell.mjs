@@ -450,6 +450,7 @@ try {
           window.electronAPI.vst.command = cmd => { if (cmd === 'device') window.deviceOpened = 'vst' }
           window.midiStore.setState({ lastVst: 'vst3:test' })
         })
+        await page.locator('[data-setting-card="latencyOffset"]').waitFor()
         await button('ASIO').click()
         await page.waitForFunction(() => window.testDriver === 'asio')
         await button('Device, sample rate and buffer').click()
@@ -474,6 +475,10 @@ try {
           await button(name).click()
           await driver.waitFor({ state: 'hidden' })
         }
+        await button('General MIDI').click()
+        await page.waitForFunction(() => window.midiStore.getState().generalMidi)
+        await button('Instrument').click()
+        await page.waitForFunction(() => !window.midiStore.getState().generalMidi)
         await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Close', exact: true }).click()
         await page.locator('[data-player-menu]').click()
         const shortcut = page.getByRole('button', { name: 'VST Instrument', exact: true })
@@ -721,12 +726,12 @@ try {
       for (const [width,height] of sizes) {
         await page.setViewportSize({ width,height })
         await page.evaluate(() => window.store.getState().openSettingsWindow('practice'))
-        await dialog.locator('[data-setting-card=practiceWaitOnEntry]').waitFor()
+        await dialog.locator('[data-setting-card=practiceAutoStartWait]').waitFor()
         await page.waitForTimeout(125)
         const compact = await category.isVisible()
         if ((width <= 740 || height <= 480) && !compact) throw Error('Expected compact Settings')
         if (width === 812 && android && await content.evaluate(el=>el.clientWidth) < 800) throw Error('Landscape sidebar')
-        if (width === 640 && await dialog.locator('[data-setting-card=practiceWaitOnEntry] [role=switch]').evaluate(el=>el.getBoundingClientRect().bottom>innerHeight))
+        if (width === 640 && await dialog.locator('[data-setting-card=practiceAutoStartWait] [role=switch]').evaluate(el=>el.getBoundingClientRect().bottom>innerHeight))
           throw Error('Wait below fold')
         if (compact) {
           if (await dialog.locator('[data-settings-header]').evaluate(el=>el.offsetHeight>60)) throw Error('Two-row header')
@@ -734,20 +739,20 @@ try {
           await dialog.locator('[data-settings-search]').fill('mastery goals')
           await dialog.locator('[data-settings-result=learningPreferences]').waitFor()
           await dialog.locator('.settings-cancel').click()
-          await dialog.locator('[data-setting-card=practiceWaitOnEntry]').waitFor()
+          await dialog.locator('[data-setting-card=practiceAutoStartWait]').waitFor()
         }
         if (android && width === 375) {
           const guidance = dialog.locator('.settings-disclosure > button').first()
           await guidance.click()
           await page.setViewportSize({width:812,height:375})
-          await dialog.locator('[data-setting-card=handsApart]').waitFor()
+          await dialog.locator('[data-setting-card=handTags]').waitFor()
           await page.setViewportSize({width,height})
           const offset = await content.evaluate(el => { el.scrollTop = 180; return el.scrollTop })
           await page.keyboard.press('Control+f')
-          await dialog.locator('[data-settings-search]').fill('hands apart')
-          await dialog.locator('[data-settings-result=handsApart]').waitFor()
+          await dialog.locator('[data-settings-search]').fill('hand tags')
+          await dialog.locator('[data-settings-result=handTags]').waitFor()
           await dialog.locator('.settings-cancel').click()
-          await dialog.locator('[data-setting-card=handsApart]').waitFor()
+          await dialog.locator('[data-setting-card=handTags]').waitFor()
           if (await content.evaluate(el => el.scrollTop) < offset - 1) throw Error('Search lost scroll')
           await page.evaluate(()=>window.computer.useComputerPiano.setState({enabled:true}))
         }
@@ -770,7 +775,7 @@ try {
           await device.fill('Unsaved phone name')
           await page.keyboard.press('Control+f')
           await input.fill('wait')
-          await dialog.locator('[data-settings-result=practiceWaitOnEntry]').waitFor()
+          await dialog.locator('[data-settings-result=practiceAutoStartWait]').waitFor()
           if (android) {
             if (await dialog.evaluate(el => el.dispatchEvent(new Event('cancel',{cancelable:true}))))
               throw Error('Android Back closed settings during search')
@@ -2581,7 +2586,7 @@ try {
       await learningTab.focus()
       await page.keyboard.press('ArrowLeft')
     } else await settings.getByLabel('Section', {exact:true}).selectOption('0')
-    await setting('practiceWaitOnEntry').waitFor()
+    await setting('practiceAutoStartWait').waitFor()
     await checkSettings('Practice')
     await page.keyboard.press('Control+f')
     if (!(await search.evaluate((el) => el === document.activeElement)))
@@ -2589,7 +2594,7 @@ try {
     await search.fill('mastery goals')
     await settings.locator('[data-settings-result=learningPreferences]').waitFor()
     await settings.getByRole('button', { name: 'Clear search' }).click()
-    await setting('practiceWaitOnEntry').waitFor()
+    await setting('practiceAutoStartWait').waitFor()
     await settings.getByRole('button', { name: 'Close', exact: true }).click()
     if (
       await page
@@ -2655,7 +2660,7 @@ try {
       ]) {
         await page.setViewportSize({ width, height })
         await page.evaluate(() => window.store.getState().openSettingsWindow('practice'))
-        const waitSwitch = setting('practiceWaitOnEntry').getByRole('switch')
+        const waitSwitch = setting('practiceAutoStartWait').getByRole('switch')
         await waitSwitch.waitFor()
         if (!(await waitSwitch.evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight)))
           throw Error('Wait obscured at ' + width)

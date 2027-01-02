@@ -51,16 +51,14 @@ export function runTapTempoStoreTest(): number {
   S().setMidi(null)
   check(S().tapSession === null && S().songKey === null && S().metronomeEnabled === true, 'unload ends session too')
 
-  // 5. a live grid swap is not "a new file": auto-collapsed drawers stay collapsed
+  // Playback and grid changes preserve the user's panel selection.
   S().setMidi(fakeMidi([1, 2, 3]))
-  useStore.setState({ autoCollapseDrawers: true, trackPanelOpen: true, playbackState: 'stopped' } as any)
+  useStore.setState({ trackPanelOpen: true, playbackState: 'stopped' } as any)
   useStore.setState({ playbackState: 'playing' } as any)
-  check(S().trackPanelOpen === false, 'drawer auto-collapsed on play')
+  check(S().trackPanelOpen === true, 'playback leaves tracks open')
   S().setSongCorrection(S().songKey, { segments: [seg] })
-  check(S().trackPanelOpen === false, 'grid swap does not re-open drawers mid-playback')
-  S().setMidi(fakeMidi([7, 7, 7]))
-  check(S().trackPanelOpen === true, 'a real new file still restores drawers')
-  useStore.setState({ autoCollapseDrawers: false, playbackState: 'stopped' } as any)
+  check(S().trackPanelOpen === true, 'grid swap leaves tracks open')
+  useStore.setState({ playbackState: 'stopped' } as any)
 
   S().setTrackPanelOpen(false)
   S().setMidi(fakeMidi([4, 5, 6]))

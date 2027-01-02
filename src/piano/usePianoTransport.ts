@@ -17,7 +17,7 @@ function update() {
 }
 
 export function explorerPaused(s: ReturnType<typeof useStore.getState>) {
-  return s.explorerPausesPlayback && (s.chordExplorerOpen || s.scaleExplorerOpen)
+  return (s.chordExplorerOpen || s.scaleExplorerOpen)
 }
 
 export function playbackLocked(state = useStore.getState()) {

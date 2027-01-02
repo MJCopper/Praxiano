@@ -16,7 +16,7 @@
 | **F8** | Settings |
 | **F11** | Toggle fullscreen on Windows and Linux. |
 
-If the arrow keys do nothing, enable **Step Through** in **Settings → Practice → Practice tools**. Click outside any text field before using a shortcut. If the function keys control volume or brightness, hold **Fn** while pressing them.
+Step Through is always available when a song is loaded. Click outside any text field before using a shortcut. If the function keys control volume or brightness, hold **Fn** while pressing them.
 
 ## Fullscreen
 

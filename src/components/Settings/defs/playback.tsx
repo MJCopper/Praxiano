@@ -1,4 +1,4 @@
-import { TriangleAlert, Save, Pause, SkipForward, Gauge, Eye } from 'lucide-react'
+import { TriangleAlert, Save, SkipForward, Gauge, Eye } from 'lucide-react'
 import { useStore } from '../../../store'
 import { t } from '../../../utils/i18n'
 import { Switch, OptionBtn, SubLabel, HelpText, ButtonRow } from '../controls'
@@ -123,10 +123,6 @@ export const PLAYBACK_DEFS: SettingDef[] = [
         </ButtonRow>
       )
     },
-  },
-  {
-    id: 'explorerPause', icon: Pause, kind: 'switch',
-    Control: () => { const v = useStore(s => s.explorerPausesPlayback); return <Switch value={v} onChange={useStore.getState().setExplorerPausesPlayback} label={t`Explorers pause playback`} /> },
   },
   {
     id: 'mutedOnRoll', icon: Eye, kind: 'switch',

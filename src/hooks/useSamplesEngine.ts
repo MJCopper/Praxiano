@@ -21,7 +21,7 @@ import { eventCursor } from '../audio/eventCursor'
 import { createStudioSoundfontLoader } from '../audio/studioSoundfonts'
 import { studioScheduleChanged, studioLightsChanged } from '../audio/studioScheduleChanged'
 import { volumeAt, expressionAt, valueAt, volumeRatio } from '../audio/songVolume'
-import { useMidiSettings, latencyOffsetSec, midiPrefsReady } from '../store/midiSettings'
+import { latencyOffsetSec } from '../store/midiSettings'
 import { t } from '../utils/i18n'
 
 // ── GeneralUser GS outputs at a lower reference level than jzz-synth-tiny.
@@ -194,7 +194,7 @@ export function applyLiveRouting(): void {
   if (!worklet || !_gainNode || !_liveGainNode) return
   const midi = useStore.getState().midi as any
   const songUsesLiveCh = !!midi?.tracks?.some((t: any) => t.channel === LIVE_CH && !t.isDrum && t.notes?.length)
-  const direct = useMidiSettings.getState().liveResponse !== 'balanced' && !songUsesLiveCh
+  const direct = !songUsesLiveCh
   if (direct === _liveRoutedDirect) return
   try { worklet.disconnect(LIVE_OUTPUT) } catch {}
   worklet.connect(direct ? _liveGainNode : _gainNode, LIVE_OUTPUT)
@@ -209,10 +209,6 @@ export function getLiveChainDelaySec(): number {
 export function getSynthBlockSec(): number {
   return _ctx ? 128 / _ctx.sampleRate : 0
 }
-// Whether the running sound engine was started with the larger Stable buffer
-// (null = not started yet). The setting itself only applies on the next start.
-let _startedStable: boolean | null = null
-export function getStartedStable(): boolean | null { return _startedStable }
 export function getSamplesSampleRate(): number {
   return _ctx?.sampleRate ?? 0
 }
@@ -406,14 +402,7 @@ export async function initSamplesEngine(onProgress: (p: number) => void): Promis
 
   _synthInitP = (async () => {
     try {
-      // 'interactive' is Chromium's default today, set explicitly so a future
-      // default can't quietly slow live playing down. Stable playback asks
-      // for the larger buffer (measured: +10 ms, fewer crackles on a busy
-      // machine); read once here, so it takes effect on the next start.
-      await midiPrefsReady
-      const stable = useMidiSettings.getState().liveResponse === 'stable'
-      _ctx = new AudioContext({ latencyHint: stable ? 'playback' : 'interactive' })
-      _startedStable = stable
+      _ctx = new AudioContext({ latencyHint: 'interactive' })
 
       // ── Worklet: use ./ relative path so it resolves correctly in both dev
       // (http://localhost:5173/spessasynth_processor.min.js) and packaged
@@ -909,13 +898,7 @@ export function useSamplesEngine() {
       prevMidi = state.midi
       applyLiveRouting()
     })
-    let prevResp = useMidiSettings.getState().liveResponse
-    const unsubResp = useMidiSettings.subscribe((s) => {
-      if (s.liveResponse === prevResp) return
-      prevResp = s.liveResponse
-      applyLiveRouting()
-    })
-    return () => { unsubSong(); unsubResp() }
+    return unsubSong
   }, [])
 
   // ── Subscribe to playback state and engine changes ───────────────────────

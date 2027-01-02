@@ -9,7 +9,6 @@ import type { KeyLightSetup } from '../utils/keyLights'
 // every key press — a separate store keeps those updates from waking every
 // main-store subscriber. Settings persist under one `midiSettings` key in SQLite.
 
-export type LiveResponse = 'low' | 'balanced' | 'stable'
 const velocityCurves = ['softer', 'soft', 'normal', 'hard', 'fixed'] as const
 export type VelocityCurve = typeof velocityCurves[number]
 export type ControlKind =
@@ -26,8 +25,6 @@ export interface MidiPrefs {
   selectedDevices: string[]       // device keys (cleaned model names) to listen to in 'selected' mode
   autoReconnect: boolean          // a re-plugged keyboard is listened to again without a click
   nativeExclusive: boolean
-  autoLowLatency: boolean         // Native: a keyboard plugged in switches to Exclusive, the last one out back to Shared
-  liveResponse: LiveResponse
   latencyOffsetMs: number         // manual alignment on top of the measured output delay
   velocityCurve: VelocityCurve
   fixedVelocity: number           // 1-127, used by the 'fixed' curve
@@ -42,7 +39,7 @@ export interface MidiPrefs {
   lastMidi: string
   externalOutput: string
   externalChannel: number         // 0 = song channels, 1–16 = single channel
-  gmOutput: string                // '' = Praxiano's built-in General MIDI synth, else a MIDI output port name
+  generalMidi: boolean
   seenDevices: string[]           // keyboards that already got their first-connection Settings pop-up
   lastDevice: string              // last keyboard actually played
   keyRanges: Record<string, KeyRange> // device key -> its lowest and highest key, as the player pressed them
@@ -55,10 +52,8 @@ export const MIDI_DEFAULTS: MidiPrefs = {
   listenMode: 'all',
   selectedDevices: [],
   autoReconnect: true,
-  autoLowLatency: true,
   nativeExclusive: false,
   windowsDriver: 'standard',
-  liveResponse: 'low',
   latencyOffsetMs: 0,
   velocityCurve: 'normal',
   fixedVelocity: 100,
@@ -72,7 +67,7 @@ export const MIDI_DEFAULTS: MidiPrefs = {
     sustain: true, sostenuto: true, soft: true, pitchBend: true, modWheel: true,
     channelPressure: true, polyPressure: true, expression: true, volume: false,
   },
-  gmOutput: '',
+  generalMidi: false,
   outputChannels: {},
   vstMode: false,
   lastVst: '',
@@ -183,7 +178,7 @@ const pickPrefs = (s: MidiPrefs): MidiPrefs =>
 // ── Load once at startup; anything missing or malformed falls back to the default
 export const midiPrefsReady: Promise<void> = (async () => {
   try {
-    const prefs = await window.electronAPI?.getPrefs?.(['midiSettings'])
+    const prefs = await window.electronAPI?.getPrefs?.(['midiSettings', 'audioEngine'])
     const saved = prefs?.midiSettings
     if (saved && typeof saved === 'object') {
       const merged: Partial<MidiPrefs> = {}
@@ -204,17 +199,31 @@ export const midiPrefsReady: Promise<void> = (async () => {
           : k === 'keyLights' ? Object.fromEntries(Object.entries(v).filter(([, l]) => validLights(l)))
           : v
       }
+      const legacyPort = typeof saved.gmOutput === 'string' && !saved.gmOutput.startsWith('vst3:') ? saved.gmOutput : ''
+      if (legacyPort) {
+        if (prefs.audioEngine === 'gm') {
+          merged.externalOutput = legacyPort
+          merged.generalMidi = true
+        } else if (!merged.lastMidi && (!merged.externalOutput || merged.externalOutput.startsWith('vst3:'))) {
+          merged.lastMidi = legacyPort
+          merged.generalMidi = true
+        }
+      }
       // Older preferences stored the selected instrument or port in one field.
       const output = merged.externalOutput ?? ''
       if (output) merged.vstMode = output.startsWith('vst3:')
       if (merged.vstMode) merged.lastVst = output
-      else merged.lastMidi = output
+      else if (output) merged.lastMidi = output
       if (!merged.lastVst?.startsWith('vst3:')) merged.lastVst = ''
       if (merged.lastMidi?.startsWith('vst3:')) merged.lastMidi = ''
-      // Automatic mode follows connected keyboards, not yesterday's device state.
-      if (merged.autoLowLatency !== false) delete merged.nativeExclusive
       merged.windowsDriver = windowsDriver(merged.windowsDriver)
       useMidiSettings.setState(merged)
+      if (legacyPort) {
+        // Save the engine and destination together, retiring the old Basic output.
+        const midiSettings = pickPrefs(useMidiSettings.getState())
+        const patch = prefs.audioEngine === 'gm' ? { audioEngine: 'external', midiSettings } : { midiSettings }
+        void window.electronAPI?.setPrefs?.(patch)?.catch(() => {})
+      }
     }
   } catch {}
   useMidiSettings.setState({ prefsLoaded: true })
