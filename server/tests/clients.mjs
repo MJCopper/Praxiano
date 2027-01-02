@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite'
 import { describe } from '../../src/practice/songImport.ts'
 import { zipSync } from 'fflate'
 import { songKey } from '../../src/utils/songIdentity.ts'
@@ -73,7 +74,7 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
       sync: (preview = false) => synchronize(options, hooks, preview),
       inspect: async (verify = false, wifiDeferred = false) => {
         const report = newReport()
-        const readOnly = new Set(['meta','inventory','history','attempts','read','bases','remote','unpinned'])
+        const readOnly = new Set(['meta','inventory','history','attempts','read','bases','remote','unpinned','policy','purges'])
         await synchronize(options, { ...hooks, report, verify, wifiDeferred,
           local: (action,input) => {
             assert.ok(readOnly.has(action), 'Preview attempted to write ' + action)
@@ -276,6 +277,10 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
   await a.sync()
   assert.equal((await b.db.sync('counts')).take,0)
   assert.equal((await a.db.sync('counts')).take,0)
+  await b.inspect()
+  assert.equal(b.previewCounts().take, 0)
+  assert.equal(b.previewCounts().checkpoint, 0)
+  assert.deepEqual({...await b.db.sync('sharedCounts')}, b.previewCounts())
   a.db.save(a.path,{v:1,sessions:[{id:101,notes:1,takes:[{at:102,hand:'R',realSec:1}]}]})
   await a.sync()
   await b.sync()
@@ -355,10 +360,141 @@ test('independent libraries sync songs, progress, checkpoints and renames', asyn
 
   const versions = (await scores.db.sync('inventory')).filter(s=>/\.(musicxml|mxl)$/.test(s.path))
   await scores.db.sync('manage',{op:'details',items:versions.map(({path,digest})=>({path,digest,
-    lesson:{...describe(path,digest,randomUUID()),workId:'independent:sync-group',workTitle:'Study',custom:true,difficulty:'Beginner'}
+    lesson:{...describe(path,digest,randomUUID()),workId:'independent:sync-group',workTitle:'Study',custom:true,difficulty:'Beginner',
+      arrangement:'Edition',arranger:'Editor',aliases:['Alias'],hasFingering:true,hasLyrics:true,hasChords:true,sourceId:path.split(/[\\/]/).pop()}
   }))})
   await scores.sync()
   await receiver.sync()
   const linked = (await receiver.db.sync('inventory')).filter(s=>s.workKey==='independent:sync-group')
   assert.deepEqual(linked.map(s=>s.listedDifficulty),['Beginner','Beginner'])
+  assert.equal(new Set(linked.map(s=>s.lesson.sourceId)).size,2)
+  assert(linked.every(s=>s.lesson.hasLyrics && s.lesson.hasFingering && s.lesson.hasChords && s.lesson.aliases[0]==='Alias'))
+  const display = receiver.lib.files().filter(f=>f.workKey==='independent:sync-group')
+  assert.equal(display.length,2)
+  assert(display.every(f=>f.workTitle==='Study' && f.arranger==='Editor' && f.searchTerms.includes('Alias')))
+
+  // The uploader has no lesson manifest. The recipient must not reinterpret
+  // a renamed path, or the two devices will group the same file differently.
+  options.folder = 'Parity'
+  const owner = create('Owner'), peer = create('Peer')
+  const songPath = (app,name) => join(app.lib.root(),'Parity',name+'.mid')
+  const original = songPath(owner,'First - Original')
+  const renamed = songPath(owner,'Second - Renamed')
+  owner.lib.write(original,bytes)
+  owner.lib.move([{oldPath:original,newPath:renamed}])
+  await owner.sync()
+  await peer.sync()
+  const entry = async app => (await app.db.sync('inventory'))[0]
+  const originalEntry = await entry(owner)
+  const remoteEntry = await entry(peer)
+  for (const key of ['artist','title','workKey']) assert.equal(remoteEntry[key],originalEntry[key])
+  const changeArtist = async (app, artist) => {
+    const {path,digest,lesson} = await entry(app)
+    await app.db.sync('manage',{op:'details',items:[{path,digest,lesson:{...lesson,artist,custom:true}}]})
+  }
+  await changeArtist(peer,'Local edit')
+  const moved = songPath(owner,'New location')
+  owner.lib.move([{oldPath:renamed,newPath:moved}])
+  await owner.sync()
+  await peer.sync()
+  await owner.sync()
+  assert.equal((await entry(peer)).artist,'Local edit')
+  assert.equal((await entry(owner)).artist,'Local edit')
+  assert.equal((await entry(peer)).path,songPath(peer,'New location'))
+  await changeArtist(owner,'Owner edit')
+  await changeArtist(peer,'Peer edit')
+  await owner.sync()
+  assert((await peer.inspect()).items.conflict?.length)
+  await peer.sync()
+  assert.equal((await entry(peer)).artist,'Peer edit')
+
+  assert.ok(originalEntry.uid)
+  assert.equal(remoteEntry.uid,originalEntry.uid)
+  assert.equal((await entry(owner)).uid,originalEntry.uid)
+  const manageDir=(app,op,extra)=>app.db.sync('manage',{op,items:[],...extra})
+  const dirName='Parity/Empty'
+  await manageDir(owner,'move',{create:[dirName]})
+  await owner.sync()
+  await peer.sync()
+  assert((await peer.db.sync('policy')).folders.includes(dirName))
+  const firstId=(await peer.db.sync('policy')).ids[dirName]
+  assert.equal(firstId,(await owner.db.sync('policy')).ids[dirName])
+  const newName='Parity/Moved'
+  await manageDir(owner,'move',{drop:dirName,create:[newName],moveTo:newName})
+  await owner.sync()
+  await peer.sync()
+  assert.equal((await peer.db.sync('policy')).ids[newName],firstId)
+  assert(!(await peer.db.sync('policy')).folders.includes(dirName))
+  await manageDir(peer,'move',{drop:newName,create:[dirName],moveTo:dirName})
+  await peer.sync()
+  await owner.sync()
+  assert.equal((await owner.db.sync('policy')).ids[dirName],firstId)
+  await manageDir(peer,'trash',{drop:dirName})
+  await peer.sync()
+  await owner.sync()
+  assert(!(await owner.db.sync('policy')).folders.includes(dirName))
+  await manageDir(owner,'restore',{binFolder:dirName,create:[dirName]})
+  await owner.sync()
+  await peer.sync()
+  assert((await peer.db.sync('policy')).folders.includes(dirName))
+  options.folder=''
+  await manageDir(owner,'retention',{days:60})
+  await owner.sync()
+  await peer.sync()
+  assert.equal((await peer.db.sync('policy')).days,60)
+  const replica=create('Restored')
+  await replica.sync()
+  assert.equal((await replica.db.sync('policy')).days,60)
+  assert((await replica.db.sync('policy')).folders.includes(dirName))
+  options.folder='Parity'
+  await peer.sync()
+  await replica.sync()
+  const restored = new DatabaseSync(join(dir,'Restored','history.sqlite'),{readOnly:true})
+  // A preview cannot empty the bin. Purge the test copy only after its deletion has synced.
+  const removal=songPath(owner,'Discard')
+  owner.lib.write(removal,bytes)
+  await owner.sync()
+  await peer.sync()
+  await replica.sync()
+  const discard=async (app,op)=>{
+    const item=(await app.db.sync('inventory')).find(r=>r.path.endsWith('Discard.mid'))
+    assert(item)
+    await app.db.sync('manage',{op,items:[item]})
+    return item.uid
+  }
+  const discarded=await discard(owner,'trash')
+  await owner.sync()
+  await peer.sync()
+  // Offline practice after the deletion is a conflict, never silently lost.
+  const offline=songPath(replica,'Discard')
+  replica.db.save(offline,{v:1,sessions:[{id:12,notes:1,takes:[{at:14,hand:'R',realSec:1}]}]})
+  await discard(owner,'purge')
+  await owner.inspect()
+  assert.equal((await owner.db.sync('purges')).length,1)
+  await owner.sync()
+  await peer.sync()
+  await replica.sync()
+  await peer.sync()
+  assert.equal((await owner.db.sync('purges')).length,0)
+  assert.equal(replica.db.load(offline).sessions[0].takes.length,1)
+  assert((await replica.inspect()).items.conflict.some(x=>x.includes('Discard')))
+  assert(!(await peer.db.sync('inventory')).some(r=>r.uid===discarded))
+  assert(!((await peer.db.sync('remote')).some(r=>r.kind==='song'&&r.id===discarded)))
+  assert.deepEqual(owner.lib.read(moved),bytes)
+  // Compare every shared column, including nested collections, by primary key.
+  const serverDB = new DatabaseSync(join(dir,'server.sqlite'),{readOnly:true})
+  const clientDB = new DatabaseSync(join(dir,'Peer','history.sqlite'),{readOnly:true})
+  try {
+    const tables = serverDB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name GLOB 'shared_*'").all()
+    assert(tables.length >= 18)
+    for (const {name} of tables) {
+      const primary = serverDB.prepare('PRAGMA table_info('+name+')').all().filter(c=>c.pk).map(c=>c.name)
+      const sql='SELECT * FROM '+name+' ORDER BY '+primary.join(',')
+      assert.deepEqual(clientDB.prepare(sql).all(),serverDB.prepare(sql).all(),name)
+      assert.deepEqual(restored.prepare(sql).all(),serverDB.prepare(sql).all(),'snapshot '+name)
+    }
+    assert.equal(serverDB.prepare("SELECT artist FROM shared_songs WHERE path='Parity/New location.mid'").get().artist,'Owner edit')
+    assert.equal(serverDB.prepare("SELECT count(*) AS n FROM shared_aliases WHERE alias='Alias'").get().n,2)
+    assert(serverDB.prepare('SELECT count(*) AS n FROM shared_hands').get().n>0)
+  } finally { serverDB.close(); clientDB.close(); restored.close() }
 })

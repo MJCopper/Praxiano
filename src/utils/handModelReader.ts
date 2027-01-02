@@ -2,8 +2,8 @@ import { setSecondHandReader } from './handAssignment'
 import { resolveHands } from '../practice/resolveHands'
 import { rememberingReader } from './handReadCache'
 
-export const HAND_MODEL_NAME = 'Praxiano v3'
-export const handReaderVersion = 'v3-2830191d-1'
+export const HAND_MODEL_NAME = 'Praxiano v4'
+export const handReaderVersion = 'v4-2fad90b5-1'
 const reader = rememberingReader(handReaderVersion, (notes, engine, limits) => {
   const chosen = resolveHands(notes, engine, limits ?? { lhMaxFingers: 4, rhMaxFingers: 4 })
   return chosen.map(({ hand, confidence, model }) => ({

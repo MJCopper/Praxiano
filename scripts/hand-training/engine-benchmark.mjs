@@ -27,7 +27,7 @@ for (const { file, sha256 } of manifest) {
   const u = performance.now()
   const blind = blindHands(input, limits)
   const v = performance.now()
-  for (const [name, result, ms] of [['auto',auto,u-t],['blind',blind,v-u],['v3',blind.map(p=>({hand:p.model})),0]]) {
+  for (const [name, result, ms] of [['auto',auto,u-t],['blind',blind,v-u],['v4',blind.map(p=>({hand:p.model})),0]]) {
     const s = totals[name] ??= { notes:0, matches:0, chords:0, exact:0, severe:0, ms:0 }
     s.ms += ms
     const groups = new Map()

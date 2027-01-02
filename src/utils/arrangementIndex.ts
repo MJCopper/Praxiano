@@ -27,5 +27,5 @@ export function arrangementIndex(files: LibraryFile[]) {
 
 // Catalogue imports may all have the same generic filename.
 export function songLabel(file: LibraryFile) {
-  return file.workTitle && /^file\./i.test(file.name) ? file.workTitle : file.name
+  return file.workTitle || file.name
 }

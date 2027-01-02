@@ -1,4 +1,4 @@
-import { arrangementIndex } from '../src/utils/arrangementIndex'
+import { songLabel, arrangementIndex } from '../src/utils/arrangementIndex'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -48,9 +48,25 @@ export async function runArrangementsTest() {
     assert.equal(planImports([{path:'New/Study - Easy.mid',digest:'a'}],
       [{path:'Old/Study - Easy.mid',digest:'b'}]).summary.added,1)
     const [a,b,c] = rows
+    const meta = {...a.lesson!,workId:a.workKey,workTitle:'Study',aliases:['Etude'],
+      arranger:'Editor',hasChords:true,hasFingering:true,sourceId:'edition-A'}
+    const folder = join(root,'edition-0')
+    await writeFile(join(folder,'Lessons.json'),JSON.stringify({version:1,lessons:[{...meta,path:'file.mid'}]}))
+    await db.library.importFolder(folder,false,async summary=>{
+      assert.equal(summary.unchanged,1)
+      return 'update'
+    })
+    const entry = db.library.files().find(f=>f.path===a.path)!
+    assert.equal(songLabel(entry),'Study')
+    assert.equal(songLabel({...entry,name:'Raw filename - Easy.mid'}),'Study')
+    assert(entry.hasChords && entry.hasFingering && entry.searchTerms?.includes('Etude'))
+    assert.equal(entry.arranger,'Editor')
+    assert.equal(entry.artist, 'Composer')
+    assert.equal(entry.title, 'Study')
+    await rm(join(folder,'Lessons.json'))
     db.checkpoint(a.path,{cue:11})
     db.checkpoint(b.path,{cue:22})
-    const split = {...c.lesson!,workId:'independent:test',custom:true}
+    const split = {...c.lesson!,artist:'Artist - Duo',title:'Variation',workId:'independent:test',custom:true}
     await db.sync('manage',{op:'details',items:[{path:c.path,digest:c.digest,lesson:split}]})
     assert.equal(new Set((await inventory()).map(s=>s.workKey)).size,2)
     const dir = join(root,'edition-0')
@@ -63,16 +79,30 @@ export async function runArrangementsTest() {
     db.close()
     // Simulate an existing library predating the membership table.
     const raw = new DatabaseSync(join(data,'history.sqlite'))
-    raw.exec('DROP TABLE song_arrangements')
+    const saved = raw.prepare('SELECT artist,title FROM song_metadata WHERE song_id=?').get(c.local)
+    assert.deepEqual({...saved}, {artist:split.artist,title:split.title})
+    raw.exec('DROP TABLE song_metadata')
     raw.close()
+    db = practiceDatabase(data)
+    const migrated = (await inventory()).find(s => s.path === c.path)!
+    assert.equal(migrated.workKey, split.workId)
+    assert.equal(migrated.artist, split.artist)
+    assert.equal(migrated.title, split.title)
+    db.close()
+    const legacy = new DatabaseSync(join(data,'history.sqlite'))
+    legacy.exec('DROP TABLE song_arrangements')
+    legacy.close()
     db = practiceDatabase(data)
     const after = await inventory()
     assert.equal(new Set(after.map(s=>s.workKey)).size,2)
     assert.equal(after.find(s=>s.path===c.path)?.workKey,split.workId)
     assert.equal(JSON.parse(after.find(s=>s.path===a.path)!.progress!).cue,11)
     assert.equal(JSON.parse(after.find(s=>s.path===b.path)!.progress!).cue,22)
-    await db.sync('lesson',{path:c.path,digest:c.digest,lesson:{...split,workId:a.workKey}})
+    await db.sync('lesson',{path:c.path,digest:c.digest,lesson:{...split,workId:a.workKey,artist:'New artist',title:'New title'}})
     assert.equal(new Set((await inventory()).map(s=>s.workKey)).size,1)
+    const synced = db.library.files().find(f => f.path === c.path)!
+    assert.equal(synced.artist, 'New artist')
+    assert.equal(synced.title, 'New title')
   } finally {
     db.close()
     await rm(root,{recursive:true,force:true})

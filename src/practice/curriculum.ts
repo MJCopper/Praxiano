@@ -60,12 +60,12 @@ export const defaults: Rules = {
 }
 export function describe(row: Entry): Piece {
   const parts = row.path.split(/[\\/]/),
-    name = parts.pop()!.replace(/\.midi?$/i, '')
-  const custom = row.metadata?.custom ? row.metadata : undefined
+    name = parts.pop()!.replace(/\.(midi?|kar|musicxml|mxl|xml)$/i, '')
+  const custom = row.metadata
   const category = custom?.category || parts.at(-1) || 'MIDI'
   const suffix = / - (Simple|Easy|Medium|Hard|Lesson)$/i.exec(name)
-  const title = custom?.title ? [custom.artist,custom.title].filter(Boolean).join(' - ') : suffix ? name.slice(0, suffix.index) : name
-  const group = row.edit?.group || JSON.stringify([parts, title])
+  const title = custom?.workTitle || (custom?.title ? [custom.artist,custom.title].filter(Boolean).join(' - ') : suffix ? name.slice(0, suffix.index) : name)
+  const group = row.edit?.group || custom?.workId || JSON.stringify([parts, title])
   const a = row.analysis
   const estimate = a
     ? Math.min(

@@ -92,13 +92,12 @@ public class PraxianoFiles: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
         Self.worker.async {
             var paths = [String](), failed = 0, skipped = 0
             var sidecars = [String: String](), metadataBytes = 0
-            func add(_ file: URL, fromFolder: Bool = false) {
+            var manifest: String?
+            func add(_ file: URL, folder: URL? = nil) {
                 do {
-                    guard let path = try Self.copySong(file) else { skipped += 1; return }
+                    guard let path = try Self.copySong(file, folder: folder) else { skipped += 1; return }
                     paths.append(path)
-                    // iOS stages files in a flat inbox. Attach metadata to the actual
-                    // staged path so two folders containing file.mxl stay independent.
-                    guard fromFolder, file.deletingPathExtension().lastPathComponent.lowercased() == "file" else { return }
+                    guard folder != nil, file.deletingPathExtension().lastPathComponent.lowercased() == "file" else { return }
                     let meta = file.deletingLastPathComponent().appendingPathComponent("file.json")
                     if let size = try? meta.resourceValues(forKeys: [.fileSizeKey]).fileSize,
                        size <= 65536, metadataBytes + size <= 4194304,
@@ -114,19 +113,41 @@ public class PraxianoFiles: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
                 defer { if granted { url.stopAccessingSecurityScopedResource() } }
                 guard let items = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey],
                     options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { failed += 1; continue }
-                for case let item as URL in items where !item.hasDirectoryPath { add(item, fromFolder: true) }
+                let catalogue = url.appendingPathComponent("Lessons.json")
+                if FileManager.default.fileExists(atPath: catalogue.path) {
+                    guard let size = try? catalogue.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                          size <= 4194304, let text = try? String(contentsOf: catalogue, encoding: .utf8) else {
+                        call.reject("Cannot read Lessons.json")
+                        return
+                    }
+                    manifest = text
+                }
+                for case let item as URL in items where !item.hasDirectoryPath {
+                    if item.standardizedFileURL != catalogue.standardizedFileURL { add(item, folder: url) }
+                }
             }
-            call.resolve(["paths": paths, "sidecars": sidecars, "imported": paths.count, "existing": 0, "failed": failed, "skipped": skipped])
+            call.resolve(["paths": paths, "manifest": manifest ?? "", "sidecars": sidecars, "imported": paths.count, "existing": 0, "failed": failed, "skipped": skipped])
         }
     }
-    private static func copySong(_ url: URL) throws -> String? {
+    private static func copySong(_ url: URL, folder: URL? = nil) throws -> String? {
         let ext = url.pathExtension.lowercased()
         guard ["mid","midi","kar","pdf","musicxml","xml","mxl","gp","gp3","gp4","gp5","gpx","cap","capx"].contains(ext) else { return nil }
         let granted = url.startAccessingSecurityScopedResource()
         defer { if granted { url.stopAccessingSecurityScopedResource() } }
         let fm = FileManager.default
-        let dir = try fm.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        var dir = try fm.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
             .appendingPathComponent(ext == "pdf" ? "Library" : "MidiInbox", isDirectory: true)
+        var prefix = "/Library/"
+        if let root = folder {
+            let components = url.standardizedFileURL.pathComponents
+            let base = root.standardizedFileURL.pathComponents
+            guard components.starts(with: base), components.count > base.count else { return nil }
+            for part in components.dropFirst(base.count - 1).dropLast() {
+                guard part != ".", part != "..", !part.contains("/"), !part.contains("\\") else { return nil }
+                dir.appendPathComponent(part, isDirectory: true)
+                prefix += part + "/"
+            }
+        }
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { return nil }
         var dest = dir.appendingPathComponent(url.lastPathComponent)
@@ -137,7 +158,7 @@ public class PraxianoFiles: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
             n += 1
         }
         try fm.copyItem(at: url, to: dest)
-        return ext == "pdf" ? nil : "/Library/" + dest.lastPathComponent
+        return ext == "pdf" ? nil : prefix + dest.lastPathComponent
     }
     @objc func printPages(_ call: CAPPluginCall) {
         guard let id = call.getString("id"), UUID(uuidString: id) != nil,

@@ -63,12 +63,15 @@ function collectImports(paths: string[], recovering = false, legacy = false, cho
         if (typeof data !== 'string') throw Error('Invalid staged file')
         const hash = await crypto.subtle.digest('SHA-256', base64ToBytes(data))
         const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,'0')).join('')
-        const lesson = manifestEntry(lessons.get(path.split('/').slice(3).join('/')), digest)
+        const relative = path.split('/').slice(3).join('/')
+        const lesson = manifestEntry(lessons.get(relative.normalize('NFC')), digest)
           ?? sidecarLesson(sidecars?.[path] ?? (/^file\./i.test(basename(path)) ? sidecars?.[dirname(path)] : undefined), path, digest)
-        candidates.push({ path, digest, lesson })
+        const target = lessons.size && relative ? join(library, relative) : path
+        candidates.push({ path: target, digest, lesson })
       }
       const result = planImports(candidates, await practice.importInventory())
-      for (const plan of result.plans) plans.set(plan.source ?? plan.path, plan)
+      // Keep the native staging path separate from the catalogue destination.
+      result.plans.forEach((plan, index) => plans.set(paths[index], plan))
       policy = await choose(result.summary)
     }
     for (const path of paths) {

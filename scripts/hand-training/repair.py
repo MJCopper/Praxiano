@@ -79,7 +79,7 @@ def solve(rows, file, protected=None):
                 reason = "Overlapping voice"
                 continue
             reason = "Held-note conflict"
-            # Each proposed change must have support from the v3 model
+            # Each proposed change must have support from the deployed model
             # or the context reader. Physical feasibility still takes priority.
             if any(h not in (n["model"], n["blind"]) for n, h in zip(g, sides)):
                 continue
@@ -293,7 +293,7 @@ def prepare(v2, out):
                 "Original span",
                 "New span",
                 "Moved",
-                "V3 disagreements",
+                "Model disagreements",
             ]
         )
         w.writerows(report)

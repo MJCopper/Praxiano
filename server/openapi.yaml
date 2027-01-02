@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: Praxiano personal sync
-  version: 1.2.0
+  version: 2.2.0
   description: Single collection. Use the same bearer token on each device.
 servers:
-  - url: /api/v1
+  - url: /api/v2
 security:
   - bearer: []
 components:
@@ -18,14 +18,14 @@ components:
       required: [op, kind, id, base, data]
       properties:
         op: {type: string, description: Stable unique retry ID}
-        kind: {enum: [song, take, checkpoint, marks, attempt, reset, lesson, tempo]}
+        kind: {enum: [song, take, checkpoint, marks, attempt, reset, lesson, tempo, folder, retention, purge]}
         id: {type: string}
         base: {type: integer, minimum: 0, description: Expected version or zero for create}
         deleted: {type: boolean}
         restore: {type: boolean}
         data:
           type: object
-          description: Songs carry path and digest. Takes carry song, digest, notes, session and take without replay. Checkpoints carry song, digest, at and progress. Marks carry song, digest, favourite, tags and optional grade, tempo, hands and pair.
+          description: Folder records use a permanent ID and a library-relative path. Renames retain the ID. Purge uses the song ID, base zero, confirm true and deletedVersion matching the current deletion. It permanently removes all revisions and related practice records. Retention uses ID library and days 0 (keep), 7, 30, 60 or 90. Songs carry path, digest and optional lesson metadata with artist, title, work, arrangement and difficulty. Takes carry song, digest, notes, session and take without replay. Checkpoints carry song, digest, at and progress. Marks carry song, digest, favourite, tags and optional grade, tempo, hands and pair.
 paths:
   /health:
     get:
@@ -36,7 +36,7 @@ paths:
   /diagnostics:
     get:
       responses:
-        '200': {description: Server generation, event position, source and database bytes and registered devices with last acknowledgement}
+        '200': {description: Server generation, event position, active counts, source and database bytes and registered devices with last acknowledgement}
   /blobs/verify:
     post:
       requestBody:
@@ -56,7 +56,7 @@ paths:
   /info:
     get:
       responses:
-        '200': {description: Instance UUID, generation, protocol, supported source extensions (formats) and transfer limits}
+        '200': {description: Instance UUID, generation, protocol, schema version, supported source extensions (formats) and transfer limits}
         '401': {description: Invalid token}
   /devices/{id}:
     put:
@@ -68,6 +68,38 @@ paths:
             schema: {type: object, required: [label], properties: {label: {type: string}, platform: {type: string}, version: {type: string}}}
       responses:
         '200': {description: Registered}
+  /revisions:
+    get:
+      description: Read file revision metadata in sequence order. Use the snapshot through value on every page. Pass next as after until next equals through.
+      parameters:
+        - {in: query, name: after, schema: {type: integer, minimum: 0, default: 0}}
+        - {in: query, name: through, schema: {type: integer, minimum: 0}}
+      responses:
+        '200':
+          description: At most 100 revision records. Original file bytes are available by digest.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [instance, generation, next, through, revisions]
+                properties:
+                  instance: {type: string}
+                  generation: {type: string}
+                  next: {type: integer}
+                  through: {type: integer}
+                  revisions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        song_id: {type: string}
+                        version: {type: integer}
+                        seq: {type: integer}
+                        digest: {type: string}
+                        path: {type: string}
+                        deleted: {type: integer, enum: [0, 1]}
+                        changed_at: {type: integer}
+        '422': {description: Invalid range}
   /snapshot:
     get: &page
       parameters:

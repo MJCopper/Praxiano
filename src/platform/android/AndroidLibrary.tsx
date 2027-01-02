@@ -1,3 +1,4 @@
+import { catalogueDirectory } from '../../utils/libraryIndex'
 import { ArrangementPicker } from '../../components/SettingsPanel/ArrangementPicker'
 import { arrangementIndex, songLabel } from '../../utils/arrangementIndex'
 import { replaceRoutineSong } from '../../components/SettingsPanel/LibraryDrawer'
@@ -30,13 +31,14 @@ function libraryIndex(files: LibraryFile[], root: string): LibraryIndex {
   if (cached?.root === root) return cached.index
   const byFolder = new Map<string, LibraryFile[]>()
   const folderChildren = new Map<string, Set<string>>()
-  const sorted = [...files].sort((a, b) => sortNames.compare(a.name, b.name) || sortNames.compare(a.path, b.path))
+  const sorted = [...files].sort((a, b) => sortNames.compare(songLabel(a), songLabel(b)) || sortNames.compare(a.path, b.path))
+  const directoryFor = catalogueDirectory(files)
   const entries = sorted.map(file => {
-    const directory = file.path.slice(0, file.path.lastIndexOf('/'))
+    const directory = directoryFor(file)
     let siblings = byFolder.get(directory)
     if (!siblings) { siblings = []; byFolder.set(directory, siblings) }
     siblings.push(file)
-    return { file, searchName: [file.name,file.path,file.workTitle,file.arrangement,file.difficulty].join(' ').toLowerCase() }
+    return { file, searchName: [file.name,file.path,file.workTitle,file.searchTerms,file.arrangement,file.difficulty].join(' ').toLowerCase() }
   })
   const destinations = new Set([root])
   for (const directory of byFolder.keys()) {

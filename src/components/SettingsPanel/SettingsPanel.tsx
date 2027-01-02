@@ -308,8 +308,12 @@ const LibraryPanel = memo(function LibraryPanel() {
   }
 
   // ── Which library subfolder (name only, null = root) a file path currently lives in ──
+  const { filesByPath, folderByPath, hiddenPaths, visibleFiles, byFolder, rootFiles } =
+    libraryIndex(libraryFiles, libraryFolder, hiddenLibraryFiles, librarySongFirst)
   const currentFolderOf = (filePath: string): string | null => {
     if (!libraryFolder) return null
+    const indexed = folderByPath.get(filePath)
+    if (indexed) return indexed
     const normRoot = libraryFolder.replace(/\\/g, '/').replace(/\/$/, '')
     const normFile = filePath.replace(/\\/g, '/')
     const rel = normFile.startsWith(normRoot + '/') ? normFile.slice(normRoot.length + 1) : normFile
@@ -398,15 +402,13 @@ const LibraryPanel = memo(function LibraryPanel() {
   // Build the name and tag index only when a search is actually requested.
   const searching = !!deferredSearch
   const libraryFuse = useMemo(() => searching ? new Fuse(libraryFiles, {
-    keys: ['name', 'workTitle', 'difficulty', 'arrangement', { name: 'tags', getFn: file => songTags[file.path] }],
+    keys: ['name', 'artist', 'title', 'workTitle', 'searchTerms', 'difficulty', 'arrangement', { name: 'tags', getFn: file => songTags[file.path] }],
     threshold: 0.2,
     minMatchCharLength: 1,
     ignoreLocation: true,
     useExtendedSearch: false,
   }) : null, [searching, libraryFiles, songTags])
 
-  const { filesByPath, hiddenPaths, visibleFiles, byFolder, rootFiles } =
-    libraryIndex(libraryFiles, libraryFolder, hiddenLibraryFiles, librarySongFirst)
   const folders = useMemo(() => folderGroups(byFolder, libraryFolderNames), [byFolder, libraryFolderNames])
   const inOrder = useCallback((files: LibraryFile[]) => librarySongFirst ? sortBySong(files) : files, [librarySongFirst])
 
@@ -423,7 +425,7 @@ const LibraryPanel = memo(function LibraryPanel() {
     const seen = new Set(fuzzy)
     const results: LibraryFile[] = fuzzy.filter(f => !hiddenPaths.has(f.path) && accepts(f))
     for (const file of visibleFiles) {
-      if (!seen.has(file) && (file.path.toLowerCase().includes(term) ||
+      if (!seen.has(file) && (file.path.toLowerCase().includes(term) || file.searchTerms?.toLowerCase().includes(term) ||
           entries?.get(file.path)?.title.toLowerCase().includes(term)) && accepts(file)) results.push(file)
     }
     return sort(results)
@@ -431,6 +433,7 @@ const LibraryPanel = memo(function LibraryPanel() {
 
   // In display order: what a Shift+click range runs over, in the list and in the box
   const arrangements = useMemo(() => arrangementIndex(visibleFiles), [visibleFiles])
+  const folderCounts = useMemo(() => new Map(folders.map(g => [g.folder,arrangements.collapse(g.files).length])), [folders,arrangements])
   const [picking, setPicking] = useState<LibraryFile>()
   const choices = picking && arrangements.versions(picking)
   const listFiles = useMemo(() => arrangements.collapse(matchingFiles), [arrangements, matchingFiles])
@@ -470,7 +473,7 @@ const LibraryPanel = memo(function LibraryPanel() {
         style={{ height: SONG_ROW_HEIGHT }} aria-haspopup="dialog"
         onClick={event => { event.stopPropagation(); setPicking(file) }}>
         <FileMusic size={13}/>
-        <span>{libraryDisplayName(file.workTitle || file.name, librarySongFirst)}</span>
+        <span>{libraryDisplayName(file.workTitle || file.name, librarySongFirst, file)}</span>
         <small className="arrangement-count">{versions.length} {t`arrangements`} ›</small>
       </button>
     )
@@ -530,7 +533,7 @@ const LibraryPanel = memo(function LibraryPanel() {
           data-ui="library-song"
         >
           <RowIcon size={11} strokeWidth={1.5} style={{ color: isLoaded || isSelected || isJustSaved ? 'var(--text-amber)' : 'var(--text-muted)', flexShrink: 0 }} />
-          <LibrarySongName path={file.path} name={libraryDisplayName(songLabel(file), librarySongFirst)} spanStyle={isLoaded || isSelected || isJustSaved ? FILENAME_SPAN_ACTIVE : FILENAME_SPAN_DEFAULT} />
+          <LibrarySongName path={file.path} name={libraryDisplayName(songLabel(file), librarySongFirst, file)} spanStyle={isLoaded || isSelected || isJustSaved ? FILENAME_SPAN_ACTIVE : FILENAME_SPAN_DEFAULT} />
           <RowIconButton onHoverChange={suppress} tooltip={t`Song details`} onClick={e => { e.stopPropagation(); songDetails(file.path) }}>
             <Info size={14} />
           </RowIconButton>
@@ -579,7 +582,7 @@ const LibraryPanel = memo(function LibraryPanel() {
           {group.folder}
         </span>
       <span style={{ fontSize: 9, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', flexShrink: 0, minWidth: 22, textAlign: 'right' }}>
-        {group.files.length}
+        {folderCounts.get(group.folder)}
       </span>
       <span style={{ width: 17, display: 'flex', justifyContent: 'center', flexShrink: 0 }}>
         {!protectedFolder && group.files.length > 0 && (
@@ -832,7 +835,7 @@ const LibraryPanel = memo(function LibraryPanel() {
               >
                 <RowIcon size={11} strokeWidth={1.5} style={{ color: 'var(--text-amber)', flexShrink: 0 }} />
                 <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'baseline', gap: 6 }}>
-                  <LibrarySongName path={loadedFile.path} name={libraryDisplayName(loadedFile.name, librarySongFirst)} spanStyle={FILENAME_SPAN_ACTIVE} />
+                  <LibrarySongName path={loadedFile.path} name={libraryDisplayName(songLabel(loadedFile), librarySongFirst, loadedFile)} spanStyle={FILENAME_SPAN_ACTIVE} />
                 </div>
                 <TempoWarningDot path={loadedFile.path} onHoverChange={suppress} />
                 <FavouriteStar

@@ -177,7 +177,7 @@ if (mode === 'select' || mode === 'select-engine') {
     const deployed = blindHands(input, { lhMaxFingers: 5, rhMaxFingers: 5 })
     const choices = {
       Combined: deployed.map((p) => p.hand),
-      V3: deployed.map((p) => p.model),
+      V4: deployed.map((p) => p.model),
       Candidate: Array.from(candidate(input), (p) => (p >= 0.5 ? 'R' : 'L')),
       Source: notes.map((n) => n.hand),
     }
@@ -275,7 +275,7 @@ if (mode === 'select' || mode === 'select-engine') {
     '',
     'The lesson test split was reused for regression testing. Both earlier networks influenced label selection. The external sample excludes indexed sources, matching titles, file hashes and shared sequences of 13 consecutive pitches including transpositions. Unidentified alternate arrangements may remain. Combined uses the installed hand engine. Candidate measures only the newly trained weights.',
     '',
-    'These figures measure agreement with file labels. Neither collection has independent pianist verification. V3 and Candidate show raw predictions. Combined includes the physical checks.',
+    'These figures measure agreement with file labels. Neither collection has independent pianist verification. V4 and Candidate show raw predictions. Combined includes the physical checks.',
   )
   writeFileSync(join(out, 'comparison.md'), report.join('\n'))
   console.table(totals)

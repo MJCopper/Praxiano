@@ -5,7 +5,7 @@ import { useStore } from '../../store'
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react'
 import { usePracticing } from '../../piano/usePianoTransport'
 import { useTraining } from '../../practice/training'
-import { changeLayout, useLayoutChoice } from '../Workspace/pianoLayout'
+import { changeLayout, useLayoutChoice, usePhoneLayout } from '../Workspace/pianoLayout'
 import { stepEvents } from '../../utils/stepThrough'
 import { t } from '../../utils/i18n'
 import Tooltip from '../Tooltip'
@@ -18,9 +18,10 @@ import { getNoteLabel } from '../../utils/noteNames'
 
 function ChordDisplayToggle() {
   const { info } = useLayoutChoice()
+  const phone = usePhoneLayout()
   const practice = usePracticing()
   const training = useTraining(s => s.open)
-  if (practice || training) return null
+  if (phone || practice || training) return null
   const on = info === 'chords'
   return <button type="button" className="pf-piano-row" aria-pressed={on}
     onClick={() => changeLayout({ info: on ? 'none' : 'chords' })}>
@@ -46,6 +47,7 @@ export default function KeyboardControls({ dismiss, mobile }: { dismiss?: () => 
 
   const isDocked = keyboardMode === 'docked'
   const { info } = useLayoutChoice()
+  const phone = usePhoneLayout()
   const practice = usePracticing()
   const prompting = useStore(s => s.chordPrompterOpen)
   const portableNow = !isDocked && isPortableSize(keyboardSize)
@@ -100,7 +102,7 @@ export default function KeyboardControls({ dismiss, mobile }: { dismiss?: () => 
         <button onClick={() => { dismiss(); useStore.getState().setChordExplorerOpen(true) }}>{t`Chords`}</button>
         <button onClick={() => { dismiss(); useStore.getState().setScaleExplorerOpen(true) }}>{t`Scales`}</button>
         <ChordDisplayToggle />
-        {!practice && hasSong && <button className="pf-piano-row" aria-pressed={info === 'chords' && prompting}
+        {!phone && !practice && hasSong && <button className="pf-piano-row" aria-pressed={info === 'chords' && prompting}
           onClick={() => { dismiss()
             if (info !== 'chords') changeLayout({ info: 'chords' })
             useStore.getState().setChordPrompterOpen(info !== 'chords' || !prompting) }}>{t`Chord prompter`}</button>}

@@ -14,13 +14,21 @@ You’ll need your private server address and API token. If you run your own ser
 
 ## Sync MusicXML scores
 
-Use Praxiano Server 1.2.0 or later and update the app on each device. Sync transfers the original score, including compressed MXL files. Each device prepares playback automatically. If you see a message about skipped scores, [update your server](SERVER.md#update-the-server) and choose **Sync now**.
+Use Praxiano Server 2.2 and update the app on each device. Sync transfers the original score, including compressed MXL files. Each device prepares playback automatically. If you see a message about skipped scores, [update your server](SERVER.md#update-the-server) and choose **Sync now**.
 
 ## Switch devices
 
 You can practise offline. When you’re back online, pause playback and keep Praxiano open. Choose **Sync now** before switching devices, then **Sync now** on the other device.
 
 **Progress only** updates songs that are already on both devices. Your keyboard and sound settings, PDFs and note replay recordings stay on each device.
+
+## Folders and the Recycle Bin
+
+Sync includes empty folders. Moving a song to the Recycle Bin or restoring it also updates your other devices on their next sync. Whole-library sync also shares how long to keep removed items. **Progress only** leaves folders and retention unchanged.
+
+**Permanent deletion also applies to synced devices.** When you empty the bin, the next sync removes the deleted songs, their revisions and their practice history from the server. Other devices receive the deletion when they sync. A newer restoration or conflicting local edit needs review.
+
+The server empties the bin after 30 days by default. Choose manual retention to keep deleted songs until you remove them yourself. If two devices change the retention period independently, choose the same value on both and sync again.
 
 ## Update a song on all devices
 

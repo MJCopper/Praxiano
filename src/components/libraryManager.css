@@ -162,3 +162,12 @@ dialog.library-manager {
   overscroll-behavior: contain;
   box-sizing: border-box;
 }
+
+@media (max-height: 480px), (max-width: 480px) {
+  .library-manager fieldset {
+    overflow-y: auto;
+  }
+  .library-manager .lm-songs {
+    min-height: 110px;
+  }
+}

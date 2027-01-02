@@ -1,3 +1,4 @@
+import { useCourse } from '../../store/curriculum'
 import { useLayoutEffect, useRef } from 'react'
 import { Info, ListPlus, Star, X } from 'lucide-react'
 import { useStore } from '../../store'
@@ -12,6 +13,7 @@ export function ArrangementPicker({ files, close, choose }: {
   choose: (file: LibraryFile) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const items = useCourse(s => s.items)
   const root = useStore(s => s.libraryFolder)
   const favourites = useStore(s => s.libraryFavourites)
   const queue = useStore(s => s.queue.paths)
@@ -32,10 +34,21 @@ export function ArrangementPicker({ files, close, choose }: {
         <button aria-label={t`Cancel`} onClick={close}><X size={18}/></button></header>
       {[...files].sort((a,b) => rank(a)-rank(b) || a.path.localeCompare(b.path)).map(file => {
         const { path, difficulty, arrangement } = file
-        const label = [difficulty, arrangement].filter(Boolean).join(' · ') || file.name
+        const entry = items.find(i => i.path === path)
+        const progress = entry?.progress
+        const hands = entry?.analysis?.hands
+        const handLabel = hands === 3 ? t`Two hands` : hands === 1 || hands === 2 ? t`Single hand` : ''
+        const label = [difficulty, arrangement, file.arranger].filter(Boolean).join(' · ') || file.name
+        const details = [
+          /\.(mxl|xml|musicxml)$/i.test(path) ? 'MusicXML' : /\.(mid|midi|kar)$/i.test(path) ? 'MIDI' : '',
+          handLabel !== arrangement && handLabel,
+          file.hasFingering && t`Fingering`, file.lyrics && t`Lyrics`, file.hasChords && t`Chords`,
+          progress?.count ? t`${progress.count} takes` : '',
+        ].filter(Boolean).join(' · ')
         return <div key={path}>
           <button onClick={() => { close(); choose(file) }}>
             <strong>{label}</strong>
+            {details && <small>{details}</small>}
             <small>{root && path.startsWith(root) ? path.slice(root.length).replace(/^[/\\]/,'') : path}</small>
           </button>
           <button aria-label={t`Song details`} onClick={() => { close(); songDetails(path) }}><Info size={17}/></button>

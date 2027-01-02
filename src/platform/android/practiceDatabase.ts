@@ -1,3 +1,4 @@
+import {hydrateMobile,recordWriter,typedWrites,recordSchema,migrateRecords} from '../../practice/records'
 import { backfillArrangements, missingArrangements } from '../../practice/arrangements'
 import { describe as describeSong } from '../../practice/songImport'
 import {localSync,syncSchema} from '../../sync/local'
@@ -32,16 +33,24 @@ export function androidPracticeDatabase(legacy: () => { path: string; data: unkn
   }
   function initialize() {
     return ready ??= (async () => {
-      await sqlite.batch({ statements: [...syncSchema,...historySchema, ...librarySchema, ...catalogSchema, ...midiLibrarySchema] })
+      await sqlite.batch({ statements: [...recordSchema,...syncSchema,...historySchema, ...librarySchema, ...catalogSchema, ...midiLibrarySchema] })
+      const migration=migrateRecords()
+      let step=migration.next()
+      while(!step.done){
+        if(Array.isArray(step.value)){
+          await sqlite.batch({statements:step.value.flatMap(typedWrites)})
+          step=migration.next([])
+        }else step=migration.next((await sqlite.query(step.value)).rows)
+      }
       for (;;) {
-        const missing = (await sqlite.query(missingArrangements)).rows
+        const missing = await hydrateMobile((await sqlite.query(missingArrangements)).rows,raw)
         if (!missing.length) break
         await sqlite.batch({ statements: backfillArrangements(missing, describeSong) })
       }
       const applied = new Set((await sqlite.query(statement('SELECT name FROM migrations'))).rows.map(row => row.name))
       async function migrate(marker: string, commands: () => SqlStatement[]) {
         if (applied.has(marker)) return
-        await sqlite.batch({ statements: [...commands(), statement('INSERT INTO migrations VALUES (?)', marker)] })
+        await sqlite.batch({ statements: [...commands().flatMap(typedWrites), statement('INSERT INTO migrations VALUES (?)', marker)] })
       }
       await migrate('android-local-storage-v1', () =>
         legacy().flatMap(entry => saveSongHistory(entry.path, entry.data, { key: entry.path, time: 0 })))
@@ -54,14 +63,16 @@ export function androidPracticeDatabase(legacy: () => { path: string; data: unkn
     })().catch(error => { ready = undefined; throw error })
   }
 
+  const expand=recordWriter()
   async function batch(commands: SqlStatement[]) {
     await initialize()
-    if (commands.length) await sqlite.batch({ statements: commands })
+    if (commands.length) await sqlite.batch({ statements: expand(commands) })
   }
 
+  async function raw(q:SqlStatement){return (await sqlite.query(q)).rows}
   async function query(command: SqlStatement) {
     await initialize()
-    return (await sqlite.query(command)).rows
+    return hydrateMobile(await raw(command),raw)
   }
 
   function rememberHistory(path: string, rows: SqlRow[]) {

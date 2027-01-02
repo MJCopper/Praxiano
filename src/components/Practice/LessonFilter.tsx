@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow'
 import type { LibraryFile } from '../../types'
 import { SearchField, SelectField, Toggle } from '../Workspace/Fields'
 import { libraryFilterDefaults, useCourse } from '../../store/curriculum'
+import { difficulties } from '../../practice/arrangements'
 import { grades, matchesLesson, stateOf, isFavourite } from '../../practice/curriculum'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { indexLesson, useLessonIndex } from '../../store/lessonIndex'
@@ -29,8 +30,8 @@ function LessonFilterFields() {
     <>
       <SelectField label={t`Difficulty`} value={level} onValue={(level) => change({ level })}>
         <option value="">{t`All levels`}</option>
-        {grades.map((name, n) => (
-          <option key={name} value={n}>
+        {difficulties.map(name => (
+          <option key={name} value={name}>
             {name}
           </option>
         ))}
@@ -134,7 +135,7 @@ export function useLessonFilter(search: string, clearTags?: () => void) {
     const range = { low, high }
     const prefix = folder.trim().toLowerCase().replaceAll('\\', '/').replace(/\/+$/, '')
     const now = Date.now()
-    return ({path}: LibraryFile) => {
+    return ({path,difficulty}: LibraryFile) => {
       if (lyrics && !lyrics.has(path)) return false
       if (tags && !tags[path]?.includes(tag)) return false
       if (prefix && !path.toLowerCase().replaceAll('\\', '/').includes(prefix + '/')) return false
@@ -143,6 +144,11 @@ export function useLessonFilter(search: string, clearTags?: () => void) {
       if (category && i?.category !== category) return false
       if (practisedOnly && (!i?.progress.last || i.edit?.exclude)) return false
       if (status && (!i || stateOf(i.progress, rules, now) !== status)) return false
+      if (level && difficulties.includes(level)) {
+        const label = difficulty || (i && grades[i.level])
+        if (label?.toLowerCase() !== level.toLowerCase()) return false
+        return matchesLesson(path, i?.level, i?.analysis ?? songs?.[path], {...filters,level:''}, range)
+      }
       return matchesLesson(path, i?.level, i?.analysis ?? songs?.[path], filters, range)
     }
   }, [lyrics, tags, tag, folder, entries, favourites, category, practisedOnly, status, rules, songs, level, hands, fit, low, high])
@@ -151,7 +157,8 @@ export function useLessonFilter(search: string, clearTags?: () => void) {
     return files.sort((left, right) => {
       const a = entries?.get(left.path), b = entries?.get(right.path)
       if (!a || !b) return Number(!!b) - Number(!!a) || left.name.localeCompare(right.name)
-      const rank = orderBy === 'difficulty' ? a.level - b.level
+      const rank = orderBy === 'difficulty'
+        ? difficulties.indexOf(left.difficulty || grades[a.level]) - difficulties.indexOf(right.difficulty || grades[b.level])
         : orderBy === 'recent' ? b.progress.last - a.progress.last
         : orderBy === 'progress' ? (b.progress.best ?? -1) - (a.progress.best ?? -1)
         : orderBy === 'category' ? a.category.localeCompare(b.category) || a.order - b.order : 0

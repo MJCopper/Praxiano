@@ -1983,14 +1983,17 @@ try {
           if (action==='set' && input.key==='history') window.recordedRuns=JSON.parse(input.value)
           if (action==='wifi') return true
           if (action==='credential') return 'fixture'
-          if (['inventory','unpinned','bases','remote','attempts'].includes(action)) return []
+          if (action==='policy') return {folders:[]}
+          if (action==='policy') return {folders:[]}
+          if (['purges','inventory','unpinned','bases','remote','attempts'].includes(action)) return []
           if (action==='details') return {seconds:3600,bytes:123,database:2048,practised:2}
           return original(action,input)
         }
         const fetch=window.fetch
         window.fetch=async (url,options)=>{
-          if (!String(url).startsWith('https://sync.invalid/api/v1/')) return fetch(url,options)
-          const info={instance:'demo',generation:'one',protocol:1,version:'1.1.0',diagnostics:true}
+          if (!String(url).startsWith('https://sync.invalid/api/v2/')) return fetch(url,options)
+          const info={instance:'demo',generation:'one',protocol:2,schema:5,version:'2.2.0',diagnostics:true}
+          if (url.includes('/revisions?')) return Response.json({instance:'demo',generation:'one',through:1,next:1,revisions:[]})
           if (url.endsWith('/info')) return Response.json(info)
           if (url.includes('/devices/') || url.endsWith('/ack')) return Response.json({})
           if (window.completeSync && (url.includes('/snapshot?') || url.includes('/changes?')))

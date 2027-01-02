@@ -184,6 +184,13 @@ export interface MidiFileResult {
 }
 
 export interface LibraryFile {
+  artist?: string
+  title?: string
+  catalogueCategory?: string
+  arranger?: string
+  searchTerms?: string
+  hasFingering?: boolean
+  hasChords?: boolean
   workKey?: string
   workTitle?: string
   arrangement?: string

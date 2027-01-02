@@ -1,8 +1,8 @@
 import type { CSSProperties } from 'react'
 import { graphicsModes } from '../../../utils/graphicsQuality'
 import { MAX_PLAYBAR_DISTANCE } from '../../../utils/rollGeometry'
-import { changeLayout, useLayoutChoice } from '../../Workspace/pianoLayout'
-import { LiveStaff } from '../../Workspace/MusicalInfo'
+import { changeLayout, useLayoutChoice, usePhoneLayout } from '../../Workspace/pianoLayout'
+import { changeFullscreen, useFullscreen } from '../../Workspace/fullscreen'
 import { SlidersHorizontal, Music2 } from 'lucide-react'
 import { ZoomIn, Grid3x3, Minus, Sparkles } from 'lucide-react'
 import { useStore } from '../../../store'
@@ -41,10 +41,12 @@ function Slider({ label, value, min, max, step, onChange, digits, unit = '' }: {
 
 function InfoOptions() {
   const layout = useLayoutChoice()
+  const phone = usePhoneLayout()
+  const fullscreenInfo = useFullscreen(s => s.options.info)
   return (
     <div className="visual-info">
       <div className="visual-options">
-        <label className="visual-field">
+        {!phone && <label className="visual-field">
           {t`Keyboard information`}
           <select
             value={layout.info}
@@ -56,7 +58,7 @@ function InfoOptions() {
             <option value="practice">{t`Practice accuracy`}</option>
             <option value="none">{t`Hidden`}</option>
           </select>
-        </label>
+        </label>}
         <label className="visual-field">
           {t`Waterfall labels`}
           <select
@@ -69,23 +71,26 @@ function InfoOptions() {
             <option value="computer">{t`Computer keyboard`}</option>
           </select>
         </label>
-        <label className="visual-field">{t`Hide controls after`}
+        {!phone && <label className="visual-field">{t`Hide controls after`}
           <select value={layout.idleSeconds ?? 0} onChange={e => changeLayout({idleSeconds: Number(e.target.value)})}>
             <option value={0}>{t`Never`}</option>
             {[5,10,20,30].map(n => <option key={n} value={n}>{n} s</option>)}
           </select>
-        </label>
+        </label>}
       </div>
-      <div className="visual-options">
+      {!phone && <div className="visual-options">
         <label className="visual-toggle">{t`Octave guides`}
           <Switch label={t`Octave guides`} value={layout.guides} onChange={guides => changeLayout({ guides })} />
         </label>
         <label className="visual-toggle">{t`Live notation`}
           <Switch label={t`Live notation`} value={layout.staff} onChange={staff => changeLayout({ staff })} />
         </label>
+        <label className="visual-toggle">{t`Show musical information in fullscreen`}
+          <Switch label={t`Show musical information in fullscreen`} value={fullscreenInfo} onChange={info => changeFullscreen({ info })} />
+        </label>
         <OptionBtn active={false} onClick={() => changeLayout({}, true)}>{t`Reset layout`}</OptionBtn>
-        {layout.staff && <LiveStaff />}
-      </div>
+
+      </div>}
     </div>
   )
 }

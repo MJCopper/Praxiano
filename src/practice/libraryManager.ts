@@ -9,7 +9,7 @@ import {
   saveSongHistory,
   checkpointWrites,
 } from './historySql'
-import { addFolder, moveFile, pruneBlob, supportedSong } from './midiLibrarySql'
+import { folderId, addFolder, moveFile, pruneBlob, supportedSong } from './midiLibrarySql'
 import { lessonWrites, type Lesson } from './songImport'
 
 export const leaf = (path: string) => path.split(/[\\/]/).pop()!
@@ -27,13 +27,15 @@ export function checkRelative(path: string) {
     throw Error('Invalid library name: ' + path)
   return path
 }
-export type Item = { path: string; digest: string; to?: string; lesson?: Lesson }
+export type Item = { path: string; digest: string; removedAt?: number; to?: string; lesson?: Lesson }
 type Request = {
   op: string
   items: Item[]
   drop?: string
+  moveTo?: string
   create?: string[]
   days?: number
+  received?: boolean
   binFolder?: string
   history?: any
   checkpoint?: any
@@ -59,15 +61,16 @@ export async function manageLibrary(
     await batch([q('DELETE FROM midi_bin_folders WHERE removed<?', now - days * 86400000)])
     const expired = await query(
       q(
-        `SELECT f.path,f.digest,x.data AS base FROM midi_bin b JOIN midi_files f USING(path_key)
-      JOIN songs s USING(path_key) LEFT JOIN sync_base x ON x.key='song:'||s.id WHERE b.removed<?`,
+        `SELECT f.path,f.digest,l.deleted AS acknowledged FROM midi_bin b JOIN midi_files f USING(path_key)
+      JOIN songs s USING(path_key) LEFT JOIN song_identity si ON si.song_id=s.id LEFT JOIN sync_agreement l ON l.kind='song' AND l.uid=si.uid WHERE b.removed<?`,
         now - days * 86400000,
       ),
     )
-    const purge = expired.filter((r) => !r.base || JSON.parse(String(r.base)).deleted)
+    const purge = expired.filter((r) => r.acknowledged == null || !!r.acknowledged)
     if (purge.length)
       await manageLibrary(query, batch, root, exact, {
         op: 'purge',
+        received: true,
         items: purge.map((r) => ({ path: String(r.path), digest: String(r.digest) })),
       })
     return
@@ -91,9 +94,9 @@ export async function manageLibrary(
   const single = items.length === 1 && !p.drop && !['move', 'copy', 'restore'].includes(op)
   const rows = await query(
     q(
-      `SELECT f.*,s.id,s.history IS NOT NULL AS history,b.removed,m.data AS metadata,x.data AS base
+      `SELECT f.*,s.id,s.history IS NOT NULL AS history,b.removed,m.data AS metadata,l.version,l.deleted,l.path AS linked_path,l.digest AS linked_digest
     FROM midi_files f JOIN songs s USING(path_key) LEFT JOIN midi_bin b USING(path_key)
-    LEFT JOIN midi_lessons m ON m.song_id=s.id LEFT JOIN sync_base x ON x.key='song:'||s.id
+    LEFT JOIN midi_lessons m ON m.song_id=s.id LEFT JOIN song_identity si ON si.song_id=s.id LEFT JOIN sync_agreement l ON l.kind='song' AND l.uid=si.uid
     ${single ? 'WHERE f.path=?' : ''}`,
       ...(single ? [items[0].path] : []),
     ),
@@ -121,7 +124,7 @@ export async function manageLibrary(
       if (!dir.startsWith(root + sep) || occupied.has(key(dir))) throw Error('Invalid destination folder')
       ensured.add(key(dir))
       folders.add(key(dir))
-      commands.push(addFolder(key(dir), dir))
+      commands.push(addFolder(key(dir), dir), folderId(key(dir)))
       dir = parent(dir)
     }
   }
@@ -133,6 +136,15 @@ export async function manageLibrary(
       throw Error('Folder contents changed. Refresh and try again.')
     for (const dir of dirs)
       if (dir === old || dir.startsWith(old + sep)) {
+        const target = p.moveTo ?? p.create?.[0]
+        if (op === 'move' && target)
+          commands.push(
+            q(
+              'UPDATE OR REPLACE folder_identity SET path_key=? WHERE path_key=?',
+              key(absolute(target) + dir.slice(old.length)),
+              key(dir),
+            ),
+          )
         if (op === 'trash')
           commands.push(q('INSERT OR REPLACE INTO midi_bin_folders VALUES(?,?,?)', key(dir), dir, now))
         commands.push(q('DELETE FROM midi_folders WHERE path_key=?', key(dir)))
@@ -155,10 +167,13 @@ export async function manageLibrary(
     const path = item.path,
       k = String(row.path_key),
       id = Number(row.id),
-      base = row.base && JSON.parse(String(row.base))
+      base =
+        row.version != null
+          ? { version: row.version, deleted: row.deleted, path: row.linked_path, digest: row.linked_digest }
+          : undefined
     switch (op) {
       case 'trash':
-        commands.push(q('INSERT INTO midi_bin(path_key,removed) VALUES(?,?)', k, now))
+        commands.push(q('INSERT INTO midi_bin(path_key,removed) VALUES(?,?)', k, item.removedAt ?? now))
         break
       case 'restore':
         ensure(parent(path))
@@ -168,8 +183,15 @@ export async function manageLibrary(
         break
       case 'purge':
       case 'unpin':
-        if (op === 'purge' && base?.version && !base.deleted)
+        if (op === 'purge' && base?.version && !base.deleted && !p.received)
           throw Error('Sync the deletion before emptying the bin.')
+        if (op === 'purge' && !p.received && base?.deleted)
+          commands.push(
+            q(
+              `INSERT OR REPLACE INTO pending_purges SELECT i.uid,b.version,b.path FROM song_identity i JOIN sync_agreement b USING(uid) WHERE i.song_id=? AND b.kind='song' AND b.deleted=1`,
+              id,
+            ),
+          )
         if (op === 'unpin') {
           if (
             !base?.version ||
@@ -182,7 +204,10 @@ export async function manageLibrary(
         } else
           commands.push(
             q('DELETE FROM midi_bin WHERE path_key=?', k),
-            q('DELETE FROM sync_base WHERE key=?', 'song:' + id),
+            q(
+              "DELETE FROM sync_agreement WHERE kind IN ('song','marks','checkpoint','reset') AND uid=(SELECT uid FROM song_identity WHERE song_id=?)",
+              id,
+            ),
             q('DELETE FROM sync_meta WHERE key IN (?,?)', 'reset:' + id, 'unpinned:' + id),
             q('DELETE FROM songs WHERE id=?', id),
           )
@@ -240,9 +265,31 @@ export async function manageLibrary(
             ),
             insertIndexedSong(to, dest),
           )
-          commands.push(q(`INSERT INTO song_arrangements(song_id,work_key,difficulty,arrangement)
+          commands.push(
+            q(
+              `INSERT INTO song_arrangements(song_id,work_key,difficulty,arrangement)
             SELECT s.id,a.work_key,a.difficulty,a.arrangement FROM song_arrangements a
-            JOIN songs s ON s.path_key=? WHERE a.song_id=?`, dest, id))
+            JOIN songs s ON s.path_key=? WHERE a.song_id=?`,
+              dest,
+              id,
+            ),
+          )
+          commands.push(
+            q(
+              'INSERT OR IGNORE INTO song_identity SELECT id,lower(hex(randomblob(16))) FROM songs WHERE path_key=?',
+              dest,
+            ),
+          )
+          if (!row.metadata)
+            commands.push(
+              q(
+                `INSERT INTO song_metadata(song_id,artist,title)
+              SELECT s.id,n.artist,n.title FROM song_metadata n
+              JOIN songs s ON s.path_key=? WHERE n.song_id=?`,
+                dest,
+                id,
+              ),
+            )
           if (row.metadata)
             commands.push(
               ...lessonWrites(dest, {

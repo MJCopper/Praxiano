@@ -29,9 +29,9 @@ const join = (a: string, b: string) => (a ? a + '/' + b : b)
 const conforms = (path: string) => /\.(midi?|kar)$/i.test(path)
 const bytes = (n: number) => (n < 1048576 ? Math.ceil(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB')
 function title(s: LocalSong) {
-  if (s.lesson) return s.lesson
+  if (s.lesson) return { ...s.lesson, artist: s.artist ?? s.lesson.artist, title: s.title ?? s.lesson.title }
   const fallback = describe(s.path, s.digest, '')
-  return { ...fallback, difficulty: s.listedDifficulty ?? fallback.difficulty, title: s.scoreTitle || fallback.title, artist: s.composer || fallback.artist }
+  return { ...fallback, difficulty: s.listedDifficulty ?? fallback.difficulty, title: s.title ?? (s.scoreTitle || fallback.title), artist: s.artist ?? (s.composer || fallback.artist) }
 }
 function index(rows: LocalSong[], key: (s: LocalSong) => string) {
   const map = new Map<string, LocalSong[]>()
@@ -53,7 +53,6 @@ const filters = [
   'Uncategorised',
   'Invalid files',
   'Empty folders',
-  'Recycle Bin',
 ]
 const operations = [
   'Move',
@@ -134,8 +133,9 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
   const anchor = useRef('')
   const press = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const held = useRef(false)
-  const bin = filter === 'Recycle Bin'
+  const [bin, setBin] = useState(false)
   const live = useMemo(() => rows.filter((s) => !s.removed), [rows])
+  const binEmpty = rows.length === live.length && !removedDirs.length
   const active = useMemo(() => (bin ? rows.filter((s) => s.removed) : live), [bin, rows, live])
   const hiddenPaths = useStore(s => s.hiddenLibraryFiles)
   const hidden = useMemo(() => new Set(hiddenPaths), [hiddenPaths])
@@ -199,7 +199,7 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
     const matches = contents.filter(s => {
       if (term) {
         const m = title(s)
-        if (![s.path, m.artist, m.title, m.workTitle, m.arrangement, m.difficulty, m.category, m.notes, ...(tags[s.absolute] ?? [])]
+        if (![s.path, m.artist, m.title, m.workTitle, m.arrangement, m.arranger, m.sourceArtist, ...(Array.isArray(m.aliases) ? m.aliases : []), m.difficulty, m.category, m.notes, ...(tags[s.absolute] ?? [])]
           .join(' ').toLowerCase().includes(term)) return false
       }
       if (groups) return groups.has(s) && (filter !== 'Missing partner' || !links[s.absolute])
@@ -316,9 +316,17 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
       clear()
       setFolder(path)
     }
-    setPopup({ x: e.clientX, y: e.clientY, folders: true })
+    if (!bin || path) setPopup({ x: e.clientX, y: e.clientY, folders: true })
+  }
+  function showBin(open: boolean) {
+    clear()
+    setFolder('')
+    setQuery('')
+    setFilter('All songs')
+    setBin(open)
   }
   function begin(op: string) {
+    if (op === 'Recycle Bin') return showBin(true)
     if (op === 'Export folder…') {
       void run(async () => { await window.electronAPI.openFolderInExplorer(absolute(folder)) })
       return
@@ -346,9 +354,7 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
         ? leaf(first.path)
         : op === 'Rename folder'
           ? leaf(folder)
-          : op === 'Retention'
-            ? String(days)
-            : '',
+          : '',
     )
     setDestination(op === 'Group arrangements' && selected.length > 1
       ? first.workKey || workKey(title(first)) : op === 'Move folder' ? parent(folder) : '')
@@ -391,10 +397,11 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
     setNotice(bad.size + ' invalid or unreadable files')
   }
   const isFolder = folderOps.includes(action) || action === 'Restore folder' || action === 'Purge folder'
+  const wholeBin = action === 'Empty Recycle Bin' || action === 'Restore all'
   const targetRows =
     action === 'Backup' || action === 'Rebuild analysis'
       ? live
-      : action === 'Empty bin'
+      : wholeBin
         ? active
         : isFolder
           ? action === 'New folder'
@@ -407,7 +414,7 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
       state = useStore.getState()
     const paths = list.map((s) => s.absolute)
     const one = first
-    const msg = action + ' · ' + list.length + ' songs' + (folder && isFolder ? ' in ' + folder : '')
+    const msg = label(action) + ' · ' + list.length + ' songs' + (folder && isFolder ? ' in ' + folder : '')
     const confirm = (note = '') =>
       window.confirm(
         msg +
@@ -503,17 +510,6 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
       setNotice(saved ? 'Saved ' + saved : 'Cancelled')
       setAction('')
       return
-    } else if (action === 'Retention') {
-      if (
-        !confirm(
-          +text
-            ? 'Automatically purge songs after ' + text + ' days?'
-            : 'Keep deleted songs until manually purged?',
-        )
-      )
-        return
-      await manage('retention', { days: Number(text) })
-      await manage('expire')
     } else if (action === 'Rebuild analysis') {
       if (!confirm('Reanalyse the active library?')) return
       await manage('analyse', { items: live.map(ref) })
@@ -583,6 +579,9 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
           id: prior.id || crypto.randomUUID(),
           updated: new Date().toISOString(),
         }
+        if (m.workTitle && (m.artist !== prior.artist || m.title !== prior.title) &&
+            works.get(m.workId || workKey(prior))?.length === 1)
+          m.workTitle = [m.artist,m.title].filter(Boolean).join(' - ')
         m.simple = m.difficulty === 'Simple'
         return { ...ref(s), lesson: m }
       })
@@ -617,7 +616,8 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
         'Restore',
         'Restore folder',
         'Purge folder',
-        'Empty bin',
+        'Empty Recycle Bin',
+        'Restore all',
         'Purge',
         'Reset progress',
         'Remove download',
@@ -630,14 +630,15 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
             'Restore folder': 'restore',
             'Purge folder': 'purge',
             Purge: 'purge',
-            'Empty bin': 'purge',
+            'Empty Recycle Bin': 'purge',
+            'Restore all': 'restore',
             'Reset progress': 'reset',
             'Remove download': 'unpin',
           } as Record<string, string>
         )[action] ?? 'trash'
       const note =
         op === 'purge'
-          ? 'Permanently delete these local copies and practice history? This cannot be undone.'
+          ? 'Permanently delete these songs and their practice history from this device, the server and synced devices? This cannot be undone.'
           : op === 'reset'
             ? 'Permanently reset all practice takes and checkpoints? ' + synced
             : op === 'unpin'
@@ -649,7 +650,7 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
       await manage(op, {
         items,
         drop: action === 'Delete folder' ? folder : undefined,
-        binFolder: action === 'Empty bin' ? '' : bin && isFolder ? folder : undefined,
+        binFolder: wholeBin ? '' : bin && isFolder ? folder : undefined,
       })
       if (['trash', 'unpin', 'purge'].includes(op)) {
         for (const p of paths) state.queueRemove(p)
@@ -665,7 +666,8 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
         }
         useStore.setState({ songTags: next })
       }
-      if (isFolder) setFolder('')
+      if (isFolder || wholeBin) setFolder('')
+      if (wholeBin) setQuery('')
     } else {
       const name = text.trim()
       if (['Rename', 'Rename folder', 'New folder', 'New folder from selection'].includes(action) && (!name || /[\\/]/.test(name)))
@@ -743,6 +745,7 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
       await manage(action === 'Copy' ? 'copy' : 'move', {
         items: pairs,
         create,
+        moveTo: isFolder?dest:undefined,
         drop: isFolder && action !== 'New folder' ? folder : undefined,
       })
       if (action !== 'Copy') {
@@ -771,7 +774,20 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
     clear()
     setNotice(result)
   }
-  const actions = (ops: string[]) => ops.map((op) => <option key={op}>{op}</option>)
+  async function changeRetention(next: number) {
+    if (next === days || !window.confirm((next
+      ? 'Automatically empty the Recycle Bin after ' + next + ' days? Older entries and their practice history may be permanently deleted immediately.'
+      : 'Keep deleted songs until you empty the Recycle Bin manually?') + ' Whole-library sync applies this setting to your other devices.')) return
+    await manage('retention', { days: next })
+    setDays(next)
+    syncChanged()
+    await manage('expire')
+    await load()
+    clear()
+    setFolder('')
+  }
+  const label = (op: string) => op.replace('Purge', 'Permanently delete')
+  const actions = (ops: string[]) => ops.map((op) => <option key={op} value={op}>{label(op)}</option>)
   const menu = (name: string, ops: string[], disabled = false) => (
     <select value="" aria-label={name} disabled={disabled} onChange={(e) => begin(e.target.value)}>
       <option value="" disabled>
@@ -791,7 +807,7 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
       if (exportAudio) fileActions.push('Export to audio')
     }
   }
-  const folderActions = bin ? (folder ? ['Restore folder', 'Purge folder'] : ['Empty bin']) : folder ? [...folderOps, ...(!isAndroidApp ? ['Export folder…'] : [])] : ['New folder']
+  const folderActions = bin ? (folder ? ['Restore folder', 'Purge folder'] : []) : folder ? [...folderOps, ...(!isAndroidApp ? ['Export folder…'] : [])] : ['New folder']
   const folderOptions = useMemo(() => folders.map(([d, c]) => (
     <option key={d} value={d}>
       {d} ({c.n} · {bytes(c.size)})
@@ -807,7 +823,7 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
         e.preventDefault()
         e.stopPropagation()
         const files = Array.from(e.dataTransfer.files)
-        if (busy || action || !root || isAndroidApp || !files.length) return
+        if (busy || action || bin || !root || isAndroidApp || !files.length) return
         void run(async () => {
           try {
             for (const file of files) {
@@ -873,8 +889,9 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
         </div>
       </dialog>}
       <header>
-        <strong>{action || 'Manage library'}</strong>
-        {!action && <div className="lm-controls lm-transfers">
+        <strong>{label(action) || (bin ? 'Recycle Bin' : 'Manage library')}</strong>
+        {bin && !action && <button disabled={busy} onClick={() => showBin(false)}>Manage library</button>}
+        {!action && !bin && <div className="lm-controls lm-transfers">
           <button disabled={busy} onClick={() => run(() => importSongs(false))}>{t`Import MIDI / XML`}</button>
           <button disabled={busy} onClick={() => run(() => importSongs(true))}>{t`Import folder`}</button>
           <button disabled={busy || !live.length || (!isAndroidApp && !root)} onClick={() => run(exportLibrary)}>{t`Export library…`}</button>
@@ -901,7 +918,7 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
                 </option>
                 {folderOptions}
               </select>
-              <select
+              {!bin && <select
                 aria-label="Filter"
                 value={filter}
                 onChange={(e) => {
@@ -917,7 +934,7 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
                 <optgroup label="File type">
                   {actions([...fileTypes.keys()].sort().map((t) => 'Type · ' + t))}
                 </optgroup>
-              </select>
+              </select>}
               <input
                 type="search"
                 aria-label="Search"
@@ -929,13 +946,24 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
                 }}
               />
               {(!bin || folder) && menu('Folder actions', folderActions)}
-              {menu(
-                'Maintenance',
-                bin
-                  ? ['Storage usage', 'Retention', 'Empty bin']
-                  : ['Manage tags', 'Storage usage', 'Backup', 'Restore backup', 'Rebuild analysis', 'Retention'],
-              )}
+              {!bin && menu('Maintenance', [
+                'Recycle Bin', 'Manage tags', 'Storage usage', 'Backup', 'Restore backup', 'Rebuild analysis',
+              ])}
             </div>
+            {bin && <div className="lm-controls">
+              <strong>{active.length} songs · {bytes(activeSize)}</strong>
+              <label>Automatically empty{' '}
+                <select value={days} onChange={e => {
+                  const next = Number(e.target.value)
+                  void run(() => changeRetention(next))
+                }}>
+                  {[0, 7, 30, 60, 90].map(n =>
+                    <option key={n} value={n}>{n ? 'After ' + n + ' days' : 'Never'}</option>)}
+                </select>
+              </label>
+              <button disabled={binEmpty} onClick={() => begin('Restore all')}>Restore all</button>
+              <button disabled={binEmpty} onClick={() => begin('Empty Recycle Bin')}>Empty Recycle Bin</button>
+            </div>}
             <div className="lm-controls">
               <button onClick={() => setSelection(new Set(visible.map((s) => s.absolute)))}>
                 {query || filter !== 'All songs' ? 'Select filtered' : 'Select all'} ({visible.length})
@@ -1037,7 +1065,7 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
                         <span>
                           {leaf(s.path)}<LyricsMark path={s.absolute} />
                           <small>
-                            {m.difficulty && m.difficulty + ' · '}{m.arrangement && m.arrangement + ' · '}
+                            {m.difficulty && m.difficulty + ' · '}{m.arrangement && m.arrangement + ' · '}{m.arranger && m.arranger + ' · '}
                             {parent(s.path) || 'Library'} · {bytes(s.size)} · {s.takes ?? 0} takes · v
                             {m.revision}
                             {s.removed ? ' · Deleted ' + new Date(s.removed).toLocaleDateString() : ''}
@@ -1076,6 +1104,7 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
                     ? targetRows[0].path
                     : targetRows.length + ' songs'}
             </strong>}
+            {wholeBin && <p>This applies to all deleted songs and folders, including those outside the current search or folder.</p>}
             {action === 'Group arrangements' && (
               <label>Song
                 <select value={destination} onChange={e => setDestination(e.target.value)}>
@@ -1126,18 +1155,6 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
                   </p>
                 ))}
               </>
-            )}
-            {action === 'Retention' && (
-              <label>
-                Automatically empty the Recycle Bin
-                <select value={text} onChange={(e) => setText(e.target.value)}>
-                  {[0, 7, 30, 60, 90].map((n) => (
-                    <option value={n} key={n}>
-                      {n ? 'After ' + n + ' days' : 'Never'}
-                    </option>
-                  ))}
-                </select>
-              </label>
             )}
             {['Replace file', 'Restore backup'].includes(action) && (
               <input
@@ -1241,7 +1258,7 @@ function Manager({ close, refresh, initial, fileInfo, exportAudio }: Props & { c
           ? 'Working…'
           : notice ||
             (bin
-              ? 'Retention: ' + (days ? days + ' days' : 'manual')
+              ? binEmpty ? 'Recycle Bin is empty.' : 'Select songs or choose a folder to restore or permanently delete.'
               : 'Select songs, then open the selection menu.')}
       </output>
     </dialog>

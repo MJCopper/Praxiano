@@ -7,10 +7,7 @@
 // These read the DOM once (at modal-open time, via a lazy useState
 // initializer in each caller) rather than being tracked live — opening or
 // closing a side panel after a modal is already open must NOT move it,
-// per the positioning spec. `data-piano-roll-area` and `data-keyboard-header`
-// are plain marker attributes on persistent wrapper elements (App.tsx /
-// Keyboard.tsx), not React refs, since callers here are unrelated siblings
-// in the component tree.
+// per the positioning spec. The shared waterfall provides the anchor.
 
 import { useStore } from '../store'
 import { playheadRatio } from './rollGeometry'   // the piano roll's own playbar line
@@ -19,14 +16,8 @@ export function getPianoRollAreaRect(): DOMRect | null {
   return document.querySelector('[data-piano-roll-area]')?.getBoundingClientRect() ?? null
 }
 
-// Top of the docked keyboard's chord/scale header bar — the modal-alignment
-// anchor for ChordExplorer/ScaleExplorer/MixerConsole/MidiEditor/
-// LockedChordModal. Falls back to the piano-roll area's bottom edge when the
-// keyboard is undocked (floating) or not yet mounted, since that's where the
-// header would sit if it were docked.
+// The chord readout overlays the waterfall and consumes no keyboard height.
 export function getKeyboardHeaderTop(): number {
-  const header = document.querySelector('[data-keyboard-header]')?.getBoundingClientRect()
-  if (header) return header.top
   const roll = getPianoRollAreaRect()
   return roll ? roll.bottom : window.innerHeight
 }

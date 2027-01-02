@@ -40,9 +40,6 @@ function FullscreenOptions() {
         {fullscreenDelays.map(n => <option key={n} value={n}>{n} s</option>)}
       </select>
     </label>
-    <label className="visual-toggle">{t`Show musical information in fullscreen`}
-      <Switch label={t`Show musical information in fullscreen`} value={options.info} onChange={info => changeFullscreen({ info })} />
-    </label>
     {!fullscreenLocked() && <label className="visual-toggle">{t`Start in fullscreen`}
       <Switch label={t`Start in fullscreen`} value={options.startup} onChange={startup => changeFullscreen({ startup })} />
     </label>}

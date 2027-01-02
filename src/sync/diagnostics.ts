@@ -48,12 +48,12 @@ export function folders(paths: Iterable<string>) {
   return found.size
 }
 
-export function remoteMetrics(rows: Iterable<Change>): Metrics {
+export function remoteMetrics(rows: Iterable<Change>, current: (row: Change) => boolean): Metrics {
   const paths: string[] = []
   const practised = new Set<string>()
   let seconds = 0, favourite = 0
   for (const row of rows) {
-    if (row.deleted) continue
+    if (row.deleted || !current(row)) continue
     const d = row.data
     if (row.kind === 'song') paths.push(d.path)
     if (row.kind === 'marks' && d.favourite) favourite++

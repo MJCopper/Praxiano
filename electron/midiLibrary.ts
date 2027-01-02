@@ -1,3 +1,4 @@
+import {hydrateSync,typedWrites,recordSchema} from '../src/practice/records'
 import { convertScore, type ScorePlayback } from '../src/utils/scoreConversion'
 import { musicXmlPath, saveScoreSql, nativeMidiPath, playbackLookup, sourceIndexJoin, writtenScoreWrites, midiIndexWrites } from '../src/practice/midiLibrarySql'
 import { alternative, readManifest, manifestEntry, sidecarLesson, checkReplacement, asCandidate, importInventory, lessonWrites, fileArrangement, planImports, retireRevision, revision, type ChooseImport, type Lesson, type Planned } from '../src/practice/songImport'
@@ -8,7 +9,7 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { scanMidiFolder } from './libraryScan'
 import { songKey } from '../src/utils/songIdentity'
 import { insertIndexedSong, moveIndexedSong, songPathKey, statement, type SqlStatement, type SqlRow } from '../src/practice/historySql'
-import { addFolder, fileInfo, insertBlob, lyricsMetadata, libraryEntry, listMidi, midiStats, midiLibrarySchema, moveFile, pruneBlob, putFile, supportedSong } from '../src/practice/midiLibrarySql'
+import { folderId, addFolder, fileInfo, insertBlob, lyricsMetadata, libraryEntry, listMidi, midiStats, midiLibrarySchema, moveFile, pruneBlob, putFile, supportedSong } from '../src/practice/midiLibrarySql'
 
 export function midiLibrary(db: DatabaseSync) {
   const cache = new Map<string, ReturnType<DatabaseSync['prepare']>>()
@@ -17,13 +18,17 @@ export function midiLibrary(db: DatabaseSync) {
     if (!s) { s = db.prepare(text); cache.set(text, s) }
     return s
   }
-  function run(q: SqlStatement) { sql(q.sql).run(...q.args) }
+  function run(q: SqlStatement) { for(const c of typedWrites(q)) sql(c.sql).run(...c.args) }
+  function readRows(q:SqlStatement) {
+    const raw=(c:SqlStatement)=>sql(c.sql).all(...c.args) as import('../src/practice/historySql').SqlRow[]
+    return hydrateSync(raw(q),raw)
+  }
   function atomic<T>(fn: () => T) {
     db.exec('BEGIN IMMEDIATE')
     try { const value = fn(); db.exec('COMMIT'); return value }
     catch (error) { db.exec('ROLLBACK'); throw error }
   }
-  atomic(() => midiLibrarySchema.forEach(run))
+  atomic(() => [...recordSchema,...midiLibrarySchema].forEach(run))
   const key = (p: string) => songPathKey(resolve(p))
   function info(path: string) {
     const q = fileInfo(key(path))
@@ -56,7 +61,7 @@ export function midiLibrary(db: DatabaseSync) {
   }
   function files(parent = root()) {
     const songs = []
-    for (const row of sql(listMidi().sql).all()) {
+    for (const row of readRows(listMidi())) {
       if (inside(String(row.path), parent)) songs.push(libraryEntry(row, basename))
     }
     return songs.sort((a,b) => a.name.localeCompare(b.name))
@@ -84,6 +89,7 @@ export function midiLibrary(db: DatabaseSync) {
       if (folderExists(p)) break
       if (info(p)) throw Error('A song already uses that name')
       run(addFolder(key(p), p))
+      run(folderId(key(p)))
     }
   }
   function saveScore(digest: string, score: ScorePlayback) {
@@ -148,7 +154,7 @@ export function midiLibrary(db: DatabaseSync) {
       return result
     })
   }
-  const inventory = () => sql(importInventory.sql).all().map(asCandidate)
+  const inventory = () => readRows(importInventory).map(asCandidate)
   async function sidecar(source: string, digest: string) {
     if (!/^file\.(midi?|kar|musicxml|xml|mxl)$/i.test(basename(source))) return
     const file = join(dirname(source), 'file.json')
@@ -160,7 +166,7 @@ export function midiLibrary(db: DatabaseSync) {
     if (!(await stat(source)).isDirectory()) throw Error('Cannot open folder')
     let inaccessible = 0
     const songs = await scanMidiFolder(source, () => inaccessible++)
-    const base = inside(source) ? source : join(root(), basename(source))
+    let base = inside(source) ? source : join(root(), basename(source))
     let failed = 0
     const updated: string[] = []
     const moves: { oldPath: string; newPath: string }[] = []
@@ -169,13 +175,15 @@ export function midiLibrary(db: DatabaseSync) {
         if (error.code !== 'ENOENT') throw error
       })
       const manifest = readManifest(raw || undefined)
+      // Catalogue paths are already relative to the library root.
+      if (manifest.size && !inside(source)) base = root()
       const files: Planned[] = []
       for (const song of songs) {
         const rel = relative(source, song.path)
         const bytes = await readFile(song.path).catch(() => null)
         if (!bytes?.length) { failed++; continue }
         const digest = createHash('sha256').update(bytes).digest('hex')
-        const lesson = manifestEntry(manifest.get(rel.split(sep).join('/')), digest) ?? await sidecar(song.path, digest)
+        const lesson = manifestEntry(manifest.get(rel.split(sep).join('/').normalize('NFC')), digest) ?? await sidecar(song.path, digest)
         files.push({ path: join(base, rel), digest, lesson })
       }
       const { plans, summary } = planImports(files, inventory())
@@ -233,6 +241,7 @@ export function midiLibrary(db: DatabaseSync) {
         if (!inside(toDir) || !folderExists(fromDir) || folderExists(toDir)) throw Error('Invalid destination')
         for (const path of directories().filter(p => inside(p, fromDir))) {
           const target = join(toDir, relative(fromDir, path))
+          run(statement('UPDATE OR REPLACE folder_identity SET path_key=? WHERE path_key=?',key(target),key(path)))
           run(statement('UPDATE midi_folders SET path_key=?,path=? WHERE path_key=?', key(target), target, key(path)))
         }
       }
@@ -290,7 +299,7 @@ export function midiLibrary(db: DatabaseSync) {
         if (policy === 'cancel') return ''
         if (policy === 'skip') return existing.path
         if (policy === 'update') {
-          const metadata = sql('SELECT data FROM midi_lessons JOIN songs ON songs.id=song_id WHERE path_key=?').get(key(path))
+          const metadata = readRows(statement('SELECT data FROM midi_lessons JOIN songs ON songs.id=song_id WHERE path_key=?',key(path)))[0]
           const match = { from: existing.path, digest: existing.digest, lesson: metadata ? JSON.parse(String(metadata.data)) : undefined }
           return replaceSong(path, bytes, match, revision({ path, digest, match, lesson }), score)
         }

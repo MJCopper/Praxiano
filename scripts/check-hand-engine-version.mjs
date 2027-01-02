@@ -19,6 +19,15 @@ const HASH_FILE = join(__dirname, '../src/utils/handAssignment.hash.json')
 const content = readFileSync(SRC, 'utf8').replace(/\r\n/g, '\n')
 const hash = createHash('sha256').update(content).digest('hex')
 
+// The persisted neural cache must change even when only the weights change.
+const model = readFileSync(join(__dirname, '../src/practice/lessonWeights.json'), 'utf8').trim()
+const prefix = createHash('sha256').update(model).digest('hex').slice(0, 8)
+const reader = readFileSync(join(__dirname, '../src/utils/handModelReader.ts'), 'utf8')
+const name = reader.match(/HAND_MODEL_NAME = 'Praxiano (v[0-9]+)'/)?.[1]
+if (!name || !reader.includes(`handReaderVersion = '${name}-${prefix}-`)) {
+  throw Error(`Hand reader cache version must match the deployed model (${name}-${prefix}).`)
+}
+
 const metaContent = readFileSync(META, 'utf8')
 const versionMatch = metaContent.match(/HAND_ENGINE_VERSION\s*=\s*(\d+)/)
 if (!versionMatch) {

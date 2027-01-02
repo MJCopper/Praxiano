@@ -5,6 +5,13 @@ export function runLibraryIndexTest(): number {
   const root = 'C:/Songs/'
   const files = ['B - Song 9.mid', 'A - Song 10.mid', 'Pop/Nested/Track.mid', 'Other/Hidden.mid']
     .map(name => ({ path: (root + name).replaceAll('/', '\\'), name: name.split('/').at(-1)! }))
+  const editions = ['Rock','Pop'].map(category => ({name:'Study.mxl',path:root+'Lessons/'+category+'/Study.mxl', catalogueCategory:category}))
+  const nested = libraryIndex(editions,root,[],false)
+  assert.deepEqual(folderGroups(nested.byFolder,['Lessons']).map(g=>g.folder),['Lessons/Pop','Lessons/Rock'])
+  const corrected = [editions[0],{...editions[1], catalogueCategory:'Rock'}].map(f=>({...f,workKey:'same'}))
+  const regrouped = libraryIndex(corrected,root,[],false)
+  assert.deepEqual(regrouped.byFolder.get('Lessons/Rock'),corrected)
+  assert.equal(regrouped.filesByPath.get(corrected[1].path),corrected[1])
   const hidden = [files[3].path]
   const first = libraryIndex(files, root, hidden, false)
   assert.deepEqual(first.rootFiles, files.slice(0, 2))

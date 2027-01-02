@@ -5,8 +5,8 @@ WORKDIR /app
 RUN mkdir /data && chown node:node /data
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean --force
-COPY server.mts musicXml.mjs ./
+COPY server.mts shared.ts musicXml.mjs ./
 USER node
 EXPOSE 8725
-HEALTHCHECK --interval=30s --timeout=5s CMD node -e "fetch('http://127.0.0.1:8725/api/v1/health').then(r=>process.exit(r.ok?0:1))"
+HEALTHCHECK --interval=30s --timeout=5s CMD node -e "fetch('http://127.0.0.1:8725/api/v2/health').then(r=>process.exit(r.ok?0:1))"
 ENTRYPOINT ["node","--experimental-strip-types","server.mts"]

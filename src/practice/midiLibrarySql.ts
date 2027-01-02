@@ -61,6 +61,8 @@ export const midiLibrarySchema = [
   )`,
   'CREATE INDEX IF NOT EXISTS midi_files_digest ON midi_files(digest)',
   'CREATE TABLE IF NOT EXISTS midi_folders (path_key TEXT PRIMARY KEY, path TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS folder_identity (path_key TEXT PRIMARY KEY, uid TEXT NOT NULL UNIQUE)',
+  'INSERT OR IGNORE INTO folder_identity SELECT path_key,lower(hex(randomblob(16))) FROM midi_folders WHERE path_key NOT IN (SELECT path_key FROM folder_identity)',
   'CREATE TABLE IF NOT EXISTS midi_library_state (id INTEGER PRIMARY KEY, root TEXT NOT NULL, imported INTEGER NOT NULL)',
 ].map(sql => statement(sql))
 
@@ -75,18 +77,33 @@ export const insertBlob = 'INSERT OR IGNORE INTO midi_blobs(digest, content) VAL
 export const fileInfo = (key: string) => statement('SELECT path,digest,size,mtime,fingerprint,removed FROM midi_files LEFT JOIN midi_bin USING(path_key) WHERE path_key=?', key)
 // Load lyric flags with the directory listing. A missing or outdated flag
 // stays unknown so the idle scanner can backfill just those songs.
-export const listMidi = () => statement(`SELECT midi_files.path,present,a.work_key,p.title,a.arrangement,a.difficulty FROM midi_files
+export const listMidi = () => statement(`SELECT midi_files.path,present,l.data AS metadata,a.work_key,p.title AS work_label,n.artist,n.title,a.arrangement,a.difficulty FROM midi_files
   LEFT JOIN songs USING(path_key)
+  LEFT JOIN song_metadata n ON n.song_id=songs.id
   LEFT JOIN song_arrangements a ON a.song_id=songs.id
+  LEFT JOIN midi_lessons l ON l.song_id=songs.id
   LEFT JOIN curriculum_pieces p ON p.group_key=a.work_key
   LEFT JOIN midi_lyrics ON midi_files.digest=midi_lyrics.digest AND version=${LYRICS_VERSION}
   WHERE path_key NOT IN (SELECT path_key FROM midi_bin) ORDER BY path_key`)
 export function libraryEntry(row: { [key: string]: unknown }, basename: (path: string) => string) {
   const path = String(row.path)
-  return { path, name: basename(path),
-    ...(row.work_key ? { workKey: String(row.work_key), workTitle: String(row.title || ''),
+  let meta: import('./songImport').Lesson | undefined
+  if (row.metadata) {
+    try { meta = JSON.parse(String(row.metadata)) } catch { /* Older, unreadable metadata */ }
+  }
+  const text = (s: unknown) => typeof s === 'string' ? s : ''
+  const artist = text(row.artist) || text(meta?.artist)
+  const title = text(row.title) || text(meta?.title)
+  return { path, name: basename(path), artist, title,
+    searchTerms: [artist,title,meta?.sourceArtist,meta?.arranger,...(Array.isArray(meta?.aliases) ? meta.aliases : [])]
+      .map(text).filter(Boolean).join(' '),
+    ...(meta ? {
+      catalogueCategory: meta.workId ? text(meta.category) : undefined,
+      arranger: text(meta.arranger), hasFingering: meta.hasFingering === true, hasChords: meta.hasChords === true,
+    } : {}),
+    ...(row.work_key ? { workKey: String(row.work_key), workTitle: text(meta?.workTitle) || String(row.work_label || ''),
       arrangement: String(row.arrangement || ''), difficulty: String(row.difficulty || '') } : {}),
-    lyrics: row.present == null ? undefined : !!Number(row.present) }
+    lyrics: meta?.hasLyrics === true ? true : row.present == null ? undefined : !!Number(row.present) }
 }
 
 export const putFile = (key: string, path: string, digest: string, size: number, mtime: number, fingerprint: string) =>
@@ -96,6 +113,7 @@ export const moveFile = (oldKey: string, key: string, path: string) =>
   statement('UPDATE midi_files SET path_key=?, path=? WHERE path_key=?', key, path, oldKey)
 export const pruneBlob = (digest: string) => statement(
   'DELETE FROM midi_blobs WHERE digest=? AND NOT EXISTS (SELECT 1 FROM midi_files WHERE digest=?)', digest, digest)
+export const folderId=(key:string)=>statement('INSERT OR IGNORE INTO folder_identity VALUES(?,lower(hex(randomblob(16))))',key)
 export const addFolder = (key: string, path: string) => statement(
   'INSERT OR IGNORE INTO midi_folders(path_key,path) VALUES (?,?)', key, path)
 export const supportedSong = /\.(mid|midi|kar|musicxml|xml|mxl|gp|gp3|gp4|gp5|gpx|cap)$/i

@@ -28,7 +28,7 @@ export function runHandModelTest(): number {
     check(r.length === notes.length && r.every(a => a.confidence >= 0 && a.confidence <= 1), 'a hand and a confidence for every note')
     const raw = lessonReader(weights)(notes)
     check(r.every((a, i) => a.lessonRight === raw[i] && a.model === (raw[i] >= 0.5 ? 'R' : 'L')),
-      'only the v3 probability drives the neural vote')
+      'only the deployed model probability drives the neural vote')
     const right = r.filter((a, i) => a.hand === notes[i].truth).length
     check(right / notes.length >= 0.98, `chords below, tune above: hands right ${right} / ${notes.length}`)
 

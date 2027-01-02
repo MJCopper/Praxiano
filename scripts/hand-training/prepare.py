@@ -145,7 +145,7 @@ dbpath.touch(exist_ok=False)
 db = sqlite3.connect(dbpath)
 db.executescript("""
 CREATE TABLE lessons(file TEXT PRIMARY KEY, category, difficulty, source, sha256, candidate_sha256, composition, split, source_test, simple_test);
-CREATE TABLE notes(song INTEGER, position INTEGER, ordinal INTEGER, seconds REAL, duration REAL, pitch INTEGER, velocity REAL, tick INTEGER, original, rules, model, score REAL, blind, candidate, target, quality, weight REAL, reason, reviewer, v3right REAL, features BLOB, PRIMARY KEY(song,position)) WITHOUT ROWID;
+CREATE TABLE notes(song INTEGER, position INTEGER, ordinal INTEGER, seconds REAL, duration REAL, pitch INTEGER, velocity REAL, tick INTEGER, original, rules, model, score REAL, blind, candidate, target, quality, weight REAL, reason, reviewer, model_right REAL, features BLOB, PRIMARY KEY(song,position)) WITHOUT ROWID;
 """)
 byfile = itertools.groupby(table(audit / "notes.tsv"), lambda r: r["File"])
 counts = c.Counter()
@@ -195,8 +195,8 @@ for line, (file, rows) in itertools.zip_longest(raw.open(), byfile):
             warnings.add("Contour conflict")
         identity = song["hash"] + ":" + str(i)
         reviewer = ""
-        v3 = float(e["V3 right"])
-        assert 0 <= v3 <= 1 and model == ("R" if v3 >= 0.5 else "L")
+        model_right = float(e["V4 right"] if "V4 right" in e else e["V3 right"])
+        assert 0 <= model_right <= 1 and model == ("R" if model_right >= 0.5 else "L")
         if tick in corrected:
             # Retain old warnings for provenance. Physical eligibility now follows
             # the verified replacement and its held context, never a stale flag.
@@ -256,7 +256,7 @@ for line, (file, rows) in itertools.zip_longest(raw.open(), byfile):
                 w,
                 ", ".join(sorted(warnings)),
                 reviewer,
-                v3,
+                model_right,
                 struct.pack("<16f", *features),
             )
         )

@@ -1,3 +1,4 @@
+import {sharedVersion} from '../../server/shared'
 import { syncSource } from './formats'
 import { folders, groups, newReport, record, type Activity, type Group, type Metrics, type Report } from './diagnostics'
 import { useWaiting } from '../practice/listen'
@@ -328,9 +329,12 @@ function StorageCounts({ url, report }: { url: string; report?: Checked }) {
       const [counts, cursor, details] = await Promise.all([
         local('counts'), config.url ? local('meta', { key: 'cursor' }) : null, local('details').catch(() => ({})),
       ])
+      const state = cursor ? JSON.parse(cursor) : undefined
+      const snapshot = state?.snapshot
+      if (snapshot && state.sharedSchema === sharedVersion) snapshot.counts = await local('sharedCounts')
       if (cancelled) return
       setDevice({ ...counts, ...details, ...paths })
-      setSaved(cursor ? JSON.parse(cursor).snapshot : undefined)
+      setSaved(snapshot)
       setFailed(false)
     }
     void read().catch(() => { if (!cancelled) setFailed(true) })
@@ -422,7 +426,7 @@ function Dashboard({ form }: { form: Config }) {
         <span>{d.synced ? new Date(d.synced).toLocaleString() : 'No sync time recorded'} · {!d.synced ? 'Unknown'
           : d.cursor < info.through ? 'Updates available' : d.review ? 'Needs review' : 'Latest changes received'}</span>
       </div>)}
-      {!info && <p>Use Preview with Praxiano Server 1.1 or later to see registered devices.</p>}
+      {!info && <p>Use Preview with Praxiano Server 2.2 to see registered devices.</p>}
       {info && <p>Shows the last acknowledged server changes. Each device may use different folder settings.</p>}
     </details>
     <details><summary>Sync history · {history.length}</summary>

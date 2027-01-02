@@ -1,3 +1,4 @@
+import { HAND_MODEL_NAME } from '../../utils/handModelReader'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../../store'
 import { compareHandReadings, libraryAgreement } from '../../practice/handBenchmark'
@@ -219,7 +220,7 @@ function Review({ id, song }: { id: string; song: ParsedMidi }) {
         <input type="checkbox" checked={hideModel} onChange={(e) => setHideModel(e.currentTarget.checked)} />{' '}
         Hide model answers
       </label>
-      {!hideModel && <span>Praxiano v3 checks hand placement with reach and movement rules.</span>}
+      {!hideModel && <span>{HAND_MODEL_NAME} checks hand placement with reach and movement rules.</span>}
       {isFingerExercise(song.fileName) && (
         <span>Finger exercise. Automatic suggestions preserve the written hands.</span>
       )}
@@ -305,7 +306,7 @@ function Review({ id, song }: { id: string; song: ParsedMidi }) {
               <div key={i}>
                 <span>
                   {name} · File {n.hand}
-                  {!hideModel && ` · V3 ${model} · Rules ${rule} · Combined ${blind} · ${evidence}`}
+                  {!hideModel && ` · ${HAND_MODEL_NAME} ${model} · Rules ${rule} · Combined ${blind} · ${evidence}`}
                 </span>
                 {(['L', 'R'] as const).map((h) => (
                   <button

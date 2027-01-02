@@ -24,10 +24,11 @@ sed -i 's/127.0.0.1:8725:8725/127.0.0.1::8725/' compose.yaml
 trap 'docker compose down -v' EXIT
 docker compose config --quiet
 docker compose up -d --pull never
-url="http://$(docker compose port praxiano-server 8725)/api/v1"
+url="http://$(docker compose port praxiano-server 8725)/api/v2"
 curl -fsS --retry 6 --retry-all-errors --retry-delay 1 "$url/health"
 test "$(curl -s -o /dev/null -w '%{http_code}' "$url/info")" = 401
-curl -fsS -H "Authorization: Bearer $token" "$url/info" | grep -q '"protocol":1'
+curl -fsS -H "Authorization: Bearer $token" "$url/info" | grep -q '"protocol":2'
+curl -fsS -H "Authorization: Bearer $token" "$url/info" | grep -q '"schema":5'
 curl -fsS -H "Authorization: Bearer $token" "$url/diagnostics" | grep -q '"devices":\[\]'
 curl -fsS -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"hashes":[]}' "$url/blobs/verify" | grep -q '"invalid":\[\]'
 version=$(curl -fsS -H "Authorization: Bearer $token" "$url/info" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')

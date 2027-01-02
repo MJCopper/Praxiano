@@ -1,6 +1,6 @@
 services:
   praxiano-server:
-    image: ${PRAXIANO_IMAGE:-ghcr.io/mjcopper/praxiano-server:1}
+    image: ${PRAXIANO_IMAGE:-ghcr.io/mjcopper/praxiano-server:2}
     platform: linux/amd64
     restart: unless-stopped
     logging:

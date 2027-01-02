@@ -58,7 +58,13 @@ Copy the backup to a separate drive. **Keep the Docker data volume** when updati
 
 ## Update the server
 
-MusicXML sync requires version 1.2.0 or later. Check the version in the startup log with `docker compose logs --tail 50`.
+**Back up before upgrading.** The server now enforces your Recycle Bin retention period, including for previously deleted songs. The default is 30 days. Expired songs, their revisions and associated practice history are removed permanently.
+
+Version 2.2.0 upgrades the existing collection automatically. Keep your data volume and allow room for a backup and the new tables. The server saves a copy named `praxiano.sqlite.before-v5-….sqlite` in the data volume before upgrading. Keep a separate backup as well.
+
+After updating the server, update the app on each device and choose **Sync now**. The first sync refreshes the catalogue and progress. You don’t need to empty your library or reimport songs.
+
+The updated app requires Praxiano Server 2.2. If your Compose file pins the image to `:1`, change it to `ghcr.io/mjcopper/praxiano-server:2` before pulling. Check the version in the startup log with `docker compose logs --tail 50`.
 
 Back up first. In the same folder, keep your existing token and run the following commands.
 

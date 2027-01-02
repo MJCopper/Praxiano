@@ -12,7 +12,7 @@ Choose **Files → Filters → Recently practised** to see the arrangements you�
 
 Praxiano saves a copy of each song. You can disconnect the original drive after importing. If you edit the original, import it again to add the new version.
 
-Open **Library → Manage library**. Choose **Import MIDI / XML** for a MIDI file or a MusicXML score (`.musicxml`, `.xml` or `.mxl`). Choose **Import folder** for a collection. Praxiano keeps the original score and prepares it for playback automatically. To [sync MusicXML scores](PERSONAL_SYNC.md), use Praxiano Server 1.2.0 or later.
+Open **Library → Manage library**. Choose **Import MIDI / XML** for a MIDI file or a MusicXML score (`.musicxml`, `.xml` or `.mxl`). Choose **Import folder** for a collection. Praxiano keeps the original score and prepares it for playback automatically. To [sync MusicXML scores](PERSONAL_SYNC.md), use Praxiano Server 2.2.
 
 **Export library…** saves your songs in a folder on desktop or a ZIP file on Android. Keep a separate backup of your practice history.
 
@@ -24,7 +24,11 @@ For a smaller keyboard, use **Filters → Fits my keyboard**. Results appear as 
 
 ## Choose an arrangement
 
-In **Library → Files**, select a song marked with an arrangement count. Choose a version by difficulty, arrangement name or file path. If there’s only one version, it opens directly.
+For a collection with **Lessons.json**, import the whole folder containing that file. The categories appear directly in your library. Importing only a category leaves out the catalogue. Keep the MIDI and MusicXML files together in their original folders.
+
+If an earlier import put the categories inside **Lessons**, close the current song, select **Lessons** in **Manage library**, then choose **Folder actions → Move contents up**. Review the destination and confirm. This keeps your practice history.
+
+In **Library → Files**, search for a song, artist, arranger or alternate title. Use **Filters → Difficulty** to find songs at your level. Select a song marked with an arrangement count. Choose a version by difficulty, arrangement name or file path. If there’s only one version, it opens directly.
 
 ## Keep several arrangements of one song
 
@@ -53,7 +57,7 @@ In **Files**, right-click a song for practice shortcuts. On desktop, you can sel
 - **Edit metadata** updates song details. **Generate filenames** uses those details to rename the files. A conflicting name stops the move or rename.
 - **Identical files** groups exact copies. **Select spare copies** leaves the suggested keeper and skips copies with personal details or history. Check your selection before deleting anything.
 - **Remove download** keeps the server copy. **Delete everywhere** puts the song in the Recycle Bin on connected devices after sync. Close a song before moving or deleting it.
-- **Recycle Bin** lets you restore songs or folders. Choose **Maintenance → Retention** to change the default 30 days or choose **Never**. Empty folders are local to each device.
+- **Manage library → Maintenance → Recycle Bin** shows deleted songs, deletion dates and storage usage. Restore or permanently delete selected songs or folders. **Restore all** and **Empty Recycle Bin** apply to every folder, even during a search. Set **Automatically empty** to change the default 30 days or choose **Never**. Empty folders are local to each device.
 - **Reset progress** permanently clears the selected songs’ takes and checkpoints across synced devices. It does not put them in the Recycle Bin.
 
 ## Make a backup

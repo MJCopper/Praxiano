@@ -1,6 +1,7 @@
+import { record } from './records'
 /** Shared SQLite schema and bound statements for the desktop and mobile stores. */
 export type SqlValue = string | number | null
-export interface SqlStatement { sql: string; args: SqlValue[] }
+export interface SqlStatement { record?:{kind:'song'|'checkpoint'|'take'|'attempt'|'session',index:number}; sql: string; args: SqlValue[] }
 export type SqlRow = Record<string, SqlValue>
 // Android and iOS validate literal command prefixes. Normalize only those
 // keywords so SQL strings, comments and bound values retain their whitespace.
@@ -20,6 +21,8 @@ export const historySchema = [
     name TEXT NOT NULL, fingerprint TEXT, updated_at INTEGER NOT NULL DEFAULT 0,
     history TEXT, has_sessions INTEGER NOT NULL DEFAULT 0
   )`,
+  'CREATE TABLE IF NOT EXISTS song_identity (song_id INTEGER PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE,uid TEXT UNIQUE NOT NULL)',
+  'INSERT OR IGNORE INTO song_identity SELECT id,lower(hex(randomblob(16))) FROM songs WHERE id NOT IN (SELECT song_id FROM song_identity)',
   'CREATE INDEX IF NOT EXISTS songs_fingerprint ON songs(fingerprint)',
   `CREATE TABLE IF NOT EXISTS sheet_settings (
     song_id INTEGER PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE, data TEXT NOT NULL
@@ -41,8 +44,7 @@ export const historySchema = [
   )`,
   `CREATE TABLE IF NOT EXISTS takes (
     song_id INTEGER NOT NULL, session_position INTEGER NOT NULL, position INTEGER NOT NULL,
-    hand TEXT, mode TEXT, ended_at INTEGER, wait INTEGER, speed REAL,
-    from_bar INTEGER, to_bar INTEGER, hits INTEGER, misses INTEGER, extras INTEGER,
+    ended_at INTEGER,
     data TEXT NOT NULL, played TEXT,
     PRIMARY KEY(song_id, session_position, position),
     FOREIGN KEY(song_id, session_position) REFERENCES sessions(song_id, position) ON DELETE CASCADE
@@ -50,7 +52,6 @@ export const historySchema = [
   'CREATE TABLE IF NOT EXISTS training_attempts (id TEXT PRIMARY KEY, at INTEGER NOT NULL, exercise TEXT NOT NULL, data TEXT NOT NULL)',
   'CREATE INDEX IF NOT EXISTS training_date ON training_attempts(at DESC)',
   'CREATE INDEX IF NOT EXISTS takes_date ON takes(ended_at DESC)',
-  'CREATE INDEX IF NOT EXISTS takes_song_hand_date ON takes(song_id, hand, ended_at)',
 ].map(sql => statement(sql))
 
 export const songPathKey = (path: string) => path.replace(/\\/g, '/').toLowerCase()
@@ -129,11 +130,11 @@ export function planSongHistory(path: string, data: unknown, options: HistorySav
     next?.push({ kind: 1, session_position: position, take_position: -1, data: sessionData,
       split: Number(split), played: null, fingerprint: null })
     if (!old) {
-      commands.push(statement(`INSERT INTO sessions VALUES (${songId}, ?, ?, ?)`, key, position, sessionData, Number(split)))
+      commands.push(record(statement(`INSERT INTO sessions VALUES (${songId}, ?, ?, ?)`, key, position, sessionData, Number(split)),'session',2))
     } else {
-      if (old.row.data !== sessionData || old.row.split !== Number(split)) commands.push(statement(
+      if (old.row.data !== sessionData || old.row.split !== Number(split)) commands.push(record(statement(
         `UPDATE sessions SET data = ?, has_takes = ? WHERE song_id = ${songId} AND position = ?`,
-        sessionData, Number(split), key, position))
+        sessionData, Number(split), key, position),'session',0))
       const length = split ? takes.length : 0
       if (old.lastTake >= length) commands.push(statement(
         `DELETE FROM takes WHERE song_id = ${songId} AND session_position = ? AND position >= ?`, key, position, length))
@@ -147,13 +148,11 @@ export function planSongHistory(path: string, data: unknown, options: HistorySav
       next?.push({ kind: 2, session_position: position, take_position: slot, data: takeData,
         split: 0, played: playedData, fingerprint: null })
       if (oldTake?.data === takeData && oldTake.played === playedData) return
-      const counts = object(fields.counts) ? fields.counts : {}
-      commands.push(statement(`INSERT OR REPLACE INTO takes VALUES (${songId}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, key, position, slot,
-        typeof fields.hand === 'string' ? fields.hand : null, typeof fields.way === 'string' ? fields.way : null,
-        numberOrNull(fields.at), fields.way === 'wait' ? 1 : typeof fields.wait === 'boolean' ? Number(fields.wait) : null,
-        numberOrNull(fields.speed), numberOrNull(fields.fromBar), numberOrNull(fields.toBar),
-        numberOrNull(counts.hit), numberOrNull(counts.missed), numberOrNull(counts.extra),
-        takeData, playedData))
+      // Only the date is needed to page and sort the local replay index.
+      // Hand, timing and scores are read from the canonical typed take.
+      commands.push(record(statement(`INSERT OR REPLACE INTO takes
+        (song_id,session_position,position,ended_at,data,played)
+        VALUES (${songId}, ?, ?, ?, ?, ?)`, key, position, slot, numberOrNull(fields.at), takeData, playedData),'take',4))
     })
   })
   const oldHeader = previous[0]
@@ -212,9 +211,8 @@ export function copySongHistory(from: string, to: string, fingerprint: string | 
       FROM songs source JOIN sessions ON sessions.song_id = source.id
       JOIN songs target ON target.path_key = ? AND target.history IS NULL
       WHERE source.path_key = ? AND source.history IS NOT NULL AND source.history != 'null'`, target, source),
-    statement(`INSERT INTO takes
-      SELECT target.id, takes.session_position, takes.position, takes.hand, takes.mode, takes.ended_at,
-        takes.wait, takes.speed, takes.from_bar, takes.to_bar, takes.hits, takes.misses, takes.extras, takes.data, takes.played
+    statement(`INSERT INTO takes(song_id,session_position,position,ended_at,data,played)
+      SELECT target.id,takes.session_position,takes.position,takes.ended_at,takes.data,takes.played
       FROM songs source JOIN takes ON takes.song_id = source.id
       JOIN songs target ON target.path_key = ? AND target.history IS NULL
       WHERE source.path_key = ? AND source.history IS NOT NULL AND source.history != 'null'`, target, source),
@@ -231,8 +229,8 @@ export interface TimedCheckpoint { at: number; progress: unknown }
 export function checkpointWrites(path: string, data: unknown, key = songPathKey(path), at = Date.now()) {
   return [
     insertIndexedSong(path, key),
-    statement(`INSERT OR REPLACE INTO lesson_checkpoints(song_id, saved_at, data)
-      SELECT ${songId}, ?, ? WHERE NOT EXISTS (SELECT 1 FROM lesson_checkpoints WHERE song_id = ${songId} AND saved_at > ?)`, key, at, json(data), key, at),
+    record(statement(`INSERT OR REPLACE INTO lesson_checkpoints(song_id, saved_at, data)
+      SELECT ${songId}, ?, ? WHERE NOT EXISTS (SELECT 1 FROM lesson_checkpoints WHERE song_id = ${songId} AND saved_at > ?)`, key, at, json(data), key, at),'checkpoint',2),
   ]
 }
 
@@ -306,8 +304,8 @@ export interface TrainingAttempt {
 export function trainingWrite(attempt: TrainingAttempt) {
   if (typeof attempt.id !== 'string' || !Number.isSafeInteger(attempt.at) || typeof attempt.exercise !== 'string')
     throw new Error('Invalid training attempt')
-  return statement('INSERT OR IGNORE INTO training_attempts VALUES (?, ?, ?, ?)',
-    attempt.id, attempt.at, attempt.exercise, json(attempt))
+  return record(statement('INSERT OR IGNORE INTO training_attempts VALUES (?, ?, ?, ?)',
+    attempt.id, attempt.at, attempt.exercise, json(attempt)),'attempt',3)
 }
 
 // Read summary fields only. The replay stream lives in the separate played column.

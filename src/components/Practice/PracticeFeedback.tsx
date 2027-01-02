@@ -47,17 +47,17 @@ function judgementText(kind: Verdict) {
   }
 }
 
-export function PracticeStats() {
+export function PracticeStats({ accuracyShown }: { accuracyShown: boolean }) {
   const enabled = useFeedback(s => s.hud)
   const ready = usePractice(s => s.songReady)
   const review = useReview(s => s.open)
   const card = useSession(s => s.cardOpen)
   const playing = useStore(s => s.playbackState === 'playing')
   const waiting = useWaiting(s => s.holding)
-  return enabled && ready && !review && !card && (playing || waiting) ? <Live /> : null
+  return enabled && ready && !review && !card && (playing || waiting) ? <Live accuracyShown={accuracyShown} /> : null
 }
 
-function Live() {
+function Live({ accuracyShown }: { accuracyShown: boolean }) {
   const live = useLiveFeedback()
   const mic = useMic((s) => s.enabled)
   const [expired, expire] = useState(0)
@@ -68,12 +68,12 @@ function Live() {
     const timer = setTimeout(() => expire(live.at), 850)
     return () => clearTimeout(timer)
   }, [live.at, showJudge])
-  if (!live.verdict) return null
+  if (!live.verdict || (accuracyShown && !mic && !judge)) return null
   return (
     <span className="practice-stats">
       {mic ? (
         t`${live.hit} cue notes`
-      ) : (
+      ) : !accuracyShown && (
         <>
           {noteAccuracy(live)}% · ✓ {live.hit} · {t`Streak`} {live.streak}
         </>

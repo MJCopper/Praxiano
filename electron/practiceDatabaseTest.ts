@@ -1,3 +1,4 @@
+import {hydrateSync} from '../src/practice/records'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -62,7 +63,7 @@ export function runPracticeDatabaseTest(): number {
     const inspect = new DatabaseSync(join(dir, 'history.sqlite'), { readOnly: true })
     try {
       const id = inspect.prepare('SELECT id FROM songs').get()?.id
-      assert.deepEqual({ ...inspect.prepare('SELECT hand, mode, ended_at FROM takes').get() }, { hand: 'R', mode: 'practise', ended_at: 10 })
+      assert.deepEqual({ ...inspect.prepare('SELECT w.hand,w.way AS mode,t.ended_at FROM takes t JOIN working_takes w ON w.id=t.data').get() }, { hand: 'R', mode: 'practise', ended_at: 10 })
       renameSync(before, after)
       store.index([{ path: after, name: 'Renamed.mid' }])
       store.appendFileLog(after, nextEvent)
@@ -81,7 +82,9 @@ export function runPracticeDatabaseTest(): number {
       const additionalTake = { ...history.sessions[0].takes[0], at: 25 }
       updated.sessions[0] = { ...updated.sessions[0], takes: [...updated.sessions[0].takes, additionalTake] }
       const snapshot = readSongHistory(copy)
-      const previous = inspect.prepare(snapshot.sql).all(...snapshot.args) as SqlRow[]
+      const previous = hydrateSync(inspect.prepare(snapshot.sql).all(...snapshot.args) as SqlRow[],
+        q=>inspect.prepare(q.sql).all(...q.args) as SqlRow[])
+      assert.equal(inspect.prepare('SELECT hand FROM working_takes LIMIT 1').get()?.hand,'R')
       assert.deepEqual(saveSongHistory(copy, unpackHistory(previous), { previous }), [], 'identical saves do not write')
       assert.equal(saveSongHistory(copy, updated, { previous }).filter(command => command.sql.startsWith('INSERT OR REPLACE INTO takes')).length, 1)
       store.save(copy, updated)

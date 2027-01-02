@@ -83,7 +83,7 @@ export const GROUPS: GroupInfo[] = [
 
 export const SETTINGS: SettingInfo[] = [
   { id: 'musicalInfo', group: 'piano-roll', name: t`Musical information`, summary: t`Choose what you see while playing.`,
-    description: t`Set keyboard information, waterfall labels, octave guides and live notation for this screen size.`,
+    description: t`Choose waterfall labels and the overlays available for this screen size.`,
     keywords: 'piano roll overlay staff labels notes keyboard octave guides live notation focus hide controls idle timeout' },
   // ── Audio
   { id: 'vstInstrument', group: 'audio', name: t`VST3 instrument`, summary: t`Select a Windows instrument plug-in.`,
@@ -275,7 +275,7 @@ export const SETTINGS: SettingInfo[] = [
   { id: 'devScore', group: 'devtools', name: 'The score', summary: 'How the practice score reads the song.',
     description: 'Shows how the score in practice mode was written from the song (grid, key, simplified or not) and switches between score and piano roll and the ways of writing it. Saves nothing.',
     keywords: 'dev test practice score notation staff sheet music vexflow' },
-  { id: 'devHands', group: 'devtools', name: 'Hand reading', summary: 'Compare Praxiano v3 with the hand-placement rules alone.',
+  { id: 'devHands', group: 'devtools', name: 'Hand reading', summary: 'Compare Praxiano v4 with the hand-placement rules alone.',
     description: 'Inspect changes in hand assignments and confidence for the open song. View background analysis and cached readings.',
     keywords: 'dev test hands hand model neural network engine left right split confidence sure' },
   { id: 'devShareHands', group: 'devtools', name: 'Save hands from the Library', summary: 'One file with the piano notes and hands of every song whose hands are known.',

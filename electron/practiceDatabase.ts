@@ -1,3 +1,4 @@
+import {hydrateSync,recordWriter,recordSchema,migrateRecords} from '../src/practice/records'
 import { backfillArrangements, missingArrangements } from '../src/practice/arrangements'
 import { describe as describeSong } from '../src/practice/songImport'
 import {localSync,syncSchema} from '../src/sync/local'
@@ -34,6 +35,15 @@ export function practiceDatabase(dir: string, options: DatabaseOptions = {}) {
   mkdirSync(dir, { recursive: true })
   const db = new DatabaseSync(join(dir, 'history.sqlite'))
   db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000')
+  // Older app versions cannot resolve typed row references. Capture the
+  // original database once, before changing any tables or converting rows.
+  try {
+    if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='migrations'").get() &&
+       !db.prepare("SELECT 1 FROM migrations WHERE name='compact-take-index-v1'").get()){
+      const snapshot=join(dir,'history.before-compact-index.sqlite')
+      if(!existsSync(snapshot))db.prepare('VACUUM INTO ?').run(snapshot)
+    }
+  } catch(error){ db.close();throw error }
   const library = midiLibrary(db)
   const prepared = new Map<string, ReturnType<DatabaseSync['prepare']>>()
   function prepare(sql: string) {
@@ -44,12 +54,14 @@ export function practiceDatabase(dir: string, options: DatabaseOptions = {}) {
     }
     return query
   }
-  const rows = ({ sql, args }: SqlStatement) => prepare(sql).all(...args) as SqlRow[]
+  const raw = ({ sql, args }: SqlStatement) => prepare(sql).all(...args) as SqlRow[]
+  const rows=(q:SqlStatement)=>hydrateSync(raw(q),raw)
+  const expand=recordWriter()
   function batch(commands: SqlStatement[]) {
     if (!commands.length) return
     db.exec('BEGIN IMMEDIATE')
     try {
-      for (const { sql, args } of commands) prepare(sql).run(...args)
+      for (const { sql, args } of expand(commands)) prepare(sql).run(...args)
       db.exec('COMMIT')
     } catch (error) {
       db.exec('ROLLBACK')
@@ -82,7 +94,13 @@ export function practiceDatabase(dir: string, options: DatabaseOptions = {}) {
 
   let clientPrefsImported = false
   try {
-    batch([...syncSchema,...historySchema, ...librarySchema,...catalogSchema, statement('CREATE TABLE IF NOT EXISTS translation_values (key TEXT PRIMARY KEY, data TEXT NOT NULL)')])
+    batch([...recordSchema,...syncSchema,...historySchema, ...librarySchema,...catalogSchema, statement('CREATE TABLE IF NOT EXISTS translation_values (key TEXT PRIMARY KEY, data TEXT NOT NULL)')])
+    const migration=migrateRecords()
+    let step=migration.next()
+    while(!step.done){
+      if(Array.isArray(step.value)){batch(step.value);step=migration.next([])}
+      else step=migration.next(raw(step.value))
+    }
     for (;;) {
       const missing = rows(missingArrangements)
       if (!missing.length) break

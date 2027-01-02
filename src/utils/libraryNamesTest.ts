@@ -23,6 +23,10 @@ export function runLibraryNamesTest(): number {
   const f = (name: string) => ({ name, path: `/x/${name}` })
   const names = (l: { name: string }[]) => l.map(x => x.name).join(' | ')
   const input = [f('Toto - Africa.mid'), f('Abba - Fernando.mid'), f('Yesterday.mid'), f('Abba - Fernando_PRAXIANO_v2.mid'), f('Beatles - Yesterday.mid'), f('Song 10.mid'), f('Song 9.mid')]
+  const credits = { name: 'file.mid', workTitle: 'A - Z - Ballad', artist: 'A - Z', title: 'Ballad' }
+  is(libraryDisplayName(credits.workTitle, true, credits), 'Ballad — A - Z', 'stored artist includes separator')
+  is(libraryDisplayName('Shared - Work', true, credits), 'Work — Shared', 'shared heading wins')
+  check(sortBySong([credits, f('Study.mid')])[0] === credits, 'sort by stored title')
   const sorted = sortBySong(input)
   is(names(sorted), 'Toto - Africa.mid | Abba - Fernando.mid | Abba - Fernando_PRAXIANO_v2.mid | Song 9.mid | Song 10.mid | Yesterday.mid | Beatles - Yesterday.mid', 'by song, versions together, numbers in order')
   check(input[0].name === 'Toto - Africa.mid' && input[1].name === 'Abba - Fernando.mid', 'the original list is untouched')

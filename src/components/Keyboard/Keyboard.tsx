@@ -1,6 +1,5 @@
 import { playbackKeys } from '../../store/playbackKeys'
 import { useRangeCue } from '../../practice/rangePlan'
-import { useFullscreen } from '../Workspace/fullscreen'
 import { usePianoMode } from '../../piano/usePianoTransport'
 import { blackKeyHeight, registerKeys } from './keyboardGeometry'
 import { create } from 'zustand'
@@ -19,7 +18,6 @@ import { isBlackKey } from '../../utils/midiParser'
 import { getNoteLabel, noteLabelText, resolveSa } from '../../utils/noteNames'
 import { detectChord, detectChordWithInversion, inversionForKnownChord, formatInversionDisplay, localizeChord, ordinalSuffix, buildCompactVoicing } from '../../utils/chordDetection'
 import { buildKeyLayoutView, keyLightBounds } from '../../utils/keyLayout'
-import { InfoStrip } from '../Workspace/MusicalInfo'
 import { useLayoutChoice } from '../Workspace/pianoLayout'
 import { livePalette, keyLight } from '../../piano/noteVisuals'
 import { HAND_LH_CSS as HAND_LH, HAND_RH_CSS as HAND_RH } from '../../utils/handColors'
@@ -236,11 +234,10 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
   const light = keyLight
   const keyEffects = useStore(s => s.hitEffectsEnabled)
   const { info } = useLayoutChoice()
-  const showInfo = useFullscreen(s => !s.active || s.options.info)
   const midi = useStore(s => s.midi)
   const mode = usePianoMode()
   const practicing = mode.feedback === 'matched'
-  const showChords = showInfo && info === 'chords' && !practicing
+  const showChords = !!chordSlot && info === 'chords' && !practicing
   const hideNames=useMentor(s=>s.memory&&s.stage>=2)
   const savedNaming=useStore(s=>s.noteNaming)
   const noteNaming=hideNames?'hidden':savedNaming
@@ -1054,73 +1051,8 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
   }
   return (
     <div style={{ display: 'flex', flexDirection: 'column' }}>
-      {showInfo && <InfoStrip/>}
-      {showChords && (chordSlot && !chordPrompterOpen ? createPortal(chordName, chordSlot) : <div data-keyboard-header style={{
-        height: 36,
-        background: 'var(--bg-modal-header)',
-        borderTop: '1px solid var(--border)',
-        display: 'flex',
-        flexDirection: 'column',
-        position: 'relative',
-        transition: 'height 0.2s ease',
-        overflow: 'hidden',
-      }}>
-
-        {/* ── SIMPLE MODE: single chord name centred ──────────────────────────── */}
-        {!chordPrompterOpen && (
-          <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-2)', padding: '0 var(--space-3)', position: 'relative' }}>
-            {/* ── Left: CHORDS trigger + prompter toggle ────────────────────────── */}
-            <div style={{ position: 'absolute', left: 10, display: 'flex', alignItems: 'center', gap: 5 }}>
-              <Tooltip title={t`Chords Explorer`} description={t`Opens a dedicated view for browsing and detecting chords across the full keyboard.`}>
-                <span
-                  onClick={() => setChordExplorerOpen(true)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={activateOnKey(() => setChordExplorerOpen(true))}
-                  style={{ fontFamily: 'var(--font-ui)', fontSize: 13, fontWeight: 600, color: 'var(--text-active)', cursor: 'pointer', userSelect: 'none' }}
-                >
-                  {t`Chords`}
-                </span>
-              </Tooltip>
-              {/* ── Prompter toggle — amber when open, dim when closed, faded when no file ─ */}
-              {midi && (
-                <Tooltip title={t`Chord Prompter`} description={t`Shows a scrolling past → current → next chord sequence alongside the chord name, synced to playback.`}>
-                  <div
-                    onClick={() => midi && setChordPrompterOpen(!chordPrompterOpen)}
-                    role="button"
-                    tabIndex={midi ? 0 : -1}
-                    aria-pressed={chordPrompterOpen}
-                    onKeyDown={activateOnKey(() => midi && setChordPrompterOpen(!chordPrompterOpen))}
-                    style={{ cursor: midi ? 'pointer' : 'default', color: chordPrompterOpen ? 'var(--text-amber)' : 'var(--text-default)', opacity: midi ? 1 : 0.35, display: 'flex', alignItems: 'center', transition: 'color 0.12s' }}
-                  >
-                    <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect width="10" height="8" x="7" y="8" rx="1"/></svg>
-                  </div>
-                </Tooltip>
-              )}
-            </div>
-
-            {chordName}
-            {/* ── Right: SCALES trigger ─────────────────────────────────────────── */}
-            <div style={{ position: 'absolute', right: 10, display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-              <Tooltip title={t`Scales Explorer`} description={t`Opens a dedicated view for exploring scales and highlighting their notes on the keyboard.`}>
-                <span
-                  onClick={() => setScaleExplorerOpen(true)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={activateOnKey(() => setScaleExplorerOpen(true))}
-                  style={{ fontFamily: 'var(--font-ui)', fontSize: 13, fontWeight: 600, color: 'var(--text-active)', cursor: 'pointer', userSelect: 'none' }}
-                >
-                  {t`Scales`}
-                </span>
-              </Tooltip>
-            </div>
-          </div>
-        )}
-
-        {/* ── EXTENDED MODE: single-row layout — CHORDS + icon | sequence | SCALES ─ */}
-        {chordPrompterOpen && (
-          <div style={{ flex: 1, display: 'flex', alignItems: 'center', padding: '0 10px', gap: 6, minWidth: 0, overflow: 'hidden' }}>
-
+      {showChords && createPortal(!chordPrompterOpen ? chordName : (
+          <div className="pf-chord-prompter">
             {/* ── Left: CHORDS trigger + prompter toggle ────────────────────── */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
               <Tooltip title={t`Chords`} description={t`Opens a dedicated view for browsing and detecting chords across the full keyboard.`}>
@@ -1284,8 +1216,7 @@ export default function Keyboard({ chordSlot }: { chordSlot?: HTMLDivElement | n
               </Tooltip>
             </div>
           </div>
-        )}
-      </div>)}
+        ), chordSlot)}
 
       {/* Piano keys */}
       <div

@@ -140,6 +140,23 @@ export async function runMidiLibraryTest() {
       assert.equal(store.library.files().find(f => f.path === renamedVocal)?.lyrics, true)
       store.library.write(renamedVocal, bytes, true)
       assert.equal(store.library.files().find(f => f.path === renamedVocal)?.lyrics, false)
+      const pack = join(root, 'Catalogue')
+      await mkdir(join(pack, 'Classical', 'Studies'), { recursive: true })
+      const track = 'Classical/Studies/Exercise.mid'
+      await writeFile(join(pack, track), bytes)
+      await writeFile(join(pack, 'Lessons.json'), JSON.stringify({ version: 1, lessons: [
+        { ...oldLesson, id: crypto.randomUUID(), path: track },
+      ] }))
+      const target = join(source, track)
+      await store.library.importFolder(pack, false, async () => 'update')
+      assert.deepEqual(store.library.read(target), bytes)
+      assert.equal(store.library.info(join(source, 'Catalogue', track)), undefined)
+      store.save(target, history)
+      await store.library.importFolder(pack, false, async summary => {
+        assert.equal(summary.unchanged, 1)
+        return 'update'
+      })
+      assert.deepEqual(store.load(target), history)
       assert.equal(inspect.prepare('PRAGMA integrity_check').get()?.integrity_check, 'ok')
     } finally { inspect.close() }
   } finally {

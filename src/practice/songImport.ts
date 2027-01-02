@@ -1,3 +1,4 @@
+import {record} from './records'
 import { arrangementWrites } from './arrangements'
 import { parseMidi } from 'midi-file'
 import { statement } from './historySql'
@@ -7,6 +8,8 @@ export type Summary = { added: number; changed: number; unchanged: number; renam
 export type ChooseImport = (summary: Summary) => Promise<Policy>
 export type Lesson = {
   id: string; category: string; artist: string; title: string; difficulty: string
+  arranger?: string; aliases?: string[]; sourceId?: string; originalFilename?: string
+  format?: string; sourceArtist?: string; hasFingering?: boolean; hasChords?: boolean; hasLyrics?: boolean
   workId?: string; workTitle?: string; custom?: boolean; notes?: string; arrangement?: string;
   simple: boolean; revision: number; digest: string; pairedId?: string
   engine?: string; validation?: string; updated?: string
@@ -36,11 +39,11 @@ export function readManifest(text?: string) {
   if (parsed.version !== 1 || !Array.isArray(parsed.lessons)) throw Error('Invalid lesson manifest')
   const ids = new Set<string>()
   for (const { path, ...lesson } of parsed.lessons) {
-    if (typeof path !== 'string' || entries.has(path) || typeof lesson.id !== 'string' ||
+    if (typeof path !== 'string' || entries.has(path.normalize('NFC')) || typeof lesson.id !== 'string' ||
         !lesson.id || ids.has(lesson.id) || !Number.isSafeInteger(lesson.revision) || lesson.revision < 1 ||
         !/^[a-f0-9]{64}$/.test(lesson.digest)) throw Error('Invalid or duplicate lesson entry')
     ids.add(lesson.id)
-    entries.set(path, lesson as Lesson)
+    entries.set(path.normalize('NFC'), lesson as Lesson)
   }
   return entries
 }
@@ -145,9 +148,9 @@ export function revision(file: Planned): Lesson | undefined {
 }
 
 export const lessonWrites = (key: string, lesson: Lesson) => [
-  statement(`INSERT OR REPLACE INTO midi_lessons(song_id,data)
+  record(statement(`INSERT OR REPLACE INTO midi_lessons(song_id,data)
     SELECT s.id,? FROM songs s JOIN midi_files f USING(path_key) WHERE s.path_key=? AND f.digest=?`,
-    JSON.stringify(lesson), key, lesson.digest),
+    JSON.stringify(lesson), key, lesson.digest),'song',0),
   ...arrangementWrites(key, lesson),
 ]
 
@@ -165,7 +168,9 @@ export function retireRevision(key: string, digest: string, fingerprint: string)
     statement(`INSERT OR REPLACE INTO midi_revisions(song_id,digest,retired,checkpoint,metadata)
       SELECT s.id,?,?,c.data,m.data FROM songs s LEFT JOIN lesson_checkpoints c ON s.id=c.song_id
       LEFT JOIN midi_lessons m ON m.song_id=s.id WHERE s.path_key=?`, digest, Date.now(), key),
-    // Take data is a JSON object produced by planSongHistory. Prefix its source
+    // Attach the retired digest to this reference only. A copied take can still belong to another song.
+    statement("UPDATE takes SET data=data||':'||? WHERE song_id=(SELECT id FROM songs WHERE path_key=?) AND length(data)=39 AND substr(data,1,3)='@r:'",digest,key),
+    // Legacy takes still contain JSON. Prefix their source
     // digest once without requiring SQLite JSON extensions on older phones.
     statement(`UPDATE takes SET data = ? || substr(data,2)
       WHERE song_id=(SELECT id FROM songs WHERE path_key=?) AND substr(data,1,1)='{'

@@ -51,6 +51,9 @@ def load(split):
         ).fetchall()
         rows = hand_weights(rows, score_labels, key, split)
         balance = math.sqrt(500 / max(128, len(rows)) * 20 / freq[cat, diff]) if split == "train" else 1
+        # Avoid shrinking the entire external catalogue as though it were one genre.
+        if cat == "Pianog" and split == "train":
+            balance = math.sqrt(500 / max(128, len(rows)))
         pitches = collections.defaultdict(list)
         for row in rows:
             pitches[row[6]].append(row[7])

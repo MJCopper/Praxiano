@@ -1,4 +1,3 @@
-import { usePracticing } from '../../piano/usePianoTransport'
 import { useLiveKeys } from '../../store/liveKeys'
 import { formatKey } from '../../utils/keyDetection'
 import { useWaitPulse } from '../../practice/practiceLights'
@@ -10,7 +9,7 @@ import { useLiveFeedback } from '../../practice/useLiveFeedback'
 import { noteAccuracy } from '../../practice/take'
 import { spell } from '../../notation/score'
 import { t } from '../../utils/i18n'
-import { useLayoutChoice } from './pianoLayout'
+import type { Layout } from './pianoLayout'
 
 function Pedals() {
   const sustain = useMidiSettings((s) => s.sustainDown)
@@ -78,10 +77,8 @@ function Accuracy() {
     </>
   )
 }
-export function InfoStrip() {
-  const { info, staff } = useLayoutChoice()
-  const active = usePracticing()
-  const show = info !== 'none' && info !== 'chords' && (info !== 'practice' || active)
+export function InfoStrip({ info, staff }: Pick<Layout, 'info' | 'staff'>) {
+  const show = info !== 'none' && info !== 'chords'
   if (!show && !staff) return null
   return (
     <div className="pf-info">
@@ -101,7 +98,7 @@ function name(n: number) {
   return spell(n, 0).replace('/', '').toUpperCase()
 }
 // Diatonic steps relative to middle C. Draw ledger lines only for held pitches.
-export function LiveStaff() {
+function LiveStaff() {
   const held = useLiveKeys((s) => s.midiHeldKeys)
   const expected = useWaitPulse(s => s.keys)
   const notes = [...new Set([...held, ...expected.keys()])].sort((a, b) => a - b)

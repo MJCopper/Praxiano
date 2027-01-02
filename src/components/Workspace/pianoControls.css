@@ -9,8 +9,7 @@
     --pf-hit: 48px;
   }
 }
-.pf-bar,
-.pf-info {
+.pf-bar {
   font: 500 13px/1.35 var(--font-ui);
   color: var(--text-active);
   background: var(--pf-panel);
@@ -121,17 +120,42 @@
   accent-color: var(--text-amber);
   height: var(--pf-hit);
 }
+.pf-musical-overlay {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 6;
+  display: grid;
+  justify-items: end;
+  gap: 5px;
+  max-width: 45%;
+  max-height: calc(100% - 20px);
+  overflow: hidden;
+  color: var(--text-active);
+  font: 600 13px/1.35 var(--font-ui);
+  text-align: right;
+  text-shadow: 0 1px 3px #000, 0 0 2px #000;
+  pointer-events: none;
+  user-select: none;
+}
+.pf-musical-overlay:has(~ .android-octave-controls) { top: 54px; }
 .pf-info {
-  height: 34px;
-  justify-content: center;
-  border-top: var(--pf-edge);
-  gap: 14px;
-  padding-inline: 6px;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 0;
+  max-width: 100%;
+  gap: 3px;
 }
 .pf-info span {
+  max-width: 100%;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.pf-info .pf-staff {
+  width: clamp(110px, 14vw, 180px);
+  height: clamp(72px, 17vh, 160px);
+  align-self: flex-end;
 }
 .pf-info [data-down='true'] {
   color: var(--text-amber);
@@ -222,13 +246,19 @@
 }
 .pf-chord {
   pointer-events: auto;
-  max-width: min(155px, 45vw);
-  padding: 5px 8px;
-  border-radius: 6px;
-  background: rgb(0 0 0 / 68%);
+  min-width: 0;
+  max-width: 100%;
   white-space: nowrap;
+}
+.pf-chord-prompter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: min(520px, 44vw);
+  max-width: 100%;
   overflow: hidden;
 }
+.pf-chord-prompter > div:nth-child(2) > div { overflow: hidden; }
 .pf-chord:empty, .pf-chord:has(> [data-empty]) {
   display: none;
 }

@@ -141,7 +141,7 @@ export function assignHands<T extends HandInput>(
 
   const read = runDividingLine(notes, opts)
   if (!secondReader || !opts.secondReading) return { assignments: read, usedFastPath: false }
-  // the v3 decoder combines a metadata-free prediction with the dividing line
+  // the neural decoder combines a metadata-free prediction with the dividing line
   const again = secondReader(read.map(a => a.note), read.map(a => ({ hand: a.hand, confidence: a.confidence })), opts)
   return { assignments: read.map((a, i) => ({ note: a.note, hand: again[i].hand, confidence: again[i].confidence })), usedFastPath: false }
 }

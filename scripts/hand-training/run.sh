@@ -8,7 +8,7 @@ root=release/MIDI
 audit=${1:?Specify the completed Hand-Benchmark run directory}
 if [[ ! -f "$audit/routed.json" ]]; then
 test -s "$audit/engine.txt"
-grep -q 'V3 right' <(head -n 1 "$audit/notes.tsv") || { echo "Run npm run hands:lessons with the v3 check first"; exit 1; }
+grep -Eq 'V[34] right' <(head -n 1 "$audit/notes.tsv") || { echo "Run npm run hands:lessons with the neural check first"; exit 1; }
 fi
 python3 -B scripts/hand-training/test_recheck.py
 python3 -B scripts/hand-training/test_score_review.py

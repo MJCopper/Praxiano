@@ -1,3 +1,6 @@
+import { InfoStrip } from './MusicalInfo'
+import { useFullscreen } from './fullscreen'
+import { useLayoutChoice } from './pianoLayout'
 import { SongPosition } from './SongPosition'
 import { OctavePrompt } from '../Practice/RangeControl'
 import { createPortal } from 'react-dom'
@@ -31,6 +34,8 @@ export const PianoWorkspace = memo(function PianoWorkspace({ mobile, keyboardMod
   keyboardHost: HTMLDivElement
 }) {
   const [chordSlot, setChordSlot] = useState<HTMLDivElement | null>(null)
+  const layout = useLayoutChoice()
+  const showInfo = useFullscreen(s => !s.active || s.options.info)
   const mode = usePianoMode()
   const practicing = mode.name === 'practice'
   const marker = useRef<HTMLDivElement>(null)
@@ -42,6 +47,9 @@ export const PianoWorkspace = memo(function PianoWorkspace({ mobile, keyboardMod
   const sheetHeight = useSheet(s => divideSheet ? s.height : 0)
   const { pdf, sheetOnly, reference, scoreView, splitView, surface } =
     workspaceLayout(mode, current, midi, editing, trainingOpen, divideSheet)
+  const info = layout.info === 'practice' && !practicing ? 'none' : layout.info
+  const overlay = showInfo && !trainingOpen && !editing && !sheetOnly && surface !== 'overlay'
+    && (info !== 'none' || layout.staff)
   return (
     <div data-mobile-view={mobile ? (scoreView ? 'score' : splitView ? 'split' : 'roll') : undefined} style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, overflow: 'hidden', position: 'relative' }}>
       <div className="ws-playfield">
@@ -57,9 +65,13 @@ export const PianoWorkspace = memo(function PianoWorkspace({ mobile, keyboardMod
           {reference && <ReferenceView view={reference} />}
           <div className="pf-roll-info" hidden={trainingOpen || editing || surface === 'overlay'}>
             {showPosition && surface === 'song' && <SongPosition />}
-            {practicing && surface === 'song' && !trainingOpen && !editing && <PracticeStats />}
-            <div className="pf-chord" ref={setChordSlot} />
+            {practicing && surface === 'song' && !trainingOpen && !editing && <PracticeStats accuracyShown={overlay && info === 'practice'} />}
           </div>
+          {overlay &&
+            <div className="pf-musical-overlay">
+              {info === 'chords' && !practicing && <div className="pf-chord" ref={setChordSlot} />}
+              <InfoStrip info={info} staff={layout.staff} />
+            </div>}
           <CountInOverlay />
           {mode.handGuide && !scoreView && <HandGuide />}
           {mobile && !sheetOnly && !trainingOpen && <mobile.OctaveControls />}
@@ -69,7 +81,7 @@ export const PianoWorkspace = memo(function PianoWorkspace({ mobile, keyboardMod
         <div data-training-dock className={mobile ? 'android-keyboard-dock' : undefined} style={mobile ? undefined : { display: 'contents' }}>
           {mobile && sheetOnly && <mobile.OctaveControls />}
           {keyboardMode === 'docked' && <KeyboardOutlet host={keyboardHost} />}
-          {createPortal(<Keyboard chordSlot={keyboardMode === 'docked' ? chordSlot : null} />, keyboardHost)}
+          {createPortal(<Keyboard chordSlot={chordSlot} />, keyboardHost)}
         </div>
       </div>
     </div>

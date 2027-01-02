@@ -28,7 +28,7 @@ const summary = [
   'File\tNotes\tBlind changes\tRule/model disagreements\tOriginal severe\tBlind severe\tCandidate severe\tMoved\tStatus\tOriginal SHA256',
 ]
 const changes = [
-  'File\tOrdinal\tSeconds\tOriginal\tRules\tModel\tModel score\tBlind\tEvidence\tCandidate\tV3 right',
+  'File\tOrdinal\tSeconds\tOriginal\tRules\tModel\tModel score\tBlind\tEvidence\tCandidate\tV4 right',
 ]
 const hash = (raw) => createHash('sha256').update(new Uint8Array(raw)).digest('hex')
 function inventory(raw) {

@@ -897,8 +897,6 @@ textarea:focus-visible,
   visibility: hidden;
   pointer-events: none;
 }
-.pf-info .pf-staff { width: 94px; height: clamp(44px, 9vh, 78px); flex: none; }
-.pf-info:has(.pf-staff) { height:auto; max-height:none; }
 
 /* Only the shared transparent WebGL surface extends past the roll. The
    key layer remains below it and receives every pointer event. */

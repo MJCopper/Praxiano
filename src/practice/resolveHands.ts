@@ -1,6 +1,6 @@
 import type { Hand } from '../types'
 import { lessonReader } from './lessonReader'
-import weightsV3 from './lessonWeights.json'
+import modelWeights from './lessonWeights.json'
 import type { HandInput } from '../utils/handAssignment'
 import { chordEffort } from './suggestFingering'
 import type { Limits } from './handAnalysis'
@@ -19,11 +19,11 @@ const sides = ['L', 'R'] as const
 const span = (keys: number[]) => (keys.length ? keys[keys.length - 1] - keys[0] : 0)
 export const defaults = { movement: 1, physical: 1, model: 0.35, continuity: 2 }
 
-const predictLesson = lessonReader(weightsV3)
+const predictLesson = lessonReader(modelWeights)
 type Reading = { hand: Hand; confidence: number }
 type Prediction = Reading & { rule: Hand; model: Hand; lessonRight: number }
 
-// V3 supplies the only neural score. Resolve whole chords and phrases
+// V4 supplies the only neural score. Resolve whole chords and phrases
 // against the rule split, playable reach, held notes and hand movement.
 export function resolveHands(
   input: readonly HandInput[],

@@ -47,9 +47,9 @@ Inspect coverage, pianist disagreement, styles and regressions before considerin
 
 For an authorised local dataset run `npm run --silent hands:validate-pig -- release/MIDI/PIG`. Point the command at the extracted annotation directory containing files named like 001-1_fingering.txt. Check the reported coverage against the dataset version. This command uses fixed settings for both search widths and prints aggregate results only. It bypasses development statistics and weight selection. Since earlier versions were evaluated against PIG, use it as a regression benchmark.
 
-## Praxiano v3
+## Praxiano v4
 
-V3 is the only neural hand reader in the application. It reads note times, lengths and pitches. The decoder weighs its predictions against the rules, the movement between chords, repeated shapes, held pitches and physical reach. Hand Review displays the raw v3 vote, the rule and the combined result. Original keeps the assigned hands. Smart proposes conservative repairs for severe problems. Reanalyse uses the combined reader with manual and fingering protections. Prescan and import share the same versioned reader.
+V4 is the only neural hand reader in the application. It reads note times, lengths and pitches. The decoder weighs its predictions against the rules, the movement between chords, repeated shapes, held pitches and physical reach. Hand Review displays the raw v4 vote, the rule and the combined result. Original keeps the assigned hands. Smart proposes conservative repairs for severe problems. Reanalyse uses the combined reader with manual and fingering protections. Prescan and import share the same versioned reader.
 
 Run `node --import ./scripts/ts-esbuild-hooks.mjs scripts/hand-training/engine-benchmark.mjs` to reproduce the tuning sample. Pass the path to a fresh manifest as the last argument for a separate check. The v3 calibration used external-v2.json. The subsequent classical sample is saved under Hand-Training/engine-v3. Staff labels are imperfect evidence. Never interpret agreement as expert certification.
 
@@ -70,9 +70,9 @@ The input audit must match the current original files. Regenerate the independen
 
 For corrections create reviewed.json in release/MIDI/Hand-Training, keyed by the exact Review ID. Each value needs a hand of L or R and a nonempty reviewer identifier. Only enter real decisions. These labels supersede generated labels for scoring or training in their assigned split. They leave the MIDI untouched. Remove stale IDs if a file changes. To group different titles for a single composition use compositions.json in the same folder mapping relative file names to a shared title. Versions include a snapshot of splits.json. Keep it frozen. Conflicting prior assignments stop the run.
 
-### V3 correction audit
+### V4 correction audit
 
-Use a fresh lesson audit with the V3 right column. The raw v3 prediction, hand rules and combined reading must agree on the entire proposed chord. Require at least 0.8 model confidence on moved notes and check reach while notes are held. Only the rules and physical decoder provide additional checks. A second opinion from an older neural network is no longer required.
+Use a fresh lesson audit with the V4 right column. The raw v4 prediction, hand rules and combined reading must agree on the entire proposed chord. Require at least 0.8 model confidence on moved notes and check reach while notes are held. Only the rules and physical decoder provide additional checks. A second opinion from an older neural network is no longer required.
 
 The trainer records the ordinal, new hand and effective loss weight for every accepted training correction in trained_moves. It fails if this set is empty or differs from the expected set. The corrected notes get a 12× multiplier and other eligible notes in chords wider than 15 semitones get 2×. Validation and test corrections never receive training weights. See training-moves.tsv. Run `python3 -B scripts/hand-training/test_recheck.py` for the focused regression tests.
 
@@ -101,7 +101,7 @@ Use `release/MIDI/Hand-Training/lesson-review` as the prepared input. Its databa
 npm run hands:train -- release/MIDI/Hand-Training/lesson-review trial-repaired
 ```
 
-The v3 folder contains the trained model and run data. The engine-v3 folder contains the current combined evaluation. Earlier repair snapshots and rollback files have been retired. The old edition and restore scripts require those historical inputs.
+The v3 folder retains the archived model and run data for rollback. The engine-v3 folder contains its historical evaluation. Earlier repair snapshots and rollback files have been retired. The old edition and restore scripts require those historical inputs.
 
 ## Historical score checks
 
@@ -114,4 +114,4 @@ Training from a matching repaired snapshot attaches edition evidence to the stag
 
 ## Current lesson review
 
-Run `npm run --silent hands:quality` to scan the lessons without editing them. The JSON inventory includes note counts, long gaps, fast octave jumps, chord spans, rapid passages, very short notes and quiet attacks. Inspect each flag in context. Simple pair checks compare bar counts independently of playback tempo. The active dataset is `Hand-Training/lesson-review`. Keep the frozen split identities when changing difficulty suffixes. The raw v3 run is historical. Production uses v3 through the shared physical decoder.
+Run `npm run --silent hands:quality` to scan the lessons without editing them. The JSON inventory includes note counts, long gaps, fast octave jumps, chord spans, rapid passages, very short notes and quiet attacks. Inspect each flag in context. Simple pair checks compare bar counts independently of playback tempo. The active dataset is `Hand-Training/lesson-review`. Keep the frozen split identities when changing difficulty suffixes. The raw v3 run is historical. The app uses the revised v4-1.10-1.75 model through the shared physical decoder. Only the runtime weights belong in src/practice/lessonWeights.json. Keep source scores, training databases and historical models under release. Permission to publish the trained weights has not been established.

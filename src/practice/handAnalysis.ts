@@ -223,7 +223,7 @@ export function analyseHands(song: ParsedMidi, key: string, limits: Limits) {
         (b, h, k) => b | (h === 'R' ? 1 << k : 0),
         0,
       )
-      // Mark strong v3 votes for review when the physical decoder disagrees.
+      // Mark strong neural votes for review when the physical decoder disagrees.
       const right = predictions[p.i].lessonRight
       if (right >= 0.9 || right <= 0.1) bytes[3 * p.i] |= 128
       bytes[3 * p.i + 1] = Math.round(255 * p.confidence)
